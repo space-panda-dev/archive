@@ -198,3 +198,29 @@ stretch only; a metric the machine gave nothing for is absent, not zero, and
 a mean is over the items that have it. The gate: any mean, over all items
 and per subset, dropping by more than 0.02 fails (exit 1); a metric the
 baseline has and the result lacks stops the comparison (exit 2).
+
+## The song bench
+
+[ADR 0132](../../docs/decisions/0132-song-bench.md) (proposed): the songs a
+person accepted score where a machine says each song starts and ends. See
+[`songs.py`](songs.py) for every rule. Under the same bench root,
+`sets/<name>.json` (contract `archive-bench-song-set/1`, task `songs`) holds
+each recording and the songs on it; the recordings are `recordings/<sha256>`.
+
+```
+archive export > export.json
+$P -m enrich.bench songs key SET --export export.json [--complete sha256:...]
+$P -m enrich.bench songs validate SET
+$P -m enrich.bench songs run SET --variant detector [--record-baseline]
+$P -m enrich.bench songs check SET
+```
+
+`key` lists the recordings it still needs; links to the archive's content
+will do. `--complete` names a recording reviewed from end to end, the only
+kind on which an extra offer counts against a variant. Tune on the `tune`
+half and judge on `test`; a rehearsal is always on one side.
+
+A song accepted in V2 is `rough`: it says a song is there, and
+its edges are never scored. One cut in Review is `exact`. The gate: more
+songs missed or joined, in any group, fails (exit 1). A set that has changed
+since the baseline stops the comparison (exit 2).

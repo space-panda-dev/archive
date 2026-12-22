@@ -78,6 +78,28 @@ class ContentManifestTest(unittest.TestCase):
         self.assertEqual(report["issues"], [{"kind": "empty_source"}])
         self.assertNotIn("files", report)
 
+    def test_only_the_root_itself_must_be_unchanged_while_it_is_opened(self):
+        with tempfile.TemporaryDirectory() as directory:
+            shared = Path(directory)
+            root = shared / "tree"
+            root.mkdir()
+            (root / "record.json").write_text("synthetic", encoding="utf-8")
+            real_open = os.open
+
+            def scan_while_writing_in(target: Path):
+                def write_then_open(path, *args, **kwargs):
+                    if path == target.name:
+                        os.mkdir(target / "new")
+                    return real_open(path, *args, **kwargs)
+                with patch("migration.source_manifest.os.open", side_effect=write_then_open):
+                    return source_manifest(root)
+
+            beside = scan_while_writing_in(shared)
+            inside = scan_while_writing_in(root)
+
+        self.assertEqual(beside["status"], "complete")
+        self.assertEqual(inside["issues"], [{"kind": "changed_during_scan"}])
+
     @unittest.skipUnless(hasattr(os, "mkfifo"), "FIFO creation is unavailable")
     def test_special_file_fails_closed(self):
         with tempfile.TemporaryDirectory() as directory:

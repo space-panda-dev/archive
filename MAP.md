@@ -318,7 +318,8 @@ transcribers against private sets outside the repository, and gates the
 backfill's CPU seconds per audio-second (`cost.py`, `python -m enrich.bench cost`), and checks a region's
 entries against the whole run's (`region.py`, `python -m enrich.bench region`), and scores machine
 chords, key, meter, downbeats and sections against charts placed on recordings (`chords.py`, `python -m
-enrich.bench chords`, ADR 0116); suites `bench` and
+enrich.bench chords`, ADR 0116), and scores where a machine says songs start and end against the songs a person
+accepted (`songs.py`, `python -m enrich.bench songs`, ADR 0132); suites `bench` and
 `bench-horn`. The `enrich` suite does not discover it (no `__init__.py`).
 Rules: enrichment never changes its inputs (INV-9); every claim carries its
 run and provenance (ADR 0064, [provenance](docs/provenance.md)); an

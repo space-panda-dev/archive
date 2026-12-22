@@ -94,6 +94,10 @@ def open_root_without_symlinks(root: Path) -> tuple[int, os.stat_result]:
     The caller owns the returned descriptor.  A relative path is anchored at
     the physical current directory; `..` is refused rather than normalised
     through a potentially linked component.
+
+    An ancestor must be the same directory when opened as when checked, but
+    its other entries may come and go: it is often a shared temporary
+    directory. The root itself must be unchanged.
     """
     supplied = os.fspath(root)
     if not os.path.isabs(supplied):
@@ -105,10 +109,9 @@ def open_root_without_symlinks(root: Path) -> tuple[int, os.stat_result]:
         current = os.open(os.sep, _open_flags(directory=True))
     except OSError:
         raise ScanFailure("missing_or_unreadable_root") from None
+    names = [part for part in parts if part not in ("", ".")]
     try:
-        for part in parts:
-            if part in ("", "."):
-                continue
+        for depth, part in enumerate(names, 1):
             try:
                 expected = os.stat(part, dir_fd=current, follow_symlinks=False)
             except OSError:
@@ -121,7 +124,9 @@ def open_root_without_symlinks(root: Path) -> tuple[int, os.stat_result]:
                 child = os.open(part, _open_flags(directory=True), dir_fd=current)
             except OSError:
                 raise ScanFailure("missing_or_unreadable_root") from None
-            if _signature(os.fstat(child)) != _signature(expected):
+            opened = os.fstat(child)
+            if not os.path.samestat(opened, expected) \
+                    or (depth == len(names) and _signature(opened) != _signature(expected)):
                 os.close(child)
                 raise ScanFailure("changed_during_scan")
             os.close(current)
