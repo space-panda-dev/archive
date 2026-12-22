@@ -213,6 +213,9 @@ def choose_stream(reader: adapter.ArchiveReader, artifact: dict[str, Any], wante
 
 def run_detect(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
     import detector  # numpy is needed only here
+    import finder
+    if args.finder == finder.SONGS and args.preset != "jam":
+        raise CommandError(f"the {args.preset} preset is the detector's; give --finder detector with it")
     env = environment()
     reader = reader_of(args, env)
     # Refuse an archive that cannot hold the claims before decoding anything.
@@ -222,6 +225,9 @@ def run_detect(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
     if artifact["shape"] != "artifact":
         raise CommandError(f"{args.artifact} is a {artifact['shape']}, not an Artifact")
     stream_claim = choose_stream(reader, artifact, args.stream)
+    if args.finder == finder.SONGS:
+        return finder.detect_songs(args, env, reader, staging_of(args, env), artifact, stream_claim,
+                                   content_path(reader.root, artifact))
     stream = detector.Stream.from_payload(stream_claim["payload"])
     pins = {"artifact": {"object_id": artifact["object_id"], "revision_id": artifact["revision_id"]},
             "stream": {"object_id": stream_claim["object_id"], "revision_id": stream_claim["revision_id"]}}
@@ -235,10 +241,10 @@ def run_detect(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
                                   method_version=detector.METHOD_VERSION, software=software,
                                   started_at=started, ended_at=started, used=used, outputs=(),
                                   parameters=parameters)
-    previous = reader.equivalent_run(candidate)
+    previous = finder.recorded(reader, candidate, artifact["object_id"], args.make_newest)
     if previous is not None:
         return 0, {"status": "unchanged", **pins,
-                   "run": {"object_id": previous["object_id"], "revision_id": previous["revision_id"]}}
+                   "run": {key: previous[0][key] for key in ("object_id", "revision_id")}}
     path = content_path(reader.root, artifact)
     detection = detector.detect(path, stream, parameters["values"], args.ffmpeg)
     ended = adapter.now()
@@ -681,6 +687,16 @@ def main(argv: list[str] | None = None) -> int:
     detect.add_argument("--artifact", required=True, help="the Artifact's object identifier")
     detect.add_argument("--stream", help="the audio_stream claim to measure against, when there are several")
     detect.add_argument("--preset", default="jam", help="the detector preset: jam, show, or studio")
+    detect.add_argument("--finder", choices=("detector", "songs"), default="detector",
+                        help="what suggests the spans: the detector (the default), or the songs extractor, whose "
+                             "spans are whole songs (ADR 0133)")
+    detect.add_argument("--make-newest", action="store_true",
+                        help="propose again when this finder has run here before and another run's suggestions are "
+                             "now the newest, the ones Review shows")
+    detect.add_argument("--bank", help="with --finder songs, the feature bank its measurements are read from and "
+                                       "kept in (default: a temporary one)")
+    detect.add_argument("--config", help="with --finder songs, the extractor runner's configuration "
+                                         "(extract.py --config)")
     common(detect)
     suggesting = commands.add_parser("suggest", help="run a song finder on trial and propose what it finds as span "
                                                      "suggestions, to a scratch archive only")
@@ -743,7 +759,7 @@ def main(argv: list[str] | None = None) -> int:
             code, answer = run_probe(args)
         elif args.command == "detect":
             import detector  # numpy is needed only here
-            errors += (detector.DetectorError,)
+            errors += (detector.DetectorError, finder.FinderError)
             code, answer = run_detect(args)
         elif args.command == "suggest":
             errors += (finder.FinderError,)

@@ -253,6 +253,22 @@ suggestions and keeps the measurements; `delete` removes everything but a bank
 named with `--bank`. It uses the archive machine's processors, so running it
 there needs the operator's approval, as making measurements does.
 
+## Going back to the other song finder
+
+`ARCHIVE_SONG_FINDER` (`detector`, the default, or `songs`) chooses what
+suggests songs in recordings still to be imported
+([ADR 0133](decisions/0133-one-song-finder-per-recording.md)). A recording
+already imported keeps its suggestions. To show the other finder's on one,
+with the live paths `capture import` is given:
+
+```sh
+enrich/enrich.py detect --archive <dir> --staging <annex> --artifact <object id> --finder detector --make-newest
+enrich/enrich.py match-windows --archive <dir> --staging <annex> --suggestions <object id the first printed>
+```
+
+Then refresh World. Both add claims to the archive and remove none, so each
+needs the operator's approval.
+
 ## Redeploying Door, World, and the relay
 
 Status: proposed. Nothing here is approved. A redeploy against the shadow

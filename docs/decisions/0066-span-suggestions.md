@@ -79,4 +79,6 @@ changes.
 
 The older claims stay, and still supersede nothing: "newest" is how a reader
 picks, not a judgment that the newest is right. So a second finder must not
-propose to a real archive until it has replaced the first (ADR 0132).
+propose to a real archive until it has replaced the first (ADR 0132), or an
+operator chooses it for a new recording in place of the first
+([ADR 0133](0133-one-song-finder-per-recording.md)).

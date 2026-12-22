@@ -259,6 +259,23 @@ class CaptureImport(unittest.TestCase):
                          {"digest": adapter.digest_of(data), "size": len(data)})
         self.assertNotIn("talk", {span["class"] for span in claim["payload"]["spans"]})
 
+    def test_an_import_can_find_songs_with_the_songs_extractor(self) -> None:
+        lr = card_file(self.card, "010101_120000_TrLR.WAV", music(24))
+        code, answer = self.run_import(None, "--song-finder", "songs", "--detector-preset", "studio")
+        self.assertEqual(code, 1, answer)
+        self.assertIn("preset is the detector's", answer["detail"])
+        self.assertEqual(self.claims(SPANS), [])
+        code, answer = self.run_import(None, "--song-finder", "songs")
+        self.assertEqual((code, answer["status"]), (0, "committed"), answer)
+        [entry] = answer["chain"]
+        self.assertEqual(entry["detect"], "committed")
+        self.assertIn("match", entry)  # its suggestions were searched, as the detector's are
+        [claim] = self.about(self.claims(SPANS), "source", self.artifact_of(lr)["object_id"])
+        self.assertEqual({span["class"] for span in claim["payload"]["spans"]}, {"music"})
+        [run] = [r for r in self.records() for ref in claim["refs"]
+                 if ref["role"] == "run" and ref["revision_id"] == r["revision_id"]]
+        self.assertEqual(run["payload"]["method"]["id"], "archive-enrich/songs")
+
     def test_a_second_import_changes_nothing_and_does_no_work(self) -> None:
         card_file(self.card, "010101_120000_TrLR.WAV", music(24))
         card_file(self.card, "010101_120000_TrMic.WAV", mic(24))
@@ -792,7 +809,7 @@ class Steps(unittest.TestCase):
         self.addCleanup(support.remove_tree, self.tmp)
         self.args = capture.argparse.Namespace(archive=self.tmp, staging=self.tmp / "s", door="door",
                                                archive_command="archive", ffmpeg="ffmpeg", ffprobe="ffprobe",
-                                               detector_preset="jam")
+                                               detector_preset="jam", song_finder="detector")
 
     def fake_enrich(self, body: str) -> Path:
         tools = self.tmp / "tools"
@@ -859,6 +876,40 @@ class Steps(unittest.TestCase):
             self.assertEqual(argv[argv.index("--preset") + 1], preset)
         self.assertIn("--artifact", probe)  # anchor: the arguments were read
         self.assertNotIn("--preset", probe)
+
+    def test_detect_is_given_the_song_finder_and_what_it_reads(self) -> None:
+        body = "import json, sys\nprint(json.dumps({'status': 'unchanged', 'argv': sys.argv[1:]}))\n"
+
+        def argv(finder: str, env: dict[str, str], **changes) -> list[str]:
+            args = capture.argparse.Namespace(**{**vars(self.args), "song_finder": finder, **changes})
+            return capture.enrich("detect", "x", args, env)[1]["argv"]
+        banked = {**os.environ, "ARCHIVE_FEATURE_BANK": "/bank"}
+        bare = {k: v for k, v in banked.items() if k != "ARCHIVE_FEATURE_BANK"}
+        with patch.object(capture, "ENRICH", self.fake_enrich(body)):
+            songs = argv("songs", banked, extract_config="/extract.json")
+            for given, wanted in (("--finder", "songs"), ("--bank", "/bank"), ("--config", "/extract.json")):
+                self.assertEqual(songs[songs.index(given) + 1], wanted)
+            self.assertNotIn("--bank", argv("songs", bare))
+            detector = argv("detector", banked, extract_config="/extract.json")
+        self.assertEqual(detector[detector.index("--finder") + 1], "detector")
+        self.assertFalse({"--bank", "--config"} & set(detector))
+
+    def test_the_song_finder_is_set_by_option_then_environment_then_the_detector(self) -> None:
+        def chosen(environment: str | None, *arguments: str) -> str:
+            env = {k: v for k, v in os.environ.items() if k != capture.SONG_FINDER}
+            if environment is not None:
+                env[capture.SONG_FINDER] = environment
+            with patch.dict(os.environ, env, clear=True):
+                parser = capture.argparse.ArgumentParser(exit_on_error=False)
+                capture.add_song_finder(parser, "detector")
+                return parser.parse_args(arguments).song_finder
+        self.assertEqual(chosen(None), "detector")
+        self.assertEqual(chosen(""), "detector")
+        self.assertEqual(chosen("songs"), "songs")
+        self.assertEqual(chosen("songs", "--song-finder", "detector"), "detector")
+        # A misspelt setting is refused, not taken for the default.
+        with self.assertRaisesRegex(capture.argparse.ArgumentError, "'song' is no song finder"):
+            chosen("song")
 
     def test_the_detector_presets_are_the_detectors(self) -> None:
         import detector

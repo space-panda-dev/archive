@@ -1,0 +1,41 @@
+{
+ "contract": "archive-extractor/1",
+ "id": "songs",
+ "version": "1",
+ "description": "Where songs start and end in a long recording: cuts at dips and steps in level against the playing just before and just after, helped by a change of notes; never against the whole recording. Decodes nothing.",
+ "command": [
+  "${python}",
+  "songs.py"
+ ],
+ "accepts": [
+  "audio/*",
+  "video/*"
+ ],
+ "requires": [
+  "numpy"
+ ],
+ "needs": [
+  "frames/rms_db",
+  "tonal/chroma"
+ ],
+ "parameters": {
+  "near_seconds": 120,
+  "smooth_seconds": 9,
+  "playing_percentile": 70,
+  "cut_db": 12,
+  "notes_db": 5,
+  "shortest_seconds": 60
+ },
+ "outputs": {
+  "songs": {
+   "kind": "spans",
+   "description": "each span is one song: a stretch between two cuts, at least the shortest length, or the longest one when all are shorter"
+  },
+  "reasons": {
+   "kind": "file",
+   "media_type": "text/plain",
+   "suffix": ".txt",
+   "description": "one line for each cut weighed, with its evidence in dB, and for each stretch offered or left out"
+  }
+ }
+}
