@@ -201,7 +201,7 @@ baseline has and the result lacks stops the comparison (exit 2).
 
 ## The song bench
 
-[ADR 0132](../../docs/decisions/0132-song-bench.md) (proposed): the songs a
+[ADR 0132](../../docs/decisions/0132-song-bench.md): the songs a
 person accepted score where a machine says each song starts and ends. See
 [`songs.py`](songs.py) for every rule. Under the same bench root,
 `sets/<name>.json` (contract `archive-bench-song-set/1`, task `songs`) holds
@@ -213,7 +213,19 @@ $P -m enrich.bench songs key SET --export export.json [--complete sha256:...]
 $P -m enrich.bench songs validate SET
 $P -m enrich.bench songs run SET --variant detector [--record-baseline]
 $P -m enrich.bench songs check SET
+$P -m enrich.bench songs try SET ~/ideas/my-finder --subset tune
 ```
+
+`try` scores an idea without a change to this repository. The folder holds an
+extractor ([how](../../docs/adding-an-extractor.md)) with one `spans` output:
+each span is a song it found. It may need any shipped extractor's
+measurements, which are made once and kept in the root's own `bank/`; never
+name the live bank. An edited finder always runs again, whatever its version
+says. The answer lists each song it gains or loses beside today's finder, and
+exits 1 when it misses or joins more. Work on `--subset tune`, and look at
+`test` once, at the end. To discard the idea, delete its folder. Programs the
+measurements use are named by the runner's own configuration file, which
+`config.json` names as `variants.finder.config`.
 
 `key` lists the recordings it still needs; links to the archive's content
 will do. `--complete` names a recording reviewed from end to end, the only

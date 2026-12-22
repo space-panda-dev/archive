@@ -31,6 +31,11 @@ recording (`score_item`):
 
 The gate is on `missed` and `joined` together, the mistakes a person has to
 mend by hand: a rise in any group fails. The rest is shown, not gated.
+
+A **trial** (`Finder`) is a finder in a folder anywhere: an extractor
+(`docs/adding-an-extractor.md`) with one `spans` output, each span an offer.
+It is named on the command line and never registered here, and it is compared
+with today's finder song by song (`against`).
 """
 
 from __future__ import annotations
@@ -303,7 +308,8 @@ def make_set(name: str, export: dict[str, Any], complete: Iterable[str] = ()) ->
 
 
 def score_item(item: SongItem, offers: list[Span]) -> dict[str, Any]:
-    """One recording's counts and exact-edge distances (see the module)."""
+    """One recording's counts, exact-edge distances and a verdict on each song
+    (see the module). Every song of a joined run is `joined`."""
     previous = 0.0
     for start, end in offers:
         if not previous <= start < end:
@@ -324,13 +330,19 @@ def score_item(item: SongItem, offers: list[Span]) -> dict[str, Any]:
 
     held = {offer: [song for song in songs if holds(offer, song)] for offer in offers}
     out: dict[str, Any] = {"songs": len(songs), "offers": len(offers), "missed": 0, "split": 0, "edges": [],
+                           "verdicts": [],
                            "joined": sum(max(0, len(found) - 1) for found in held.values())}
     for song, extent in zip(item.songs, songs):
         if sum(_overlap(offer, extent) for offer in offers) < HELD * (extent[1] - extent[0]):
             out["missed"] += 1
+            out["verdicts"].append("missed")
+        elif any(len(found) > 1 and extent in found for found in held.values()):
+            out["verdicts"].append("joined")
         elif sum(within(offer, extent) for offer in offers) > 1:
             out["split"] += 1
+            out["verdicts"].append("split")
         else:
+            out["verdicts"].append("found")
             alone = [offer for offer in offers if held[offer] == [extent]]
             if len(alone) == 1:
                 out["edges"] += [{"off": round(alone[0][edge == "end"] - song[edge], 3),
@@ -416,6 +428,95 @@ class Detector:
 VARIANTS: dict[str, Callable[[], SongVariant]] = {Detector.name: Detector}
 
 
+class Finder:
+    """A trial: the extractor in `folder`, run by `enrich/extract.py` with the
+    shipped extractors beside it, so it may need any measurement they make.
+
+    Its answers and the measurements are kept in the bench's own bank, never
+    the live one, where a new entry makes the worker propose again. The
+    measurements are reused from run to run. The finder's version is replaced
+    by a digest of its folder's files, so an edit always runs again and nobody
+    has to remember to change the version.
+
+    The root's `config.json` may give `variants.finder` a `bank` (default
+    `bank`, a folder under the root) and a `config`, the runner's own
+    configuration file, for programs and parameters."""
+
+    def __init__(self, root: Path, folder: Path) -> None:
+        from .variants import load_config
+        self.bank, self.extract = _enrich("bank"), _enrich("extract")
+        settings = load_config(root)["variants"].get("finder", {}) if (root / "config.json").is_file() else {}
+        self.store = (root / settings.get("bank", "bank")).expanduser().resolve()
+        config = str((root / settings["config"]).expanduser()) if "config" in settings else None
+        folder = folder.expanduser().resolve()
+        try:
+            raw = json.loads((folder / self.bank.MANIFEST).read_text(encoding="utf-8"))
+            manifest = self.bank.check_manifest(raw, str(folder))
+            self.config = self.extract.load_config(config)
+            shipped = self.bank.Catalog.load([Path(d) for d in self.config.get("extractors", [])]
+                                             or [self.bank.EXTRACTORS])
+            self.name, self.version = manifest["id"], "trial." + folder_digest(folder)[:16]
+            if self.name in VARIANTS:
+                raise BenchError(f"{folder}: the id {self.name!r} is a registered variant's; give the trial its own")
+            spans = [name for name, output in manifest["outputs"].items() if output["kind"] == "spans"]
+            if len(spans) != 1:
+                raise BenchError(f"{folder}: a song finder has one spans output, its songs, not {len(spans)}")
+            self.output = spans[0]
+            self.catalog = self.bank.Catalog([*shipped.extractors.values(), self.bank.Extractor(
+                folder, {**manifest, "version": self.version})])
+            self.catalog.check_overrides(self.config.get("parameters", {}), f"configuration {config}")
+        except (OSError, ValueError, self.bank.BankError, self.extract.RunError) as exc:
+            raise BenchError(f"the finder {folder} cannot be used: {exc}") from exc
+        self.own_seconds, self.made = 0.0, dict.fromkeys(self.catalog.order([self.name])[:-1], 0)
+
+    def parameters(self) -> dict[str, Any]:
+        return {**self.catalog[self.name].manifest.get("parameters", {}),
+                **self.config.get("parameters", {}).get(self.name, {})}
+
+    def provenance(self) -> dict[str, Any]:
+        return {"folder": str(self.catalog[self.name].directory),
+                "measurements": {name: self.catalog[name].version for name in self.catalog.order([self.name])[:-1]}}
+
+    def offers(self, audio: Path, work: Path) -> list[Span]:
+        programs = {"python": sys.executable, "sh": "/bin/sh", **self.config.get("programs", {})}
+        parameters = self.config.get("parameters", {})
+        digest = sha256_file(audio)
+        try:
+            answer = self.extract.run_default(self.catalog, self.store, audio, self.extract.media_type_of(audio),
+                                              digest, programs, parameters, None, [self.name], 1, False, False)
+            if answer["status"] != "ok":
+                raise BenchError(f"{self.name} failed on {audio.name[:8]}: " + "; ".join(
+                    f"{name} {got['status']}: {got.get('error', '')}\n{got.get('log', '')}".rstrip()
+                    for name, got in answer["extractors"].items() if got["status"] not in ("hit", "ran")))
+            entry = self.bank.Bank(self.store, self.catalog, parameters).entry(digest, self.name)
+            started, ended = (datetime.fromisoformat(entry.manifest[key]) for key in ("started_at", "ended_at"))
+            self.own_seconds += (ended - started).total_seconds()
+            for name in self.made:
+                self.made[name] += answer["extractors"][name]["status"] == "ran"
+            return [(span["start"], span["end"]) for span in entry.items(self.output)]
+        except (self.bank.BankError, self.extract.RunError) as exc:
+            raise BenchError(f"{self.name} on {audio.name[:8]}: {exc}") from exc
+
+
+    def effort(self, audio_seconds: float) -> str:
+        """What the finder itself costs, from when it last ran, and which
+        measurements had to be made first: a rerun's own time says neither."""
+        made = ", ".join(f"{name} on {count}" for name, count in self.made.items() if count) or "none"
+        return (f"  finder {cost(self.own_seconds, audio_seconds)} s per minute of audio by itself; "
+                f"measurements made this time: {made}")
+
+
+def folder_digest(folder: Path) -> str:
+    """A digest of every file in a finder's folder, by path and content,
+    leaving out what Python and editors write beside them."""
+    hasher = hashlib.sha256()
+    for path in sorted(p for p in folder.rglob("*") if p.is_file()):
+        parts = path.relative_to(folder).parts
+        if "__pycache__" not in parts and not any(part.startswith(".") for part in parts):
+            hasher.update(json.dumps(["/".join(parts), sha256_file(path)]).encode() + b"\n")
+    return hasher.hexdigest()
+
+
 def build(name: str) -> SongVariant:
     if name not in VARIANTS:
         raise BenchError(f"no song variant {name!r}; known: {', '.join(sorted(VARIANTS))}")
@@ -471,6 +572,46 @@ def compare(result: dict[str, Any], baseline: dict[str, Any]) -> list[str]:
             failures.append(f"{group}: missed {now['missed']} and joined {now['joined']}, "
                             f"up from {base['missed']} and {base['joined']}")
     return failures
+
+
+def check_same_answers(song_set: SongSet, today: dict[str, Any]) -> None:
+    if today["set_sha256"] != song_set.digest:
+        raise BenchError(f"the set has changed since {today['variant']['name']}'s baseline; record it again")
+
+
+def against(song_set: SongSet, result: dict[str, Any], today: dict[str, Any]) -> tuple[list[str], bool]:
+    """A trial beside another variant's result on the same answers: lines to
+    print, and whether it misses or joins more songs, in all the recordings
+    the trial ran on. The other result is scored again here from what it
+    offered, so both are judged by the same rules."""
+    check_same_answers(song_set, today)
+    offered = {row["id"]: [tuple(span) for span in row["offered"]] for row in today["items"]}
+    ran = {row["id"]: row for row in result["items"]}
+    pairs = []
+    for item in song_set.items:
+        if item.id in ran:
+            old = {"complete": item.complete, "subset": item.subset, **score_item(item, offered[item.id])}
+            pairs.append((item, old, ran[item.id]))
+    old, new = _totals([o for _, o, _ in pairs]), _totals([n for _, _, n in pairs])
+    lines = [f"  beside {today['variant']['name']}, on {len(pairs)} recordings:"]
+    for key in ("missed", "joined", "split", "extra", "unjudged"):
+        lines.append(f"    {key:<8} {old[key]:>4} -> {new[key]:<4} {new[key] - old[key]:+d}")
+    if old["exact_edges"] or new["exact_edges"]:
+        lines.append(f"    edges    {old['edge_median_s']} s -> {new['edge_median_s']} s median")
+    better, worse = [], []
+    for item, o, n in pairs:
+        for song, was, now in zip(item.songs, o["verdicts"], n["verdicts"]):
+            if (was == "found") != (now == "found"):
+                (better if now == "found" else worse).append(
+                    f"      {item.label}  {_clock(song['start'])} to {_clock(song['end'])}  {was} -> {now}")
+    for name, found in (("songs it now gets right", better), ("songs it now gets wrong", worse)):
+        lines += [f"    {name}: {len(found)}", *found]
+    return lines, new["missed"] + new["joined"] > old["missed"] + old["joined"]
+
+
+def _clock(seconds: float) -> str:
+    whole = int(seconds)
+    return f"{whole // 3600}:{whole // 60 % 60:02d}:{whole % 60:02d}"
 
 
 def summary(result: dict[str, Any]) -> str:

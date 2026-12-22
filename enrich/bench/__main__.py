@@ -113,6 +113,26 @@ def _songs(args) -> int:
         songs.verify(root, song_set)
         print(f"{song_set.name}: {len(song_set.items)} recordings, every one present and unchanged")
         return 0
+    if args.songs_command == "try":
+        base = baseline_path(root, song_set.name, args.against, "recording")
+        if not base.is_file():
+            raise BenchError(f"no baseline at {base}: run {args.against} with --record-baseline first")
+        today = json.loads(base.read_text())
+        songs.check_same_answers(song_set, today)   # before the finder's work, not after it
+        if args.subset:
+            song_set = songs.SongSet(song_set.name, song_set.digest,
+                                     tuple(item for item in song_set.items if item.subset == args.subset))
+            if not song_set.items:
+                raise BenchError(f"{song_set.name} has no recording in {args.subset}")
+        finder = songs.Finder(root, Path(args.finder))
+        result = songs.run_set(root, song_set, finder)
+        print(songs.summary(result))
+        print(finder.effort(sum(item.recording.seconds for item in song_set.items)))
+        lines, worse = songs.against(song_set, result, today)
+        print("\n".join(lines))
+        print(f"  result {write_result(root, result)}")
+        print(f"{'worse' if worse else 'no worse'} than {args.against} on missed and joined songs")
+        return 1 if worse else 0
     if args.songs_command == "run":
         names = [args.variant]
     else:
@@ -201,6 +221,12 @@ def main(argv: list[str] | None = None) -> int:
     sr.add_argument("set")
     sr.add_argument("--variant", required=True, choices=sorted(songs.VARIANTS))
     sr.add_argument("--record-baseline", action="store_true", help="store this result as the baseline")
+    st = sc.add_parser("try", help="score a finder in any folder and compare it, song by song, with today's")
+    st.add_argument("set")
+    st.add_argument("finder", help="a folder holding an extractor.json with one spans output")
+    st.add_argument("--subset", choices=songs.SUBSETS, help="only this half: tune while you work, test once at the end")
+    st.add_argument("--against", default=songs.Detector.name, choices=sorted(songs.VARIANTS),
+                    help="the baseline to compare with (default: today's finder)")
     sh = sc.add_parser("check", help="rerun every baseline of a song set and fail on a regression")
     sh.add_argument("set")
     args = parser.parse_args(argv)
