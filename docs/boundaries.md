@@ -72,6 +72,8 @@ enrich/remote.py put | work | collect
                                  the same, run by a Spool worker on another machine (proposed)
 python -m enrich.bench validate | run | check <set>
                                  score note transcribers against a private evaluation set
+python -m enrich.bench songs key | validate | run | check <set>
+                                 score where songs start and end against the songs a person accepted
 door verify                      full verification of HEAD and a fresh checkpoint
 archive init | status | doctor   setup, state, whole-archive check
 archive-upgrade plan | apply       pinned operational specification plan and Door receipt (ADR 0126)
@@ -144,9 +146,10 @@ calibrate; the window matcher's thresholds were fitted on the archive's own
 accepted occurrences, and `enrich/calibrate_windows.py` checks them.
 
 `enrich/bench/` is a tool for people changing the pipeline, not part of it:
-it scores note transcribers against evaluation sets kept outside the
+it scores note transcribers, chords and song boundaries against evaluation sets kept outside the
 repository, by digest, and records results beside them; it proposes nothing
-and never reads or writes an archive. It runs under its own interpreter
+and never reads or writes an archive (a song set is made from an export a
+person saved). It runs under its own interpreter
 (numpy, mir_eval, pretty_midi), and each variant under the one its
 configuration names ([its README](../enrich/bench/README.md)).
 

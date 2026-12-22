@@ -310,6 +310,9 @@ bar, such as a chart's style; an intention, never a measurement. **Link
 candidate**: a Work or person an importer lists for the operator to confirm;
 never a link by itself. **Chord bench**: the private bench set that scores
 machine chords, key, meter and sections against charts placed on recordings.
+**Song bench**: the private bench set that scores where a machine says each
+song starts and ends against the songs a person accepted
+([ADR 0131](decisions/0131-song-bench.md)).
 
 **Meter layer**: one counting of the music, as a sequence of bars or, in a
 **beat-only layer**, as beats alone with no time signature. Several layers
