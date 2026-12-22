@@ -255,8 +255,8 @@ speed), 0069 (media by digest), 0114 (local health), 0118 (metrics).
 <!-- wf:gen lines relay/relay.py relay/openapi.json relay/tests/test_relay.py -->
 | file | lines |
 |---|---|
-| `relay/relay.py` | 1384 |
-| `relay/openapi.json` | 5069 |
+| `relay/relay.py` | 1388 |
+| `relay/openapi.json` | 5491 |
 | `relay/tests/test_relay.py` | 1364 |
 <!-- /wf:gen -->
 
@@ -264,9 +264,9 @@ speed), 0069 (media by digest), 0114 (local health), 0118 (metrics).
 - `relay/relay.py#DOOR_ROUTES`: line 67
 - `relay/relay.py#MEDIA_ROUTES`: line 74
 - `relay/relay.py#ROUTES`: line 86
-- `relay/relay.py#Relay`: line 793
-- `relay/relay.py#make_handler`: line 1060
-- `relay/relay.py#main`: line 1370
+- `relay/relay.py#Relay`: line 797
+- `relay/relay.py#make_handler`: line 1064
+- `relay/relay.py#main`: line 1374
 <!-- /wf:gen -->
 
 ## enrich (Python)
@@ -295,7 +295,7 @@ bank. Doc: [enrich/README.md](enrich/README.md) (one section per command,
 | `enrich/backfill.py` | `enrich backfill` (ADR 0112 and its amendments): `Planning`/`plan` (modes from `regions.plan`, region jobs, requests first, `request_key`), `Schedule.tier` (fast or background), `prioritise`, `projection` (time to usable, with the per-recording proposal, and to done), `Planner.state` (reads the bank through `Bank`, over a region through `Catalog.within`), `unit_order` (probes first), `layout`/`copies` (`DEVICE_SETTINGS`: stems on `cpu-inductor` one thread a copy), `check_remote` (stand-in routing), `unprobed_of`/`discover` (unprobed read from the export); re-exports the two modules below; tests `enrich/test_backfill.py` |
 | `enrich/backfill_queue.py` | the backfill's pool: `Job`, `Runner` (by `Job.priority`, the background held until usable, the Spool window), `choose`/`shadow` (backfilling behind a head waiting for cores or memory; reserved outright after `reserve_after_seconds`), `take_here` (overflow of routed work when it ends here sooner), `remote_parameters` |
 | `enrich/backfill_proposals.py` | the backfill's archive-side steps: `Steps` (each `call` knows its outcome), `Proposals` (usable per recording, one `--all` when more than two wait), `Follow` (`--follow` intake), `Steps.current` and `Scan` (what a start and a rescan skip when nothing changed) |
-| `enrich/media.py`, `waveform.py`, `derived.py` | derived media (ADR 0069) |
+| `enrich/media.py`, `waveform.py`, `derived.py` | derived media (ADR 0069, 0130): `derived.KINDS`, `COMPLETE`, `derive` |
 | `enrich/media_backfill.py` | the derived media every recording lacks, from an export (`recordings`, `plan`, `run`; ADR 0129); tests `enrich/tests/test_media_backfill.py` (suite `enrich-tests`) |
 | `enrich/extractors/stems/stems.py` | `separate`; `cpu-inductor` (`compile_network`, `htdemucs_core`); a region run separates the source over a window on the whole run's grid (`aligned`, `context_of`, `trimmed`) so its stems are the whole's; tests `enrich/test_stems.py` |
 | `enrich/support.py` | test support: synthetic audio, scratch archives |
@@ -340,7 +340,7 @@ shipped extractors").
 <!-- wf:gen lines enrich/README.md enrich/enrich.py enrich/adapter.py enrich/proposers.py enrich/detector.py enrich/cover.py enrich/extract.py enrich/bank.py enrich/remote.py enrich/backfill.py enrich/backfill_queue.py enrich/extractors/stems/stems.py enrich/extractors/quality/quality.py enrich/extractors/tonal/tonal.py enrich/extractors/structure/structure.py enrich/extractors/rhythm/meter.py enrich/test_bank.py docs/feature-bank.md -->
 | file | lines |
 |---|---|
-| `enrich/README.md` | 1384 |
+| `enrich/README.md` | 1389 |
 | `enrich/enrich.py` | 756 |
 | `enrich/adapter.py` | 619 |
 | `enrich/proposers.py` | 1290 |
@@ -356,7 +356,7 @@ shipped extractors").
 | `enrich/extractors/tonal/tonal.py` | 993 |
 | `enrich/extractors/structure/structure.py` | 871 |
 | `enrich/extractors/rhythm/meter.py` | 821 |
-| `enrich/test_bank.py` | 1334 |
+| `enrich/test_bank.py` | 1336 |
 | `docs/feature-bank.md` | 661 |
 <!-- /wf:gen -->
 
@@ -380,8 +380,8 @@ Rules: ADR 0070; capture proposes, Door commits (INV-2).
 <!-- wf:gen lines capture/capture.py capture/test_capture.py -->
 | file | lines |
 |---|---|
-| `capture/capture.py` | 807 |
-| `capture/test_capture.py` | 974 |
+| `capture/capture.py` | 810 |
+| `capture/test_capture.py` | 975 |
 <!-- /wf:gen -->
 
 ## documents (Python)

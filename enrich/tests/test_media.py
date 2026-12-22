@@ -1,4 +1,4 @@
-"""Derived media: peaks and listening copies (ADR 0069).
+"""Derived media: peaks, overviews and listening copies (ADR 0069, 0130).
 
 The audio is synthetic, made with numpy or ffmpeg's lavfi sources. The tests
 run the real ffmpeg and ffprobe; without them they are skipped and say so,
@@ -86,6 +86,10 @@ def top_level_boxes(path: Path) -> list[bytes]:
         boxes.append(kind)
         offset += size
     return boxes
+
+
+def all_kinds(status: str) -> dict[str, str]:
+    return {"peaks": status, "overview": status, "listen": status, "listen-small": status}
 
 
 def bomb(*args, **kwargs):
@@ -226,10 +230,30 @@ class PeaksChecks(Fixture):
         source = tones(self.tmp / "stereo.wav", 48000, 2)
         digest = digest_of(source)
         result = media.derive(source, digest, self.root)
-        self.assertEqual(self.files(), sorted([derived.path(self.root, digest, "peaks"),
-                                               derived.path(self.root, digest, "listen")]))
+        self.assertEqual(self.files(), sorted(derived.path(self.root, digest, kind) for kind in derived.KINDS))
+        self.assertEqual({kind: item["status"] for kind, item in result["outputs"].items()}, all_kinds("written"))
+
+    def test_an_overview_is_the_peaks_at_a_hundred_of_their_pixels_each(self) -> None:
+        rate, pixel = 22050, 220
+        rng = np.random.default_rng(13)
+        # Quiet noise with one loud sample, over three and a bit overview pixels.
+        samples = rng.integers(-3000, 3000, size=(pixel * 100 * 3 + pixel * 7 + 11, 2), dtype=np.int16)
+        samples[pixel * 150, 1] = 32767
+        source = write_wav(self.tmp / "noise.wav", samples, rate)
+        result = media.derive(source, digest_of(source), self.root, kinds=("overview",))
+        # Asked for alone, it makes the peaks it is reduced from, and says so.
         self.assertEqual({kind: item["status"] for kind, item in result["outputs"].items()},
-                         {"peaks": "written", "listen": "written"})
+                         {"peaks": "written", "overview": "written"})
+        path = Path(result["outputs"]["overview"]["path"])
+        data = path.read_bytes()
+        self.assertEqual(media.PEAKS_HEADER.unpack(data[:media.PEAKS_HEADER.size]), (2, 1, rate, pixel * 100, 4, 2))
+        self.assertEqual(data[media.PEAKS_HEADER.size:], expected_peaks(samples, pixel * 100))
+        # From peaks that are there it is made without a decode, and alone.
+        path.unlink()
+        with patch.object(media, "write_peaks", bomb):
+            again = media.derive(source, digest_of(source), self.root, kinds=("overview",))
+        self.assertEqual({kind: item["status"] for kind, item in again["outputs"].items()}, {"overview": "written"})
+        self.assertEqual(path.read_bytes(), data)
 
     def test_audio_that_decodes_to_nothing_is_refused(self) -> None:
         source = write_wav(self.tmp / "empty.wav", np.zeros((0, 2), dtype=np.int16), 48000)
@@ -262,6 +286,54 @@ class ListeningCopyChecks(Fixture):
                 copy = Path(media.derive(source, digest_of(source), self.root)["outputs"]["listen"]["path"])
                 self.assertEqual(probe_streams(copy)["streams"][0]["channels"], channels)
 
+    def small(self, source: Path) -> Path:
+        result = media.derive(source, digest_of(source), self.root, kinds=("listen-small",))
+        return Path(result["outputs"]["listen-small"]["path"])
+
+    def test_a_small_copy_is_stereo_aac_lc_at_96k_in_indexed_fragments(self) -> None:
+        copy = self.small(tones(self.tmp / "six.wav", 96000, 6, seconds=10))
+        [stream] = probe_streams(copy)["streams"]
+        self.assertEqual((stream["codec_name"], stream["profile"], stream["channels"], stream["sample_rate"]),
+                         ("aac", "LC", 2, "48000"))
+        self.assertLess(copy.stat().st_size * 8 / 10, 96000 * 1.15)
+        # Ten seconds are three fragments, all named by the index before them.
+        self.assertEqual(top_level_boxes(copy), [b"ftyp", b"moov", b"sidx"] + [b"moof", b"mdat"] * 3)
+
+    def test_a_small_copy_is_complete_only_with_every_fragment_its_index_names(self) -> None:
+        copy = self.small(tones(self.tmp / "ten.wav", 48000, 2, seconds=10))
+        data = copy.read_bytes()
+        self.assertTrue(media.fragmented_complete(copy))
+        last = data.rindex(b"moof") - 4
+        cut = self.tmp / "cut.mp4"
+        cut.write_bytes(data[:last])
+        # Anchor: cut between fragments, its boxes are whole; only the index tells.
+        self.assertTrue(media.mp4_complete(cut))
+        self.assertFalse(media.fragmented_complete(cut))
+        for name, other in (("mid-fragment", data[:-1]), ("empty", b""), ("header", data[:28])):
+            with self.subTest(name):
+                cut.write_bytes(other)
+                self.assertFalse(media.fragmented_complete(cut))
+        self.assertFalse(media.fragmented_complete(self.tmp / "absent.mp4"))
+        plain = media.derive(self.tmp / "ten.wav", digest_of(self.tmp / "ten.wav"), self.root, kinds=("listen",))
+        self.assertFalse(media.fragmented_complete(Path(plain["outputs"]["listen"]["path"])))
+
+    def test_both_copies_keep_the_sources_time(self) -> None:
+        # A client maps a player's time to the recording's samples, so neither
+        # the encoder's padding nor resampling may shift a copy.
+        for rate in (44100, 96000):
+            with self.subTest(rate=rate):
+                clicks = np.random.default_rng(3).integers(-9000, 9000, size=(rate * 9, 1), dtype=np.int16)
+                clicks[:rate * 6] //= 30
+                source = write_wav(self.tmp / f"{rate}.wav", clicks, rate)
+                result = media.derive(source, digest_of(source), self.root, kinds=("listen", "listen-small"))
+                for kind, item in result["outputs"].items():
+                    with self.subTest(kind=kind):
+                        decoded = subprocess.run([FFMPEG, "-v", "error", "-i", item["path"], "-ar", "8000", "-f",
+                                                  "f32le", "-"], capture_output=True, check=True).stdout
+                        level = np.abs(np.frombuffer(decoded, dtype="<f4"))
+                        onset = int(np.argmax(level > 0.1)) / 8000
+                        self.assertAlmostEqual(onset, 6.0, delta=0.01)
+
 
 @needs_ffmpeg
 class RerunChecks(Fixture):
@@ -271,7 +343,7 @@ class RerunChecks(Fixture):
         self.digest = digest_of(self.source)
         media.derive(self.source, self.digest, self.root)
         self.before = {path: (path.read_bytes(), path.stat().st_mtime_ns) for path in self.files()}
-        self.assertEqual(len(self.before), 2)
+        self.assertEqual(len(self.before), len(derived.KINDS))
 
     def bombs(self):
         return [patch.object(media.subprocess, "Popen", bomb), patch.object(media.subprocess, "run", bomb),
@@ -283,8 +355,7 @@ class RerunChecks(Fixture):
             item.start()
             self.addCleanup(item.stop)
         result = media.derive(self.source, self.digest, self.root)
-        self.assertEqual({kind: item["status"] for kind, item in result["outputs"].items()},
-                         {"peaks": "present", "listen": "present"})
+        self.assertEqual({kind: item["status"] for kind, item in result["outputs"].items()}, all_kinds("present"))
         self.assertEqual({path: (path.read_bytes(), path.stat().st_mtime_ns) for path in self.files()}, self.before)
         # Anchor: the bombs are live, so making anything would have failed.
         with self.assertRaises(AssertionError):
@@ -389,8 +460,9 @@ class RefusalChecks(Fixture):
         self.assertEqual(self.files(), [])
         # The peaks made, the encoder fails: the peaks stay, nothing else does.
         with patch.object(media, "write_peaks", lambda *args: None):
-            with self.assertRaisesRegex(media.MediaError, "could not encode .*broken"):
-                media.derive(source, digest_of(source), self.root, ffmpeg=failing)
+            for kind in ("listen", "listen-small"):
+                with self.assertRaisesRegex(media.MediaError, "could not encode .*broken"):
+                    media.derive(source, digest_of(source), self.root, ffmpeg=failing, kinds=("peaks", kind))
         self.assertEqual(self.files(), [derived.path(self.root, digest_of(source), "peaks")])
 
     def test_an_encoder_that_leaves_an_incomplete_file_is_refused(self) -> None:
@@ -398,8 +470,9 @@ class RefusalChecks(Fixture):
         # Writes a truncated MP4 to its last argument, and succeeds.
         truncating = self.fake("ffmpeg-truncates", 'for last; do :; done\nprintf "\\000\\000\\000\\020ftyp" > "$last"\n')
         with patch.object(media, "write_peaks", lambda *args: None):
-            with self.assertRaisesRegex(media.MediaError, "not a complete MP4"):
-                media.derive(source, digest_of(source), self.root, ffmpeg=truncating)
+            for kind in ("listen", "listen-small"):
+                with self.assertRaisesRegex(media.MediaError, "not a complete MP4"):
+                    media.derive(source, digest_of(source), self.root, ffmpeg=truncating, kinds=("peaks", kind))
         self.assertNotIn(derived.path(self.root, digest_of(source), "listen"), self.files())
         self.assertEqual([p for p in self.files() if p.name.endswith(".tmp")], [])
 
@@ -427,7 +500,7 @@ class CommandChecks(Fixture):
         self.assertEqual(json.loads(out)["outputs"]["peaks"]["status"], "written")
         code, out, _ = self.run_main("--root", str(self.root), "--digest", digest, str(source))
         self.assertEqual({kind: item["status"] for kind, item in json.loads(out)["outputs"].items()},
-                         {"peaks": "present", "listen": "present"})
+                         all_kinds("present"))
 
     def test_one_kind_is_made_alone_and_the_other_left_missing(self) -> None:
         source = tones(self.tmp / "a.wav", 48000, 2)

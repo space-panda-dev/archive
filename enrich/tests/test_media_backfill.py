@@ -123,7 +123,9 @@ class Finding(Scratch):
     def test_the_estimate_follows_the_bit_rate_and_the_pixel_rate(self) -> None:
         recording = media_backfill.Recording("sha256:" + "a" * 64, 1, seconds=3600.0, channels=2)
         self.assertAlmostEqual(recording.estimate("listen") / 3600, 24_000 * 1.03, delta=1)
+        self.assertAlmostEqual(recording.estimate("listen-small") / 3600, 12_000 * 1.03, delta=1)
         self.assertEqual(recording.estimate("peaks"), 3600 * 100 * 4)
+        self.assertEqual(recording.estimate("overview"), 3600 * 4)
         self.assertIsNone(media_backfill.Recording("sha256:" + "a" * 64, 1).estimate("listen"))
 
 
@@ -137,7 +139,7 @@ class DryRun(Scratch):
         self.assertEqual(code, 0)
         self.assertEqual(answer["status"], "dry-run")
         self.assertEqual((answer["recordings"], answer["complete"], answer["content_not_here"]), (2, 0, 1))
-        self.assertEqual(answer["missing"], {"listen": 2, "peaks": 2})
+        self.assertEqual(answer["missing"], dict.fromkeys(derived.KINDS, 2))
         self.assertEqual(answer["estimate"]["seconds_of_audio"], 60.0)
         self.assertEqual(answer["estimate"]["bytes_to_write"]["listen"], round(60 * 24_000 * 1.03))
         self.assertEqual({item["digest"]: item["content"] for item in answer["items"]},
@@ -166,7 +168,7 @@ class Making(Scratch):
         path = self.write_export(export(artifact("a", digest, size), stream("s-a", "a")))
         code, answer, _ = self.cli("--export", str(path), "--ffmpeg", FFMPEG, "--ffprobe", FFPROBE)
         self.assertEqual((code, answer["status"]), (0, "done"))
-        self.assertEqual(answer["items"][0]["status"], {"listen": "written", "peaks": "written"})
+        self.assertEqual(answer["items"][0]["status"], dict.fromkeys(derived.KINDS, "written"))
         self.assertTrue(media.mp4_complete(derived.path(self.root, digest, "listen")))
         written = derived.path(self.root, digest, "listen").stat().st_mtime_ns
         code, again, _ = self.cli("--export", str(path), "--ffmpeg", FFMPEG, "--ffprobe", FFPROBE)
@@ -176,10 +178,10 @@ class Making(Scratch):
     def test_only_the_missing_kind_is_made(self) -> None:
         digest, size = self.place(self.tone())
         media.derive(media_backfill.content_path(self.archive, digest), digest, self.root,
-                     ffmpeg=FFMPEG, ffprobe=FFPROBE, kinds=("peaks",))
+                     ffmpeg=FFMPEG, ffprobe=FFPROBE, kinds=("peaks", "overview", "listen"))
         path = self.write_export(export(artifact("a", digest, size), stream("s-a", "a")))
         code, answer, _ = self.cli("--export", str(path), "--ffmpeg", FFMPEG, "--ffprobe", FFPROBE)
-        self.assertEqual((code, answer["items"][0]["status"]), (0, {"listen": "written"}))
+        self.assertEqual((code, answer["items"][0]["status"]), (0, {"listen-small": "written"}))
 
     def test_one_failure_does_not_stop_the_others_and_fails_the_command(self) -> None:
         good, good_size = self.place(self.tone())
@@ -189,7 +191,7 @@ class Making(Scratch):
         code, answer, err = self.cli("--export", str(path), "--jobs", "2", "--ffmpeg", FFMPEG, "--ffprobe", FFPROBE)
         self.assertEqual((code, answer["status"]), (1, "failed"))
         status = {item["digest"]: item["status"] for item in answer["items"]}
-        self.assertEqual(status[good], {"listen": "written", "peaks": "written"})
+        self.assertEqual(status[good], dict.fromkeys(derived.KINDS, "written"))
         self.assertTrue(status[bad].startswith("failed"))
         self.assertIn(good, err)
 

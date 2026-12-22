@@ -504,8 +504,9 @@ def chain(sessions: list[Session], args: argparse.Namespace, env: dict[str, str]
        each session's primary source. Each run is its own Door batch, one at
        a time, against one export of the archive that is brought up to date
        with `archive export --since` after each commit.
-    2. Waveform peaks for every Artifact with audio, `--jobs` at a time.
-    3. Listening copies, `--jobs` at a time, unless deferred to a later
+    2. Waveform peaks and then their overview for every Artifact with audio,
+       `--jobs` at a time.
+    3. Listening copies and then small ones (ADR 0130), `--jobs` at a time, unless deferred to a later
        `enrich/media.py` run.
     4. `enrich match-windows` on each detection, one at a time, each using
        `--jobs` processes: the slowest of these (ADR 0072).
@@ -555,11 +556,13 @@ def chain(sessions: list[Session], args: argparse.Namespace, env: dict[str, str]
         for _, _, entry in audio:
             entry["media"] = {}
         derive_all("peaks", audio, args, env)
+        derive_all("overview", audio, args, env)
         if args.defer_listening_copies:
             for _, _, entry in audio:
-                entry["media"]["listen"] = "deferred"
+                entry["media"]["listen"] = entry["media"]["listen-small"] = "deferred"
         else:
             derive_all("listen", audio, args, env)
+            derive_all("listen-small", audio, args, env)
 
         for entry, suggestions in detected:
             _, answer = enrich("match-windows", suggestions, args, env, current_export())
@@ -784,7 +787,7 @@ def main(argv: list[str] | None = None, grammars: Sequence[Any] = grammars_modul
                          help="the directory `enrich match-windows` keeps the corpus occurrences' profiles in "
                               "between imports; regenerable, outside any archive")
     command.add_argument("--defer-listening-copies", action="store_true",
-                         help="make peaks only; listening copies are left for a later enrich/media.py run")
+                         help="make peaks and overviews only; listening copies are left for a later enrich/media.py run")
     propose_step.add_arguments(command)
     args = parser.parse_args(argv)
     if args.session_name is not None and not args.session_name.strip():

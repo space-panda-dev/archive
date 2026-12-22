@@ -178,6 +178,8 @@ class MediaChecks(unittest.TestCase):
         copy = self.work / "served.mp4"
         copy.write_bytes(self.get(harness, self.path("kept", "listen"))[2])
         self.assertTrue(media.mp4_complete(copy))
+        copy.write_bytes(self.get(harness, self.path("kept", "listen-small"))[2])
+        self.assertTrue(media.fragmented_complete(copy))
 
     def test_the_described_media_types_are_the_ones_the_layout_names(self) -> None:
         for kind, route in TEMPLATES.items():
@@ -241,6 +243,7 @@ class MediaChecks(unittest.TestCase):
         status, headers, _ = self.get(harness, self.path("kept"), method="OPTIONS", Origin=ORIGIN)
         self.assertEqual(status, 204)
         self.assertIn("Range", headers["Access-Control-Allow-Headers"])
+        self.assertEqual(headers["Access-Control-Max-Age"], relay.PREFLIGHT_MAX_AGE)
 
     def test_a_percent_encoded_digest_names_the_same_content(self) -> None:
         harness = self.harness()

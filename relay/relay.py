@@ -70,7 +70,7 @@ DOOR_ROUTES = {
     "/door/transition-dry-run": ("transition", True),
     "/door/transition": ("transition", False),
 }
-# Derived media by content digest (ADR 0069); the template names each route.
+# Derived media by content digest (ADR 0069, 0130); the template names each route.
 MEDIA_ROUTES = {f"/media/{{digest}}/{kind}": kind for kind in derived.KINDS}
 # Routes whose path names something: each template's {name} is one segment.
 TEMPLATE_ROUTES = {
@@ -702,6 +702,10 @@ GROUP BY ?kind
 """
 MEDIA_CACHE_CONTROL = "private, max-age=31536000, immutable"
 MEDIA_CHUNK = 1024 * 1024
+# How long a browser may remember what a preflight allows (ADR 0130). It
+# grants no access: every request it precedes is still checked. Browsers cap
+# it lower, each at its own limit.
+PREFLIGHT_MAX_AGE = "86400"
 
 
 @dataclass(frozen=True)
@@ -1324,7 +1328,7 @@ def make_handler(relay: Relay) -> type[BaseHTTPRequestHandler]:
             self.send_header("Access-Control-Allow-Origin", self.headers["Origin"])
             self.send_header("Access-Control-Allow-Methods", "GET, POST")
             self.send_header("Access-Control-Allow-Headers", "Content-Type, Range, If-Range")
-            self.send_header("Access-Control-Max-Age", "600")
+            self.send_header("Access-Control-Max-Age", PREFLIGHT_MAX_AGE)
             self.send_header("Vary", "Origin")
             self.end_headers()
 

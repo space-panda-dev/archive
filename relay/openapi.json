@@ -2812,6 +2812,217 @@
         }
       }
     },
+    "/media/{digest}/overview": {
+      "get": {
+        "summary": "The waveform overview (an audiowaveform binary file, version 2, 8-bit, every channel, about a second a pixel) of an Artifact's content, by its digest",
+        "description": "Derived media are regenerable, made by enrich/media.py into the relay's derived-media root (ADRs 0069, 0130). Served only for a digest that is an Artifact's content in World's selected generation and that no destroy transition names, and only to the caller bound to the active operator's person or to a circle member the recording is disclosed to (ADRs 0088, 0089). One byte range is honoured; several ranges, another unit, or an unreadable Range header are ignored and the whole file is sent. If-Range is honoured with the entity tag.",
+        "security": [
+          {
+            "tailnet": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "digest",
+            "in": "path",
+            "required": true,
+            "description": "The content digest, as World projects it.",
+            "schema": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            }
+          },
+          {
+            "name": "Range",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "One range of bytes, bytes=first-last, bytes=first-, or bytes=-suffix."
+          },
+          {
+            "name": "If-Range",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The entity tag the range was taken from; any other value sends the whole file."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The whole waveform overview (an audiowaveform binary file, version 2, 8-bit, every channel, about a second a pixel).",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "contentMediaType": "application/octet-stream"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "Names the content digest and the method version, \"sha256:<hex>/<kind>-<version>\".",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "private, max-age=31536000, immutable.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Accept-Ranges": {
+                "description": "bytes.",
+                "schema": {
+                  "type": "string",
+                  "const": "bytes"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "The range of the waveform overview (an audiowaveform binary file, version 2, 8-bit, every channel, about a second a pixel) asked for.",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "contentMediaType": "application/octet-stream"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "Names the content digest and the method version, \"sha256:<hex>/<kind>-<version>\".",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "private, max-age=31536000, immutable.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Accept-Ranges": {
+                "description": "bytes.",
+                "schema": {
+                  "type": "string",
+                  "const": "bytes"
+                }
+              },
+              "Content-Range": {
+                "description": "bytes first-last/size.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "request_malformed (the digest is not sha256:<64 lowercase hex>), or query_invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden_identity, forbidden_origin, or media_forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found, media_unknown_digest, media_not_derived, or projection_not_served.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "method_not_allowed; Allow names the method.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "range_not_satisfiable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "headers": {
+              "Content-Range": {
+                "description": "bytes */size.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "query_too_many_rows, from World's media lookup under a very small row limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error: World's answer or the derived-media root could not be read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "world_unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "query_timeout, from World's media lookup.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/media/{digest}/listen": {
       "get": {
         "summary": "The listening copy (AAC-LC at 192 kb/s in MP4, index first, at most two channels) of an Artifact's content, by its digest",
@@ -2886,6 +3097,217 @@
           },
           "206": {
             "description": "The range of the listening copy (AAC-LC at 192 kb/s in MP4, index first, at most two channels) asked for.",
+            "content": {
+              "audio/mp4": {
+                "schema": {
+                  "type": "string",
+                  "contentMediaType": "audio/mp4"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "Names the content digest and the method version, \"sha256:<hex>/<kind>-<version>\".",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "private, max-age=31536000, immutable.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Accept-Ranges": {
+                "description": "bytes.",
+                "schema": {
+                  "type": "string",
+                  "const": "bytes"
+                }
+              },
+              "Content-Range": {
+                "description": "bytes first-last/size.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "request_malformed (the digest is not sha256:<64 lowercase hex>), or query_invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden_identity, forbidden_origin, or media_forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found, media_unknown_digest, media_not_derived, or projection_not_served.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "method_not_allowed; Allow names the method.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "range_not_satisfiable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "headers": {
+              "Content-Range": {
+                "description": "bytes */size.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "query_too_many_rows, from World's media lookup under a very small row limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error: World's answer or the derived-media root could not be read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "world_unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "query_timeout, from World's media lookup.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/media/{digest}/listen-small": {
+      "get": {
+        "summary": "The small listening copy (AAC-LC at 96 kb/s in fragmented MP4, segment index first, at most two channels and 48 kHz) of an Artifact's content, by its digest",
+        "description": "Derived media are regenerable, made by enrich/media.py into the relay's derived-media root (ADRs 0069, 0130). Served only for a digest that is an Artifact's content in World's selected generation and that no destroy transition names, and only to the caller bound to the active operator's person or to a circle member the recording is disclosed to (ADRs 0088, 0089). One byte range is honoured; several ranges, another unit, or an unreadable Range header are ignored and the whole file is sent. If-Range is honoured with the entity tag.",
+        "security": [
+          {
+            "tailnet": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "digest",
+            "in": "path",
+            "required": true,
+            "description": "The content digest, as World projects it.",
+            "schema": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            }
+          },
+          {
+            "name": "Range",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "One range of bytes, bytes=first-last, bytes=first-, or bytes=-suffix."
+          },
+          {
+            "name": "If-Range",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The entity tag the range was taken from; any other value sends the whole file."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The whole small listening copy (AAC-LC at 96 kb/s in fragmented MP4, segment index first, at most two channels and 48 kHz).",
+            "content": {
+              "audio/mp4": {
+                "schema": {
+                  "type": "string",
+                  "contentMediaType": "audio/mp4"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "Names the content digest and the method version, \"sha256:<hex>/<kind>-<version>\".",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "private, max-age=31536000, immutable.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Accept-Ranges": {
+                "description": "bytes.",
+                "schema": {
+                  "type": "string",
+                  "const": "bytes"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "The range of the small listening copy (AAC-LC at 96 kb/s in fragmented MP4, segment index first, at most two channels and 48 kHz) asked for.",
             "content": {
               "audio/mp4": {
                 "schema": {

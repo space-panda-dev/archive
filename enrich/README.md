@@ -1085,18 +1085,21 @@ batch.
 
 ## Derived media
 
-[`media.py`](media.py) makes the waveform peaks and the listening copy of one
-audio file ([ADR 0069](../docs/decisions/0069-derived-media.md)):
+[`media.py`](media.py) makes the waveform peaks and the listening copies of one
+audio file ([ADR 0069](../docs/decisions/0069-derived-media.md),
+[ADR 0130](../docs/decisions/0130-small-listening-copies.md)):
 
 ```sh
 enrich/media.py --root /path/to/derived-media --digest sha256:<hex> /path/to/recording.wav
 ```
 
-`--kind peaks` or `--kind listen` makes only that kind; peaks take a decode,
-the listening copy an encode that takes most of the time, so an importer
-makes every recording's peaks first.
+`--kind <kind>`, repeatable, makes only that kind: `peaks`, `overview`,
+`listen` or `listen-small`. Peaks take a decode, the overview only the peaks
+(asked for without them, it makes them too), and each listening copy an encode
+that takes most of the time, so an importer makes every recording's peaks
+first.
 
-Both are regenerable, never admitted. They go under the derived-media root at
+All are regenerable, never admitted. They go under the derived-media root at
 `sha256/<ab>/<cd>/<hex>/<name>`, where `<hex>` is the content's SHA-256 and
 `<name>` carries the method version ([`derived.py`](derived.py) is the layout,
 which the [relay](../relay/README.md) serves from):
@@ -1104,7 +1107,9 @@ which the [relay](../relay/README.md) serves from):
 | Name | What |
 | --- | --- |
 | `peaks-1.dat` | an audiowaveform binary file, version 2, 8-bit: per pixel, a signed minimum and maximum for every channel, from the full-resolution decode, with `samples_per_pixel` the sample rate over 100 rounded half to even |
+| `overview-1.dat` | the peaks at 100 of their pixels each, about a second, in the same format |
 | `listen-1.mp4` | AAC-LC at 192 kb/s in MP4 with its index first, downmixed to stereo when the source has more than two channels |
+| `listen-small-1.mp4` | AAC-LC at 96 kb/s, at most 48 kHz and stereo, in MP4 fragments of four seconds with one segment index first |
 
 - The file's SHA-256 must be the digest given; the digest names the output.
 - The file must hold exactly one audio stream. More than one is refused,

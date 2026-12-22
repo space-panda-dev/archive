@@ -85,8 +85,8 @@ staged or proposed.
    each session's primary source: each run is its own batch, staged in the same staging repository,
    one at a time, and all of them read one `archive export` that is brought
    up to date with `archive export --since` after each commit, instead of
-   exporting every record for each run. Then waveform peaks for every
-   recording and the listening copies, each `--jobs` at a time with
+   exporting every record for each run. Then waveform peaks and their overview for every
+   recording, the listening copies, and the small ones, each `--jobs` at a time with
    `enrich/media.py` (default: the processors less two).
    `--defer-listening-copies` leaves the listening copies for a later
    `enrich/media.py` run. Last, `enrich match-windows` on each detection,
