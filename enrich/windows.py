@@ -1,4 +1,5 @@
-"""The whole-recording window search (ADR 0072, amendment of 2026-10-18).
+"""The whole-recording window search (ADR 0072, amendments of 2026-10-18 and
+2026-12-22).
 
 A tool, not an Archive client: it takes a recording's profiles, its
 suggested spans, and a corpus of profiles, and returns plain data. `enrich
@@ -12,9 +13,9 @@ match-windows` and `calibrate_windows.py` both search through
 2. **Regions** (`hits_of`, `regions_of`): an occurrence's overlapping hits
    merge into the closer, and hits of every occurrence gather into regions,
    each with its 5 closest Works.
-3. **Snapping** (`snap`): a region becomes windows of whole `music` and
-   `unknown` spans, an outer and an inner variant; a `talk` or `quiet` span
-   between two of them does not split them. A window too short for the
+3. **Snapping** (`snap`): a region becomes one window of whole `music` and
+   `unknown` spans, those it covers at least half of; a `talk` or `quiet`
+   span between two of them does not split them. A window too short for the
    quarter-rate distance (`comparable`) is dropped.
 4. **Claim rounds** (`claim_rounds`): each window is compared by the
    quarter-rate distance with its candidate Works' occurrences; the closest
@@ -273,13 +274,16 @@ def regions_of(hits: list[Alignment], works_of: dict[str, Sequence[str]], keep: 
 # -- 3. snapping ------------------------------------------------------------------
 
 def snap(frames: tuple[int, int], recording: Recording, spans: Sequence[cover.Span], claimed: set[int],
-         search: dict[str, Any] | None = None) -> dict[str, tuple[int, int]]:
-    """A region's windows of whole spans: of the unclaimed spans of the
+         search: dict[str, Any] | None = None) -> tuple[int, int] | None:
+    """A region's window of whole spans: of the unclaimed spans of the
     search's classes that it overlaps, the contiguous group (split by a
-    claimed span, not by another class) it overlaps most; its outer extent,
-    and its inner one from the first to the last span the region covers at
-    least half of. A variant too short for the quarter-rate distance to
-    compare is dropped (`comparable`)."""
+    claimed span, not by another class) it overlaps most; from the first to
+    the last span of it that the region covers at least half of, or the one
+    span it overlaps most when it covers half of none. A span it only runs
+    into is left out: that may be the next song, and the distance cannot
+    tell, because more audio rarely makes a window's best alignment worse
+    (ADR 0072, amendment of 2026-12-22). None when there is no such span, or
+    the window is too short for the quarter-rate distance (`comparable`)."""
     search = cover.SEARCH if search is None else search
     lo, hi = recording.covered
     hit = (recording.sample_of(frames[0]), recording.sample_of(frames[1] - 1))
@@ -293,16 +297,16 @@ def snap(frames: tuple[int, int], recording: Recording, spans: Sequence[cover.Sp
         else:
             groups.append([i])
     if not groups:
-        return {}
+        return None
 
-    def amount(group: list[int]) -> int:
-        return sum(overlap(hit, (spans[i].start_sample, spans[i].end_sample)) for i in group)
-    group = max(groups, key=lambda g: (amount(g), -g[0]))
-    variants = {"outer": (spans[group[0]].start_sample, spans[group[-1]].end_sample)}
-    inner = [i for i in group if overlap(hit, (spans[i].start_sample, spans[i].end_sample)) * 2
-             >= spans[i].end_sample - spans[i].start_sample]
-    variants["inner"] = (spans[inner[0]].start_sample, spans[inner[-1]].end_sample) if inner else variants["outer"]
-    return {name: w for name, w in variants.items() if comparable(recording, w, search["quarter_rate_frames"])}
+    def amount(i: int) -> int:
+        return overlap(hit, (spans[i].start_sample, spans[i].end_sample))
+    group = max(groups, key=lambda g: (sum(amount(i) for i in g), -g[0]))
+    held = [i for i in group if amount(i) * 2 >= spans[i].end_sample - spans[i].start_sample]
+    if not held:
+        held = [max(group, key=lambda i: (amount(i), -i))]
+    window = (spans[held[0]].start_sample, spans[held[-1]].end_sample)
+    return window if comparable(recording, window, search["quarter_rate_frames"]) else None
 
 
 def comparable(recording: Recording, window: tuple[int, int], group: int) -> bool:
@@ -350,11 +354,10 @@ def claim_rounds(regions: list[Region], recording: Recording, spans: Sequence[co
                     best[work] = min(best.get(work, math.inf), h.distance)
         return {k for k, _ in sorted(best.items(), key=lambda kv: (kv[1], kv[0]))[:search["works_per_window"]]}
 
-    def register(r: int, variants: dict[str, tuple[int, int]]) -> None:
-        for w in variants.values():
-            entry = windows.setdefault(w, Window(w))
-            entry.regions.add(r)
-            entry.works |= set(regions[r].works) | window_works(w)
+    def register(r: int, w: tuple[int, int]) -> None:
+        entry = windows.setdefault(w, Window(w))
+        entry.regions.add(r)
+        entry.works |= set(regions[r].works) | window_works(w)
 
     def measure() -> None:
         for w, entry in windows.items():
@@ -366,31 +369,30 @@ def claim_rounds(regions: list[Region], recording: Recording, spans: Sequence[co
             finite = [(v, k) for k, v in entry.distances.items() if v != math.inf]
             entry.closest = min(finite) if finite else None
 
-    variants_of = {}
+    window_of: dict[int, tuple[int, int]] = {}  # each pending region's window
     for r, region in enumerate(regions):
-        variants_of[r] = snap(region.frames, recording, spans, set(), search)
-        register(r, variants_of[r])
+        window = snap(region.frames, recording, spans, set(), search)
+        if window is not None:
+            window_of[r] = window
+            register(r, window)
     measure()
     claimed: set[int] = set()
     kept: list[tuple[int, int]] = []
-    pending = [r for r in range(len(regions)) if variants_of[r]]
-    while pending:
-        options = [(windows[w].closest[0], w, r) for r in pending for w in variants_of[r].values()
-                   if windows[w].closest is not None]
+    while window_of:
+        options = [(windows[w].closest[0], w, r) for r, w in window_of.items() if windows[w].closest is not None]
         if not options:
             break
         _, w, r = min(options)
         kept.append(w)
-        pending.remove(r)
+        del window_of[r]
         claimed |= {i for i, s in enumerate(spans) if s.start_sample >= w[0] and s.end_sample <= w[1]}
-        for other in list(pending):
-            variants = snap(regions[other].frames, recording, spans, claimed, search)
-            if variants != variants_of[other]:
-                variants_of[other] = variants
-                if variants:
-                    register(other, variants)
-                else:
-                    pending.remove(other)
+        for other, before in list(window_of.items()):
+            window = snap(regions[other].frames, recording, spans, claimed, search)
+            if window is None:
+                del window_of[other]
+            elif window != before:
+                window_of[other] = window
+                register(other, window)
         measure()
     return kept, windows
 

@@ -232,7 +232,7 @@ class MatchWindowsClaims(MatchWindowsCommand):
         self.assertEqual(x["contracts"][0]["id"], "archive.claim/work_match")
         self.assertEqual(x["contracts"][0]["version"], "3")
         self.assertEqual(x_window["path"], "quarter_rate")
-        self.assertEqual(x["payload"], {"method": {"id": "archive-enrich/whole-recording-serra09", "version": "1"},
+        self.assertEqual(x["payload"], {"method": {"id": "archive-enrich/whole-recording-serra09", "version": "2"},
                                         "score": x_window["proposed"]["score"],
                                         "scale": "archive-enrich/whole-recording-serra09/quarter-rate-distance",
                                         "direction": "lower_is_closer", "sample_rate": RATE,
