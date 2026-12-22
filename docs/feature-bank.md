@@ -151,6 +151,7 @@ kept.
 <root>/sha256/<ab>/<cd>/<hex>/bank/<extractor id>/<key hex>.lock
 <root>/equivalence/<extractor id>/<pair hex>/<record hex>.json
 <root>/requests/<key hex>.json
+<root>/proposed.json
 <root>/tmp/
 ```
 

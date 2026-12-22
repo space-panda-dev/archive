@@ -125,7 +125,7 @@ import composition  # noqa: E402
 import proposers  # noqa: E402
 import regions  # noqa: E402
 import remote  # noqa: E402
-from backfill_proposals import Follow, Proposals, Steps  # noqa: E402,F401
+from backfill_proposals import Follow, Proposals, Scan, Steps  # noqa: E402,F401
 from backfill_queue import DONE, RANKS, BackfillError, Job, Runner, first_error, remote_parameters  # noqa: E402,F401
 from regions import Region  # noqa: E402
 
@@ -1096,19 +1096,24 @@ def unprobed_of(export: dict[str, Any], archive: Path) -> list[str]:
 
 
 def discover(args: argparse.Namespace, env: dict[str, str] | None, steps: "Steps", planner: Planner,
-             note: Callable[..., None], commit: bool) -> tuple[list[Recording], list[Recording]]:
+             note: Callable[..., None], commit: bool, scan: Scan | None = None
+             ) -> tuple[list[Recording], list[Recording]]:
     """Probe what `propose --all` would list as unprobed, then every recording of
     the archive (all, and those whose content is here), with its song
-    regions and its place in the queue."""
+    regions and its place in the queue. `scan` keeps what was read, for
+    `--follow` to tell whether reading it again could find anything."""
+    if scan is not None:
+        scan.forget()  # a discovery that fails part way is done again
     # Read from the export, as `propose --all` finds them (an export that
     # fails stops the backfill rather than planning without them); proposing
     # nothing to learn this cost the whole archive's proposals as a dry run.
     export = export_of(args, env)
     unprobed = unprobed_of(export, Path(args.archive))
     note(step="unprobed audio or video Artifacts", count=len(unprobed))
+    probed = True
     for artifact in unprobed:
-        steps.enrich(f"probe {artifact}", "probe", "--artifact", artifact, *([] if commit else ["--dry-run"]),
-                     ok=(0, 3))
+        probed = steps.call(f"probe {artifact}", steps.enrich_command(
+            "probe", "--artifact", artifact, *([] if commit else ["--dry-run"])), (0, 3))[1] and probed
     if unprobed and commit:
         export = export_of(args, env)
     later = later_sources(export)
@@ -1125,6 +1130,10 @@ def discover(args: argparse.Namespace, env: dict[str, str] | None, steps: "Steps
             note(step="content not here; left out", recording=recording.object_id, error=str(exc)[-300:])
     find_regions(present, export, Path(args.archive), planner.reader, note)
     prioritise(present)
+    if scan is not None and probed:  # a probe that failed is tried again at the next rescan
+        contents = [content_path(Path(args.archive), record["payload"]["content"]["digest"])
+                    for record in heads(export["records"]).values() if record["shape"] == "artifact"]
+        scan.read(export.get("snapshot"), [path for path in contents if not path.exists()])
     return recordings, present
 
 
@@ -1233,7 +1242,8 @@ def _main(args: argparse.Namespace, env: dict[str, str] | None = None,
     root.mkdir(parents=True, exist_ok=True)  # an empty bank is a bank; propose refuses a missing one
     planner = Planner(catalog, root, parameters, programs, args.retry_failed)
     planner.config_identity = getattr(args, "_enrichment_config_snapshot", {}).get("identity")
-    recordings, present = discover(args, env, steps, planner, note, commit)
+    scan = Scan()
+    recordings, present = discover(args, env, steps, planner, note, commit, scan)
     shape = layout(catalog, resources, parameters, cores, memory_gb)
     # Requests are read in every mode; a damaged one stops the backfill (bank.requests refuses it).
     asked = bank.requests(root)
@@ -1279,7 +1289,8 @@ def _main(args: argparse.Namespace, env: dict[str, str] | None = None,
     stopped_early = False  # SIGTERM/SIGINT under --follow: leave the end of the run to the next start
     if commit and (planned.jobs or args.follow):
         follow = Follow(planned.planning, args, env, steps, note, root, {r.digest: r for r in present}, present,
-                        discover, prioritise, report, request_ready=proposals.request_ready) if args.follow else None
+                        lambda *given: discover(*given, scan), prioritise, report,
+                        request_ready=proposals.request_ready, scan=scan) if args.follow else None
         if follow is not None:
             follow.reported = reported
 
@@ -1309,7 +1320,7 @@ def _main(args: argparse.Namespace, env: dict[str, str] | None = None,
                         args.config, intake=follow.intake if follow else None, stop=follow.stop if follow else None,
                         tick=proposals.tick, hold_background=proposals.hold_background, settled=settled)
         proposals.runner = runner
-        proposals.start(present, planned.jobs)
+        proposals.start(present, planned.jobs, current=bool(names) and steps.current())
         made_from = time.monotonic()
         try:
             runner.run()
