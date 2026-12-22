@@ -26,7 +26,7 @@ needs (`ffmpeg`, `ffprobe`, numpy).
 ```sh
 capture/capture.py import --archive <dir> --staging <annex> --derived-media <root> <directory>
                           [--session-name <name>] [--jobs <n>] [--profile-cache <dir>]
-                          [--detector-preset jam|show|studio] [--defer-listening-copies] [--bank <root>]
+                          [--detector-preset jam|show|studio] [--song-finder detector|songs] [--defer-listening-copies] [--bank <root>]
                           [--extract-config <file>] [--dry-run]
 ```
 
@@ -82,7 +82,10 @@ staged or proposed.
    detect` with the `--detector-preset` (`jam` unless `studio` or `show` is
    named; `studio` never says talk, for masters and studio recordings,
    [ADR 0091](../docs/decisions/0091-talk-needs-level.md)) on each part of
-   each session's primary source: each run is its own batch, staged in the same staging repository,
+   each session's primary source, or with the `songs` extractor where
+   `--song-finder songs` or `ARCHIVE_SONG_FINDER=songs` chooses it
+   ([ADR 0133](../docs/decisions/0133-one-song-finder-per-recording.md); its
+   measurements go to the feature bank when one is configured): each run is its own batch, staged in the same staging repository,
    one at a time, and all of them read one `archive export` that is brought
    up to date with `archive export --since` after each commit, instead of
    exporting every record for each run. Then waveform peaks and their overview for every
@@ -138,8 +141,11 @@ machine. [`send.py`](send.py) joins the two:
 
 ```sh
 capture/send.py <card directory> --config <file> [--session-name <name>]
-                [--jobs <n>] [--defer-listening-copies] [--dry-run]
+                [--jobs <n>] [--song-finder detector|songs] [--defer-listening-copies] [--dry-run]
 ```
+
+`ARCHIVE_SONG_FINDER`, set where this command runs, stands for `--song-finder`
+and is passed on; unset, the archive machine's own setting decides.
 
 1. It hashes every file on the card and groups it with the recorder
    grammars, so a card the importer would refuse is refused before anything

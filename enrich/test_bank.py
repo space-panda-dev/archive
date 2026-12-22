@@ -131,6 +131,9 @@ SHIPPED = {
               "outside": {"cover.py": "sha256:b6862cebce374c7e39d4891dacd9e5c78d16b85d7100ec08228384180a8e8cf1",
                           "extractors/frames/frames.py":
                               "sha256:acac662e87efbcafcebab714b858e8b42c287de7963156c7e2a14adfd860c565"}},
+    "songs": {"version": "1",
+              "code": "sha256:7f697e81989c9b9c916b7650edef38c36a54e59dca34e336bcb98caff2982dee",
+              "outside": {}},
     "loudness-r128": {"version": "1",
                       "code": "sha256:37384ca259e5a38d61a4f09891b496bfeba339e5a10791aea2dc6b401aed0898",
                       "outside": {}},

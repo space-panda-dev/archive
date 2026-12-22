@@ -9,6 +9,10 @@ judge it in Review, and only ever to a scratch archive (ADR 0061). A trial's
 claims would stay in a real archive for good, and Review shows a recording's
 newest suggestions, so they would also hide today's finder's.
 
+`detect_songs` is `enrich detect --finder songs`: the shipped `songs`
+extractor, a finder that has passed its trial, proposing to any archive
+(ADR 0133).
+
 The claim says only what the finder says: each song is a `music` span, and the
 rest of the recording is left unclassed. Review draws music spans that touch
 as one offer, so a song that ends where the next begins ends one sample early.
@@ -20,6 +24,7 @@ import argparse
 import hashlib
 import json
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
@@ -28,11 +33,13 @@ import bank
 import extract
 import propose
 import proposers
+import regions
 
 AGENT = "pkg:generic/archive-enrich-suggest@0.1.0"
 SOFTWARE = ("archive-enrich-suggest", "0.1.0")
 SPANS_CONTRACT = ("archive.claim/span_suggestions", "1")
 MAX_SPANS = 10000
+SONGS = "songs"  # the shipped finder's extractor, and its spans output
 SCRATCH_PROTOCOL = "archive-scratch/1"  # shadow/scratch.py's, in the file beside each copy
 
 
@@ -76,7 +83,7 @@ class Finder:
             spans = [name for name, output in manifest["outputs"].items() if output["kind"] == "spans"]
             if len(spans) != 1:
                 raise FinderError(f"{self.folder}: a song finder has one spans output, its songs, not {len(spans)}")
-            self.output = spans[0]
+            self.output, self.method = spans[0], f"trial/{self.name}"
             self.catalog = bank.Catalog([*shipped.extractors.values(), bank.Extractor(
                 self.folder, {**manifest, "version": self.version})])
             self.catalog.check_overrides(self.config.get("parameters", {}), f"configuration {config}")
@@ -104,6 +111,53 @@ class Finder:
         except (bank.BankError, extract.RunError) as exc:
             raise FinderError(f"{self.name} on {audio.name[:8]}: {exc}") from exc
         return entry, [name for name in self.measurements if answer["extractors"][name]["status"] == "ran"]
+
+
+class Shipped(Finder):
+    """The shipped `songs` extractor, under its own version. Its answers are
+    ordinary bank entries, so `store` may be the live bank."""
+
+    def __init__(self, store: Path, config: str | None = None) -> None:
+        self.store = store.expanduser().resolve()
+        try:
+            self.config = extract.load_config(config)
+            self.catalog = bank.Catalog.load([Path(d) for d in self.config.get("extractors", [])]
+                                             or [bank.EXTRACTORS])
+            self.catalog.check_overrides(self.config.get("parameters", {}), f"configuration {config}")
+            self.name = self.output = SONGS
+            self.version, self.method = self.catalog[SONGS].version, f"archive-enrich/{SONGS}"
+        except (OSError, ValueError, bank.BankError, extract.RunError) as exc:
+            raise FinderError(f"the song finder cannot be used: {exc}") from exc
+        self.measurements = self.catalog.order([self.name])[:-1]
+
+
+# -- proposing suggestions -----------------------------------------------------
+
+def recorded(reader: adapter.ArchiveReader, run: adapter.RunResult, artifact_id: str,
+             make_newest: bool = False) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    """The run already recorded on these inputs and its suggestions, the
+    newest when there are several; None when this one is to be proposed.
+
+    With `make_newest` it is also None when another run's suggestions are the
+    recording's newest, so that a person can go back to a finder that ran
+    before (ADR 0133). Doing so twice still writes once (INV-5)."""
+    runs = {found["revision_id"]: found for found in adapter.equivalent_runs(reader.records, run)}
+
+    def run_of(claim: dict[str, Any]) -> dict[str, Any] | None:
+        return next((runs[ref["revision_id"]] for ref in claim["refs"]
+                     if ref["role"] == "run" and ref.get("revision_id") in runs), None)
+    claims = [record for record in reader.records if record["shape"] == "claim"
+              and reader.cites(record, SPANS_CONTRACT) and run_of(record) is not None]
+    if not claims:
+        return None
+    claim = max(claims, key=lambda record: (record["at"], record["revision_id"]))
+    if make_newest:
+        newest = regions.newest_suggestions(reader, artifact_id)
+        if newest is not None and run_of(newest) is None:
+            return None
+    found = run_of(claim)
+    assert found is not None
+    return found, claim
 
 
 # -- enrich suggest ------------------------------------------------------------
@@ -147,7 +201,7 @@ def spans_of(songs: Iterable[dict[str, Any]], rate: int, count: int) -> list[dic
 
 def suggest_one(finder: Finder, reader: adapter.ArchiveReader, artifact: dict[str, Any], stream: dict[str, Any],
                 audio: Path, args: argparse.Namespace, staging: adapter.Staging | None,
-                env: dict[str, str]) -> dict[str, Any]:
+                env: dict[str, str], make_newest: bool = False) -> dict[str, Any]:
     answer: dict[str, Any] = {"artifact": propose.pin(artifact), "stream": propose.pin(stream)}
     started = adapter.now()
     entry, made = finder.find(audio, artifact["payload"]["content"]["digest"])
@@ -159,7 +213,7 @@ def suggest_one(finder: Finder, reader: adapter.ArchiveReader, artifact: dict[st
     refs = (adapter.Pin("source", artifact["object_id"], artifact["revision_id"]),
             adapter.Pin("stream", stream["object_id"], stream["revision_id"]))
     run = adapter.RunResult(
-        agent=AGENT, method_id=f"trial/{finder.name}", method_version=finder.version,
+        agent=AGENT, method_id=finder.method, method_version=finder.version,
         software=(SOFTWARE, *((item["name"], item["version"]) for item in made_by["software"])),
         started_at=started, ended_at=adapter.now(),
         used=tuple(adapter.Pin("used", ref.object_id, ref.revision_id) for ref in refs),
@@ -167,18 +221,17 @@ def suggest_one(finder: Finder, reader: adapter.ArchiveReader, artifact: dict[st
             "sample_rate": stream["payload"]["sample_rate"], "spans": spans}),),
         parameters={"finder": finder.name, "parameters": finder.parameters(),
                     "feature": {key: made_by[key] for key in ("feature", "extractor", "entry")}})
-    previous = reader.equivalent_run(run)
+    previous = recorded(reader, run, artifact["object_id"], make_newest)
     if previous is not None:
-        [claim] = [record for record in reader.records if reader.cites(record, SPANS_CONTRACT)
-                   and any(ref["role"] == "run" and ref["revision_id"] == previous["revision_id"]
-                           for ref in record["refs"])]
-        return {**answer, "status": "unchanged", "songs": len(spans), "suggestions": propose.pin(claim)}
+        made_before, claim = previous
+        return {**answer, "status": "unchanged", "songs": len(spans), "suggestions": propose.pin(claim),
+                "run": {key: made_before[key] for key in ("object_id", "revision_id")}}
     admission = adapter.propose(reader, run, door=args.door, staging=staging, dry_run=args.dry_run, env=env)
     if not args.dry_run:
         reader.refresh(args.archive_command, env)
     [output] = admission.outputs
     return {**answer, "status": admission.status, "songs": len(spans),
-            "suggestions": {"id": output["object_id"], "revision_id": output["revision_id"]}}
+            "suggestions": {"id": output["object_id"], "revision_id": output["revision_id"]}, "run": admission.run}
 
 
 def run(args: argparse.Namespace, env: dict[str, str], reader_of: Callable[[], adapter.ArchiveReader],
@@ -207,6 +260,18 @@ def run(args: argparse.Namespace, env: dict[str, str], reader_of: Callable[[], a
     status = propose.strongest([answer["status"] for answer in answers])
     return (propose.NOTHING_PROPOSED if status == "nothing_proposed" else 0), {
         "status": status, "finder": {"id": finder.name, "version": finder.version}, "recordings": answers}
+
+
+def detect_songs(args: argparse.Namespace, env: dict[str, str], reader: adapter.ArchiveReader,
+                 staging: adapter.Staging | None, artifact: dict[str, Any], stream: dict[str, Any],
+                 audio: Path) -> tuple[int, dict[str, Any]]:
+    """Propose the shipped finder's songs for one recording. Without a bank
+    its measurements are made in a temporary one and lost."""
+    with tempfile.TemporaryDirectory(prefix="songs-bank-") as scratch:
+        songs = Shipped(Path(args.bank) if args.bank else Path(scratch) / "bank", args.config)
+        answer = suggest_one(songs, reader, artifact, stream, audio, args, staging, env, args.make_newest)
+    return (propose.NOTHING_PROPOSED if answer["status"] == "nothing_proposed" else 0), {
+        **answer, "finder": {"id": songs.name, "version": songs.version}}
 
 
 def add_arguments(command: argparse.ArgumentParser) -> None:

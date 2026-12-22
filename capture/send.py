@@ -144,6 +144,8 @@ def send(card: Path, config: dict[str, Any], args: argparse.Namespace,
         command += ["--session-name", args.session_name]
     if args.jobs is not None:
         command += ["--jobs", str(args.jobs)]
+    if args.song_finder is not None:
+        command += ["--song-finder", args.song_finder]
     if args.defer_listening_copies:
         command.append("--defer-listening-copies")
     if args.dry_run:
@@ -159,6 +161,7 @@ def main(argv: list[str] | None = None, grammars: Sequence[Any] = grammars_modul
     parser.add_argument("--config", type=Path, required=True, help="the operator's send configuration (JSON)")
     parser.add_argument("--session-name", help="passed to capture import, for files no grammar recognises")
     parser.add_argument("--jobs", type=int, help="passed to capture import")
+    capture.add_song_finder(parser, None)
     parser.add_argument("--defer-listening-copies", action="store_true", help="passed to capture import")
     parser.add_argument("--dry-run", action="store_true",
                         help="send the files, then ask the importer to predict; it stages and commits nothing")

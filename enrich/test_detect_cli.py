@@ -13,6 +13,7 @@ from unittest import mock
 
 import adapter
 import detector
+import regions
 import support
 from support import needs_door
 from test_detector import A_MINOR, session
@@ -36,6 +37,43 @@ class DetectCommand(unittest.TestCase):
         self.root, manifest = support.build_archive(self, {"session": self.wav, "short": short, "two": two})
         self.objects = manifest["objects"]
         self.staging = self.tmp / "staging"
+
+    def newest(self, key: str) -> dict:
+        reader = adapter.ArchiveReader(self.root, support.ARCHIVE, self.env)
+        return regions.newest_suggestions(reader, self.objects[key]["object_id"])
+
+    def test_a_person_can_go_back_to_a_finder_that_ran_before(self) -> None:
+        self.assertEqual(self.enrich("probe", "session", "--ffprobe", support.FFPROBE)[0], 0)
+        code, first = self.enrich("detect", "session")
+        self.assertEqual((code, first["status"]), (0, "committed"), first)
+        code, songs = self.enrich("detect", "session", "--finder", "songs")
+        self.assertEqual((code, songs["status"]), (0, "committed"), songs)
+        self.assertEqual(self.newest("session")["object_id"], songs["suggestions"]["id"])
+        # Rerunning the first writes nothing, so the second's stay the newest.
+        self.assertEqual(self.enrich("detect", "session")[1]["status"], "unchanged")
+        self.assertEqual(self.newest("session")["object_id"], songs["suggestions"]["id"])
+        # Asked to, it is proposed again, once.
+        code, again = self.enrich("detect", "session", "--make-newest")
+        self.assertEqual((code, again["status"]), (0, "committed"), again)
+        newest = self.newest("session")
+        self.assertEqual(newest["payload"], first["detection"] and {
+            key: first["detection"][key] for key in ("sample_rate", "spans")})
+        self.assertNotEqual(newest["object_id"], first["outputs"][0]["object_id"])
+        head = support.head(self.root)
+        code, twice = self.enrich("detect", "session", "--make-newest")
+        self.assertEqual((code, twice["status"], twice["run"]["revision_id"]),
+                         (0, "unchanged", again["run"]["revision_id"]))
+        self.assertEqual(support.head(self.root), head)
+        # And forward again.
+        code, back = self.enrich("detect", "session", "--finder", "songs", "--make-newest")
+        self.assertEqual((code, back["status"]), (0, "committed"), back)
+        self.assertEqual(self.newest("session")["object_id"], back["suggestions"]["id"])
+
+    def test_the_songs_finder_takes_no_detector_preset(self) -> None:
+        self.assertEqual(self.enrich("probe", "session", "--ffprobe", support.FFPROBE)[0], 0)
+        code, answer = self.enrich("detect", "session", "--finder", "songs", "--preset", "studio")
+        self.assertEqual(code, 1)
+        self.assertIn("preset is the detector's", answer["detail"])
 
     def enrich(self, command: str, key: str, *extra: str, ffmpeg: str | None = None) -> tuple[int, dict]:
         target = self.objects[key]["object_id"] if key in self.objects else key

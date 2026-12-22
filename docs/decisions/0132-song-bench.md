@@ -48,7 +48,8 @@ again. It is scored beside today's finder on the same answers.
 
 **A new finder replaces today's only on exact answers**, from several
 rehearsals cut in Review. The rough songs are for finding out early that an
-idea is bad.
+idea is bad. An operator may choose one for new recordings before that, with
+today's kept as the default ([ADR 0133](0133-one-song-finder-per-recording.md)).
 
 ## What it does not say
 

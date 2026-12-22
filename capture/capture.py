@@ -3,7 +3,7 @@
 
     capture import --archive <dir> --staging <annex> --derived-media <root> <directory>
                    [--session-name <name>] [--expect <manifest>] [--jobs <n>]
-                   [--profile-cache <dir>] [--detector-preset jam|show|studio]
+                   [--profile-cache <dir>] [--detector-preset jam|show|studio] [--song-finder detector|songs]
                    [--defer-listening-copies] [--bank <root>] [--extract-config <file>] [--dry-run]
 
 The importer hashes every file, groups the files into sessions and sources
@@ -62,6 +62,10 @@ WINDOW_MATCH_CONTRACT = ("archive.claim/work_match", "3")
 # The span detector's presets (enrich/detector.py), named here so a wrong one
 # is refused before anything is staged.
 DETECTOR_PRESETS = ("jam", "show", "studio")
+# What `enrich detect --finder` takes, and the environment variable that
+# chooses between them (ADR 0133).
+SONG_FINDERS = ("detector", "songs")
+SONG_FINDER = "ARCHIVE_SONG_FINDER"
 STAGING_REMOTE = "capture-staging"
 # The one source of a session the operator named: files no grammar knows.
 NAMED_SOURCE = "files"
@@ -463,7 +467,13 @@ def enrich(command: str, artifact: str, args: argparse.Namespace, env: dict[str,
     if command in ("probe", "match-windows"):
         arguments += ["--ffprobe", args.ffprobe]
     if command == "detect":
-        arguments += ["--preset", args.detector_preset]
+        arguments += ["--preset", args.detector_preset, "--finder", args.song_finder]
+        if args.song_finder == "songs":
+            root = propose_step.bank_root(args, env)
+            if root is not None:
+                arguments += ["--bank", str(root)]
+            if getattr(args, "extract_config", None):
+                arguments += ["--config", str(args.extract_config)]
     if command == "match-windows":
         arguments += ["--jobs", str(args.jobs)]
         if args.profile_cache is not None:
@@ -551,7 +561,8 @@ def chain(sessions: list[Session], args: argparse.Namespace, env: dict[str, str]
                 _, answer = enrich("detect", artifact["object_id"], args, env, current_export())
                 entry["detect"] = answer["status"]
                 reader.refresh(args.archive_command, env)
-                detected.append((entry, suggestions_made_by(reader, answer)))
+                if answer["status"] != "nothing_proposed":
+                    detected.append((entry, suggestions_made_by(reader, answer)))
 
         for _, _, entry in audio:
             entry["media"] = {}
@@ -715,6 +726,8 @@ def _import_directory(args: argparse.Namespace, grammars: Sequence[Any]) -> dict
             setattr(args, name, Path(os.path.realpath(getattr(args, name))))
     check_places(args)
     env = environment()
+    if args.song_finder == "songs" and args.detector_preset != "jam":
+        raise CaptureError(f"the {args.detector_preset} preset is the detector's; give --song-finder detector with it")
     selected_contracts = ()
     if propose_step.bank_root(args, env) is not None:
         try:
@@ -754,6 +767,23 @@ def _import_directory(args: argparse.Namespace, grammars: Sequence[Any]) -> dict
     return answer
 
 
+def song_finder(name: str) -> str:
+    if name not in SONG_FINDERS:
+        raise argparse.ArgumentTypeError(f"{name!r} is no song finder: give {' or '.join(SONG_FINDERS)} "
+                                         f"(or set {SONG_FINDER} to one)")
+    return name
+
+
+def add_song_finder(command: argparse.ArgumentParser, otherwise: str | None) -> None:
+    """The one setting that chooses what suggests a new recording's spans; it
+    is read where a person runs the command, so `capture send` passes it on."""
+    # A type and not choices: argparse checks a default from the environment only against its type.
+    command.add_argument("--song-finder", type=song_finder, metavar="{" + ",".join(SONG_FINDERS) + "}",
+                         default=os.environ.get(SONG_FINDER) or otherwise,
+                         help="what suggests the spans of a new recording (ADR 0133): detector, or songs, whose "
+                              f"spans are whole songs (default: {SONG_FINDER}, else detector)")
+
+
 class Failed(Exception):
     def __init__(self, detail: str, answer: dict[str, Any]):
         super().__init__(detail)
@@ -783,6 +813,7 @@ def main(argv: list[str] | None = None, grammars: Sequence[Any] = grammars_modul
     command.add_argument("--detector-preset", choices=DETECTOR_PRESETS, default="jam",
                          help="the span detector's preset (ADR 0091): jam (the default) for rehearsals and "
                               "shows, studio for masters and studio recordings, which never says talk")
+    add_song_finder(command, "detector")
     command.add_argument("--profile-cache",
                          help="the directory `enrich match-windows` keeps the corpus occurrences' profiles in "
                               "between imports; regenerable, outside any archive")
