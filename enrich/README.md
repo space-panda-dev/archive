@@ -128,6 +128,32 @@ decodes always gets at least one span, and one that cannot be analysed fails.
   Another preset is another run; both runs' suggestions remain, and neither
   supersedes the other (ADR 0066).
 
+## `enrich suggest`
+
+```sh
+enrich/enrich.py suggest --archive <scratch dir> --finder <folder> (--artifact <object id>... | --all) --bank <root>
+                         [--config <file>] [--staging <annex>] [--dry-run]
+```
+
+Runs a song finder on trial, the folder `bench songs try` scores, and proposes
+the songs it finds as one `archive.claim/span_suggestions` claim a recording,
+so they can be judged in Review ([ADR 0132](../docs/decisions/0132-song-bench.md)'s
+amendment; [`finder.py`](finder.py)). It refuses any archive but a scratch one
+(ADR 0061), before it runs anything. `shadow/scratch.py try` runs it with the
+copy's own paths, then matches names and refreshes World
+([runbook](../docs/shadow-runbook.md#scratch-archives)).
+
+- Each song is a `music` span and nothing else is said. A song that ends where
+  the next begins ends one sample early, or Review would join them.
+- The run's method is `trial/<the finder's id>`, and its version a digest of
+  the folder's files, so an edit is another run. An unchanged rerun answers
+  `unchanged` and names the claim it made before.
+- `--bank` is where the finder's answers and the measurements it needs are
+  kept: never the live feature bank.
+- A finder that fails on a recording stops the command (exit 1); the answer
+  lists what was admitted before it. A recording on which it finds no song
+  gets no claim, so Review goes on showing the suggestions it had.
+
 `detector.py <file> [--preset jam|show|studio] [--stream-index n]` probes the file,
 detects, and prints the plain result; no archive is involved.
 
@@ -913,7 +939,7 @@ also waits for the probe's measure (`f0-pesto` on the vocal stem), which
 whole. `songs` makes the cheap units whole and an expensive unit (recorded
 cost above `expensive_above`, 0.05 CPU-seconds per audio-second) over each of
 the recording's song regions (`regions.regions_for`: song occurrences,
-else selections, else the detector's `music` spans, else `structure/playing`
+else selections, else the newest suggestions' `music` spans, else `structure/playing`
 read from the bank), one `extract.py run --region` job per region, filing
 region entries; one region that is the whole recording (a recording
 selected end to end) is made whole instead, so readers of whole entries

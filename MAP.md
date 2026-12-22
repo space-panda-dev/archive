@@ -294,6 +294,7 @@ bank. Doc: [enrich/README.md](enrich/README.md) (one section per command,
 | `enrich/bank.py` | `Catalog` (`within` for regions, `placed_by` for a stem made over one), `Bank` (`candidates`, `stands_in`, `measured_over`, `probe_falls_short`): the bank format; equivalence records (`check_equivalence`, `decisions`); region keys (`key_of`, `check_region`), `RegionView`/`region_entries`/`regions` (readers of region entries; `Entry.placed`, `Entry.timeline`), `covering`, bank requests (`ask`, `requests`) at the end (ADR 0112) |
 | `enrich/equivalence.py` | `measure`: the equivalence record of interchangeable entries; `MEASURES` (note F1, f0 cents, voicing); `region_measure`: a region's stems and measures against the whole run's (ADR 0112) |
 | `enrich/regions.py` | song spans by precedence, `regions_of`, `regions_for`, `expensive`, `plan` per mode (ADR 0112); tests `enrich/test_regions.py` |
+| `enrich/finder.py` | a song finder in a folder of its own: `Finder` (run by the bench's `songs try` and by `enrich suggest`), `check_scratch`, `spans_of` (ADR 0132's amendment); tests `enrich/test_finder.py` |
 | `enrich/remote.py` | extractor runs through Spool: `put` (with a lossless `make_transport` of the content, remembered under `<bank>/tmp/transports/` so `put_again` does not encode it again), `work`, `collect` (ADR 0090) |
 | `enrich/backfill.py` | `enrich backfill` (ADR 0112 and its amendments): `Planning`/`plan` (modes from `regions.plan`, region jobs, requests first, `request_key`), `Schedule.tier` (fast or background), `prioritise`, `projection` (time to usable, with the per-recording proposal, and to done), `Planner.state` (reads the bank through `Bank`, over a region through `Catalog.within`), `unit_order` (probes first), `layout`/`copies` (`DEVICE_SETTINGS`: stems on `cpu-inductor` one thread a copy), `check_remote` (stand-in routing), `unprobed_of`/`discover` (unprobed read from the export); re-exports the two modules below; tests `enrich/test_backfill.py` |
 | `enrich/backfill_queue.py` | the backfill's pool: `Job`, `Runner` (by `Job.priority`, the background held until usable, the Spool window), `choose`/`shadow` (backfilling behind a head waiting for cores or memory; reserved outright after `reserve_after_seconds`), `take_here` (overflow of routed work when it ends here sooner), `remote_parameters` |
@@ -434,7 +435,7 @@ Rules: translate V2 into this vocabulary; V2 never answers an open question
 ## shadow and fixture (Python)
 
 shadow: `compare.py` manifests and census reports; `review.py` validates
-human checkpoint reviews; `scratch.py` scratch archives (ADR 0061). Suite `shadow`: `test_compare`, `test_review`, `test_scratch`.
+human checkpoint reviews; `scratch.py` scratch archives (ADR 0061), and `try` a song finder on one (ADR 0132). Suite `shadow`: `test_compare`, `test_review`, `test_scratch`.
 Procedure: [docs/shadow-runbook.md](docs/shadow-runbook.md).
 
 fixture: `build.py` (`main`) admits `plan.json` through the real Door;

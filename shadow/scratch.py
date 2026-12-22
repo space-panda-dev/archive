@@ -13,9 +13,15 @@ subvolume that way).
 
     scratch.py create NAME --source ARCHIVE --port PORT --build BUILD
                       --python PYTHON --relay-config SHADOW_RELAY_JSON [--publish]
+    scratch.py try NAME FINDER [--artifact ID]... [--bank DIR] [--config FILE]
+                   [--python PYTHON] [--no-names]
     scratch.py reset NAME
     scratch.py delete NAME
     scratch.py list
+
+`try` shows a song finder's suggestions in Review (ADR 0132's amendment): it
+runs the finder in the folder FINDER on the copy's recordings, matches what it
+found with the songs already named, and refreshes the copy's World.
 
 Everything lives in `--root` (default ~/archive-scratch), one directory per
 scratch archive. Services run as transient systemd user units, which a reboot
@@ -41,6 +47,9 @@ HERE = Path(__file__).resolve().parent
 REPOSITORY = HERE.parent
 NAME = re.compile(r"[a-z][a-z0-9-]{0,31}")
 STATE = "scratch.json"
+PROTOCOL = "archive-scratch/1"  # enrich/finder.py proposes to no archive without it
+STAGING_REMOTE = "enrich-staging"  # enrich/adapter.py's
+NOTHING_PROPOSED = 3  # enrich's exit status when a tool kept nothing
 
 
 class ScratchError(Exception):
@@ -160,14 +169,17 @@ class Scratch:
     def environment(self, state: dict[str, Any]) -> dict[str, str]:
         return {"ARCHIVE_GIT_EXECUTABLE": state["git"], "ARCHIVE_GIT_ANNEX_EXECUTABLE": state["git_annex"]}
 
+    def refresh_world(self, state: dict[str, Any]) -> None:
+        run([state["python"], str(REPOSITORY / "world/world.py"), "refresh", str(self.archive),
+             "--store", str(self.store), "--archive-command", str(Path(state["build"]) / "bin/archive")],
+            env={**os.environ, **self.environment(state)})
+
     def start(self, state: dict[str, Any]) -> None:
         door_unit, relay_unit = units(self.name)
         build = Path(state["build"])
         environment = self.environment(state)
         # World first, from the copy: a full rebuild on a new store.
-        run([state["python"], str(REPOSITORY / "world/world.py"), "refresh", str(self.archive),
-             "--store", str(self.store), "--archive-command", str(build / "bin/archive")],
-            env={**os.environ, **environment})
+        self.refresh_world(state)
         if self.socket.exists():
             self.socket.unlink()
         settings = [f"--setenv={key}={value}" for key, value in environment.items()]
@@ -214,7 +226,7 @@ class Scratch:
             raise ScratchError(f"port {port} is in use")
         shadow = json.loads(relay_config.read_text(encoding="utf-8"))
         state = {
-            "protocol": "archive-scratch/1", "name": self.name, "source": str(source), "port": port,
+            "protocol": PROTOCOL, "name": self.name, "source": str(source), "port": port,
             "build": str(build.resolve()), "python": python, "publish": publish,
             "git": os.path.realpath(shutil.which("git") or ""), "git_annex": os.path.realpath(shutil.which("git-annex") or ""),
             "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -235,6 +247,51 @@ class Scratch:
         self.write_state(state)
         self.start(state)
         return state
+
+    def own_staging(self, state: dict[str, Any]) -> Path:
+        """Where enrichment stages content for this copy. The snapshot copied
+        the source's remotes, so the copy's `enrich-staging` still names the
+        source's staging repository: it is dropped here, from the copy only,
+        and enrichment adds its own."""
+        staging = self.directory / "trial-staging"
+        listed = subprocess.run([state["git"], "-C", str(self.archive), "config", f"remote.{STAGING_REMOTE}.url"],
+                                capture_output=True, text=True)
+        if listed.returncode not in (0, 1):  # 1 means there is no such remote
+            raise ScratchError(f"could not read the copy's remotes: {listed.stderr.strip()}")
+        if listed.returncode == 0 and listed.stdout.strip() != str(staging):
+            run([state["git"], "-C", str(self.archive), "remote", "remove", STAGING_REMOTE])
+        return staging
+
+    def enrich(self, state: dict[str, Any], python: str, command: str, *arguments: str) -> dict[str, Any]:
+        build = Path(state["build"]) / "bin"
+        completed = subprocess.run(
+            [python, str(REPOSITORY / "enrich/enrich.py"), command, "--archive", str(self.archive),
+             "--door", str(build / "door"), "--archive-command", str(build / "archive"),
+             "--staging", str(self.own_staging(state)), *arguments],
+            capture_output=True, text=True, env={**os.environ, **self.environment(state)})
+        if completed.returncode not in (0, NOTHING_PROPOSED):
+            raise ScratchError(f"enrich {command} failed ({completed.returncode}): {completed.stderr.strip()}")
+        return json.loads(completed.stdout)
+
+    def try_finder(self, finder: Path, artifacts: list[str], bank: Path | None, config: Path | None, python: str,
+                   names: bool) -> dict[str, Any]:
+        """What the finder offers on each recording, admitted to the copy and
+        in its World. What was admitted before a failure is shown too."""
+        state = self.state()
+        chosen = [argument for artifact in artifacts for argument in ("--artifact", artifact)] or ["--all"]
+        try:
+            answer = self.enrich(state, python, "suggest", "--finder", str(finder), *chosen,
+                                 "--bank", str(bank or self.directory / "trial-bank"),
+                                 *(["--config", str(config)] if config else []))
+            for recording in answer["recordings"]:
+                if names and "suggestions" in recording:
+                    matched = self.enrich(state, python, "match-windows", "--suggestions",
+                                          recording["suggestions"]["id"],
+                                          "--profile-cache", str(self.directory / "trial-profiles"))
+                    recording["names"] = {"status": matched["status"], "claims": len(matched.get("outputs", []))}
+        finally:
+            self.refresh_world(state)
+        return answer
 
     def reset(self) -> dict[str, Any]:
         state = self.state()
@@ -267,6 +324,16 @@ def main(argv: list[str] | None = None) -> int:
     create.add_argument("--python", required=True, help="a Python with World's requirements")
     create.add_argument("--relay-config", type=Path, required=True, help="the source's relay.json, for callers and origins")
     create.add_argument("--publish", action="store_true", help="publish the relay's port with tailscale serve")
+    trying = commands.add_parser("try", help="show a song finder's suggestions in Review on this copy")
+    trying.add_argument("name")
+    trying.add_argument("finder", type=Path, help="the folder that holds the finder")
+    trying.add_argument("--artifact", action="append", default=[], help="a recording's object identifier; may be "
+                                                                        "repeated (default: every recording)")
+    trying.add_argument("--bank", type=Path, help="reuse the measurements kept here, such as the song bench's bank; "
+                                                  "never the live one (default: a bank deleted with the copy)")
+    trying.add_argument("--config", type=Path, help="the extractor runner's configuration, for programs")
+    trying.add_argument("--python", default=sys.executable, help="a Python with enrich's requirements")
+    trying.add_argument("--no-names", action="store_true", help="do not match what it finds with named songs")
     for name in ("reset", "delete"):
         commands.add_parser(name).add_argument("name")
     commands.add_parser("list")
@@ -279,6 +346,9 @@ def main(argv: list[str] | None = None) -> int:
             scratch = Scratch(args.root, args.name)
             if args.command == "create":
                 answer = scratch.create(args.source, args.port, args.build, args.python, args.relay_config, args.publish)
+            elif args.command == "try":
+                answer = scratch.try_finder(args.finder.expanduser().absolute(), args.artifact, args.bank, args.config,
+                                            args.python, not args.no_names)
             elif args.command == "reset":
                 answer = scratch.reset()
             else:

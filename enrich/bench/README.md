@@ -223,7 +223,9 @@ measurements, which are made once and kept in the root's own `bank/`; never
 name the live bank. An edited finder always runs again, whatever its version
 says. The answer lists each song it gains or loses beside today's finder, and
 exits 1 when it misses or joins more. Work on `--subset tune`, and look at
-`test` once, at the end. To discard the idea, delete its folder. Programs the
+`test` once, at the end. To hear what it offers, see it in Review on a scratch
+archive ([`scratch.py try`](../../docs/shadow-runbook.md#scratch-archives)).
+To discard the idea, delete its folder. Programs the
 measurements use are named by the runner's own configuration file, which
 `config.json` names as `variants.finder.config`.
 

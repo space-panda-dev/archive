@@ -85,6 +85,7 @@ archive plan | apply             reconciling (may become top-level plan / apply)
 archive views                    rebuilding browsable views (name unsettled)
 enrich/enrich.py probe           count an Artifact's audio streams and propose the facts to Door
 enrich/enrich.py detect          suggest an audio stream's spans and propose them to Door
+enrich/enrich.py suggest         run a song finder on trial and propose its songs to a scratch archive only
 enrich/enrich.py match           score a selection against each Work's linked occurrences and propose matches
 enrich/enrich.py propose         read a recording's feature bank entries as claims and propose them to Door
 python -m migration.legacy_sessions SNAPSHOT --archive ROOT --source-object ID --source-revision REV --operator ID --output DIR
@@ -149,7 +150,9 @@ accepted occurrences, and `enrich/calibrate_windows.py` checks them.
 it scores note transcribers, chords and song boundaries against evaluation sets kept outside the
 repository, by digest, and records results beside them; it proposes nothing
 and never reads or writes an archive (a song set is made from an export a
-person saved). It runs under its own interpreter
+person saved). A song finder it scores can also be seen in Review, on a
+scratch archive only (`enrich suggest`, [ADR 0132](decisions/0132-song-bench.md)'s
+amendment). It runs under its own interpreter
 (numpy, mir_eval, pretty_midi), and each variant under the one its
 configuration names ([its README](../enrich/bench/README.md)).
 

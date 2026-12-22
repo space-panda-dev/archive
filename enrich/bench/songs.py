@@ -429,14 +429,8 @@ VARIANTS: dict[str, Callable[[], SongVariant]] = {Detector.name: Detector}
 
 
 class Finder:
-    """A trial: the extractor in `folder`, run by `enrich/extract.py` with the
-    shipped extractors beside it, so it may need any measurement they make.
-
-    Its answers and the measurements are kept in the bench's own bank, never
-    the live one, where a new entry makes the worker propose again. The
-    measurements are reused from run to run. The finder's version is replaced
-    by a digest of its folder's files, so an edit always runs again and nobody
-    has to remember to change the version.
+    """A trial: the finder in `folder` (`enrich/finder.py`), its answers and
+    measurements kept in the bench's own bank and reused from run to run.
 
     The root's `config.json` may give `variants.finder` a `bank` (default
     `bank`, a folder under the root) and a `config`, the runner's own
@@ -444,59 +438,35 @@ class Finder:
 
     def __init__(self, root: Path, folder: Path) -> None:
         from .variants import load_config
-        self.bank, self.extract = _enrich("bank"), _enrich("extract")
+        self.module = _enrich("finder")
         settings = load_config(root)["variants"].get("finder", {}) if (root / "config.json").is_file() else {}
-        self.store = (root / settings.get("bank", "bank")).expanduser().resolve()
         config = str((root / settings["config"]).expanduser()) if "config" in settings else None
-        folder = folder.expanduser().resolve()
         try:
-            raw = json.loads((folder / self.bank.MANIFEST).read_text(encoding="utf-8"))
-            manifest = self.bank.check_manifest(raw, str(folder))
-            self.config = self.extract.load_config(config)
-            shipped = self.bank.Catalog.load([Path(d) for d in self.config.get("extractors", [])]
-                                             or [self.bank.EXTRACTORS])
-            self.name, self.version = manifest["id"], "trial." + folder_digest(folder)[:16]
-            if self.name in VARIANTS:
-                raise BenchError(f"{folder}: the id {self.name!r} is a registered variant's; give the trial its own")
-            spans = [name for name, output in manifest["outputs"].items() if output["kind"] == "spans"]
-            if len(spans) != 1:
-                raise BenchError(f"{folder}: a song finder has one spans output, its songs, not {len(spans)}")
-            self.output = spans[0]
-            self.catalog = self.bank.Catalog([*shipped.extractors.values(), self.bank.Extractor(
-                folder, {**manifest, "version": self.version})])
-            self.catalog.check_overrides(self.config.get("parameters", {}), f"configuration {config}")
-        except (OSError, ValueError, self.bank.BankError, self.extract.RunError) as exc:
-            raise BenchError(f"the finder {folder} cannot be used: {exc}") from exc
-        self.own_seconds, self.made = 0.0, dict.fromkeys(self.catalog.order([self.name])[:-1], 0)
+            self.finder = self.module.Finder(folder, root / Path(settings.get("bank", "bank")).expanduser(), config)
+        except self.module.FinderError as exc:
+            raise BenchError(str(exc)) from exc
+        self.name, self.version = self.finder.name, self.finder.version
+        if self.name in VARIANTS:
+            raise BenchError(f"{folder}: the id {self.name!r} is a registered variant's; give the trial its own")
+        self.own_seconds, self.made = 0.0, dict.fromkeys(self.finder.measurements, 0)
 
     def parameters(self) -> dict[str, Any]:
-        return {**self.catalog[self.name].manifest.get("parameters", {}),
-                **self.config.get("parameters", {}).get(self.name, {})}
+        return self.finder.parameters()
 
     def provenance(self) -> dict[str, Any]:
-        return {"folder": str(self.catalog[self.name].directory),
-                "measurements": {name: self.catalog[name].version for name in self.catalog.order([self.name])[:-1]}}
+        return {"folder": str(self.finder.folder),
+                "measurements": {name: self.finder.catalog[name].version for name in self.finder.measurements}}
 
     def offers(self, audio: Path, work: Path) -> list[Span]:
-        programs = {"python": sys.executable, "sh": "/bin/sh", **self.config.get("programs", {})}
-        parameters = self.config.get("parameters", {})
-        digest = sha256_file(audio)
         try:
-            answer = self.extract.run_default(self.catalog, self.store, audio, self.extract.media_type_of(audio),
-                                              digest, programs, parameters, None, [self.name], 1, False, False)
-            if answer["status"] != "ok":
-                raise BenchError(f"{self.name} failed on {audio.name[:8]}: " + "; ".join(
-                    f"{name} {got['status']}: {got.get('error', '')}\n{got.get('log', '')}".rstrip()
-                    for name, got in answer["extractors"].items() if got["status"] not in ("hit", "ran")))
-            entry = self.bank.Bank(self.store, self.catalog, parameters).entry(digest, self.name)
-            started, ended = (datetime.fromisoformat(entry.manifest[key]) for key in ("started_at", "ended_at"))
-            self.own_seconds += (ended - started).total_seconds()
-            for name in self.made:
-                self.made[name] += answer["extractors"][name]["status"] == "ran"
-            return [(span["start"], span["end"]) for span in entry.items(self.output)]
-        except (self.bank.BankError, self.extract.RunError) as exc:
-            raise BenchError(f"{self.name} on {audio.name[:8]}: {exc}") from exc
-
+            entry, made = self.finder.find(audio, sha256_file(audio))
+        except self.module.FinderError as exc:
+            raise BenchError(str(exc)) from exc
+        started, ended = (datetime.fromisoformat(entry.manifest[key]) for key in ("started_at", "ended_at"))
+        self.own_seconds += (ended - started).total_seconds()
+        for name in made:
+            self.made[name] += 1
+        return [(span["start"], span["end"]) for span in entry.items(self.finder.output)]
 
     def effort(self, audio_seconds: float) -> str:
         """What the finder itself costs, from when it last ran, and which
@@ -504,17 +474,6 @@ class Finder:
         made = ", ".join(f"{name} on {count}" for name, count in self.made.items() if count) or "none"
         return (f"  finder {cost(self.own_seconds, audio_seconds)} s per minute of audio by itself; "
                 f"measurements made this time: {made}")
-
-
-def folder_digest(folder: Path) -> str:
-    """A digest of every file in a finder's folder, by path and content,
-    leaving out what Python and editors write beside them."""
-    hasher = hashlib.sha256()
-    for path in sorted(p for p in folder.rglob("*") if p.is_file()):
-        parts = path.relative_to(folder).parts
-        if "__pycache__" not in parts and not any(part.startswith(".") for part in parts):
-            hasher.update(json.dumps(["/".join(parts), sha256_file(path)]).encode() + b"\n")
-    return hasher.hexdigest()
 
 
 def build(name: str) -> SongVariant:

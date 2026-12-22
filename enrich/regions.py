@@ -8,8 +8,10 @@ it, in this order of precedence:
    head `song_occurrence` claims pin. Curators said these are songs.
 2. `selections`: the pieces on this recording of head `audio_selection`
    claims. A curator marked them, though no occurrence says they are songs.
-3. `span_suggestions`: the `music` spans of head `span_suggestions` claims
-   about this recording (ADRs 0066, 0091), a machine's guess.
+3. `span_suggestions`: the `music` spans of the newest head
+   `span_suggestions` claim about this recording (ADRs 0066, 0091), a
+   machine's guess. One run's spans are never mixed with another's: two
+   finders' guesses together are neither's (ADR 0066's amendment).
 4. `playing`: the `structure` extractor's `playing` spans, when the caller
    read them from the bank; they cover most of a rehearsal and save little.
 
@@ -139,6 +141,16 @@ def stream_of(reader: Any, artifact_id: str) -> tuple[int, int | None]:
     return first["payload"]["sample_rate"], first["payload"].get("sample_count")
 
 
+def newest_suggestions(reader: Any, artifact_id: str) -> dict[str, Any] | None:
+    """The head `span_suggestions` claim about this Artifact that was
+    admitted last, the one Review shows, or None when there is none."""
+    found = [record for record in reader.records
+             if record["shape"] == "claim" and _cites(record, SUGGESTIONS[0], [SUGGESTIONS[1]])
+             and _head(reader, record)
+             and any(ref["role"] == "source" and ref["id"] == artifact_id for ref in record["refs"])]
+    return max(found, key=lambda record: (record["at"], record["revision_id"]), default=None)
+
+
 def song_spans(reader: Any, artifact_id: str, rate: int,
                playing: Iterable[Mapping[str, Any]] | None = None) -> tuple[str, list[tuple[int, int]]]:
     """The recording's song spans at `rate` and the source they came from,
@@ -147,7 +159,6 @@ def song_spans(reader: Any, artifact_id: str, rate: int,
     caller has none."""
     occurrences: list[tuple[int, int]] = []
     selections: list[tuple[int, int]] = []
-    suggestions: list[tuple[int, int]] = []
     for record in reader.records:
         if record["shape"] != "claim" or not _head(reader, record):
             continue
@@ -157,12 +168,10 @@ def song_spans(reader: Any, artifact_id: str, rate: int,
                     occurrences += selection_spans(_pinned(reader, ref), artifact_id, rate)
         elif _cites(record, SELECTION):
             selections += selection_spans(record, artifact_id, rate)
-        elif _cites(record, SUGGESTIONS[0], [SUGGESTIONS[1]]):
-            if not any(ref["role"] == "source" and ref["id"] == artifact_id for ref in record["refs"]):
-                continue
-            given = record["payload"]["sample_rate"]
-            suggestions += [_rescale(span["start_sample"], span["end_sample"], given, rate)
-                            for span in record["payload"]["spans"] if span["class"] == "music"]
+    newest = newest_suggestions(reader, artifact_id)
+    suggestions = [] if newest is None else [
+        _rescale(span["start_sample"], span["end_sample"], newest["payload"]["sample_rate"], rate)
+        for span in newest["payload"]["spans"] if span["class"] == "music"]
     measured = [_rescale(round(span["start"] * 1000), round(span["end"] * 1000), 1000, rate)
                 for span in (playing or [])]
     for source, spans in zip(SOURCES, (occurrences, selections, suggestions, measured)):

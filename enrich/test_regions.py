@@ -29,9 +29,10 @@ OTHER = "obj-other"
 RATE = 8000
 
 
-def claim(name: str, contract: tuple[str, str], payload: dict, refs: list[dict], supersedes: str | None = None) -> dict:
+def claim(name: str, contract: tuple[str, str], payload: dict, refs: list[dict], supersedes: str | None = None,
+          at: str = "2026-01-01T00:00:00Z") -> dict:
     record = {"object_id": f"obj-{name}", "revision_id": f"rev-{name}", "shape": "claim",
-              "contracts": [{"id": contract[0], "version": contract[1]}], "payload": payload, "refs": refs}
+              "contracts": [{"id": contract[0], "version": contract[1]}], "payload": payload, "refs": refs, "at": at}
     if supersedes:
         record["supersedes"] = [{"revision_id": supersedes}]
         record["object_id"] = f"obj-{supersedes.removeprefix('rev-')}"
@@ -54,10 +55,10 @@ def occurrence(name: str, chosen: dict) -> dict:
                  [{"role": "selection", "id": chosen["object_id"], "revision_id": chosen["revision_id"]}])
 
 
-def suggestions(name: str, spans: list[tuple[int, int, str]], artifact: str = ARTIFACT) -> dict:
+def suggestions(name: str, spans: list[tuple[int, int, str]], artifact: str = ARTIFACT, **said: str) -> dict:
     return claim(name, ("archive.claim/span_suggestions", "1"),
                  {"sample_rate": RATE, "spans": [{"start_sample": s, "end_sample": e, "class": c} for s, e, c in spans]},
-                 [{"role": "source", "id": artifact, "revision_id": "r"}])
+                 [{"role": "source", "id": artifact, "revision_id": "r"}], **said)
 
 
 def stream(rate: int = RATE, samples: int = 600 * RATE, index: int = 0) -> dict:
@@ -104,6 +105,17 @@ class SongSpans(unittest.TestCase):
         source, spans = regions.song_spans(reader(elsewhere, old, new, other_suggestions), ARTIFACT, RATE)
         # 48 kHz pieces on an 8 kHz stream, widened outward to whole samples.
         self.assertEqual((source, spans), ("selections", [(50 * RATE, 60 * RATE + 1)]))
+
+    def test_only_the_newest_runs_suggestions_count(self) -> None:
+        """Two runs guess; the one admitted last wins whole, in either order
+        of the export, and even when it hears no music."""
+        old = suggestions("old", [(0, 50 * RATE, "music")], at="2026-01-02T00:00:00Z")
+        new = suggestions("new", [(100 * RATE, 150 * RATE, "music")], at="2026-01-03T00:00:00Z")
+        for order in ((old, new), (new, old)):
+            self.assertEqual(regions.song_spans(reader(*order), ARTIFACT, RATE),
+                             ("span_suggestions", seconds((100, 150))))
+        silent = suggestions("silent", [(0, 600 * RATE, "quiet")], at="2026-01-04T00:00:00Z")
+        self.assertEqual(regions.song_spans(reader(old, new, silent), ARTIFACT, RATE), ("none", []))
 
     def test_a_selection_whose_pieces_and_references_disagree_is_refused(self) -> None:
         broken = selection("sel", seconds((1, 2), (3, 4)))

@@ -4,6 +4,8 @@
     enrich probe --archive <dir> --artifact <object id> [--staging <annex>] [--export <file>] [--dry-run]
     enrich detect --archive <dir> --artifact <object id> [--stream <claim id>] [--preset jam|show|studio]
                   [--staging <annex>] [--dry-run]
+    enrich suggest --archive <scratch dir> --finder <folder> (--artifact <object id>... | --all) --bank <root>
+                   [--config <file>] [--staging <annex>] [--dry-run]
     enrich match --archive <dir> (--selection | --occurrence) <object id> --limit <decimal>
                  [--staging <annex>] [--dry-run]
     enrich match-windows --archive <dir> --suggestions <object id> [--jobs <n>] [--profile-cache <dir>]
@@ -250,6 +252,13 @@ def run_detect(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
     admission = adapter.propose(reader, run, door=args.door, staging=staging_of(args, env), dry_run=args.dry_run,
                                 env=env)
     return 0, {**pins, "detection": detection.as_json(), **admission.as_json()}
+
+
+def run_suggest(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
+    import finder  # a song finder on trial, on scratch archives only; see finder.py
+    env = environment()
+    return finder.run(args, env, lambda: reader_of(args, env), staging_of(args, env), stream_claims, choose_stream,
+                      content_path)
 
 
 def staging_of(args: argparse.Namespace, env: dict[str, str]) -> adapter.Staging | None:
@@ -673,6 +682,11 @@ def main(argv: list[str] | None = None) -> int:
     detect.add_argument("--stream", help="the audio_stream claim to measure against, when there are several")
     detect.add_argument("--preset", default="jam", help="the detector preset: jam, show, or studio")
     common(detect)
+    suggesting = commands.add_parser("suggest", help="run a song finder on trial and propose what it finds as span "
+                                                     "suggestions, to a scratch archive only")
+    import finder
+    finder.add_arguments(suggesting)
+    common(suggesting)
     match = commands.add_parser("match", help="compare a selection or occurrence with the occurrences linked to "
                                               "each Work and propose work_match claims")
     compared = match.add_mutually_exclusive_group(required=True)
@@ -731,6 +745,9 @@ def main(argv: list[str] | None = None) -> int:
             import detector  # numpy is needed only here
             errors += (detector.DetectorError,)
             code, answer = run_detect(args)
+        elif args.command == "suggest":
+            errors += (finder.FinderError,)
+            code, answer = run_suggest(args)
         elif args.command == "match":
             code, answer = run_match(args)
         elif args.command == "propose":
