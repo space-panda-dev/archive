@@ -19,7 +19,6 @@ import argparse
 from typing import Any, Callable
 
 import adapter
-import align
 
 METER_V1 = ("archive.claim/meter_layers", "1")
 METER_V2 = ("archive.claim/meter_layers", "2")
@@ -75,6 +74,7 @@ def _choose(reader: adapter.ArchiveReader, wanted: str | None, contracts: tuple[
 
 def run(args: argparse.Namespace, env: dict[str, str], reader: adapter.ArchiveReader,
         staging: adapter.Staging | None, choose_stream: Callable, pinned: Callable) -> tuple[int, dict[str, Any]]:
+    import align  # loads numpy, so not at the top: every enrich command imports this module (see cover.py)
     form_tools = align.world_module("form")
     harmony = align.world_module("harmony")
     for contract in (adapter.RUN_CONTRACT, CHORDS_V2):
