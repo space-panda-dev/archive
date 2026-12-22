@@ -226,7 +226,7 @@ full rebuild (ADR 0055).
 | `world/world.py` | 2184 |
 | `world/harmony.py` | 1061 |
 | `world/contributions.py` | 810 |
-| `world/documents.py` | 1287 |
+| `world/documents.py` | 1285 |
 | `world/notes.py` | 1744 |
 | `world/circle.py` | 770 |
 | `world/tests/test_world.py` | 1010 |
@@ -282,7 +282,7 @@ bank. Doc: [enrich/README.md](enrich/README.md) (one section per command,
 |---|---|
 | `enrich/enrich.py` | `main`: `probe`, `detect`, `match`, `match-windows` (`run_probe`, `run_detect`, `run_match`, `run_match_windows`) |
 | `enrich/adapter.py` | `propose`: a tool result to a Door proposal (ADR 0064) |
-| `enrich/propose.py`, `proposers.py` | `enrich propose` (per-region runs where the whole read lacks a feature; `Context.region`, `shift_of`); `PROPOSERS` (registry at the end): bank features as claims, the bass line and vocal bleed filter (`bass_line`, `read_bass_line`, `drop_bleed`), lines built from `f0-pesto` (`build_line`), forced alignment declared and refused `not_yet` (it runs through `enrich align-lyrics`) |
+| `enrich/propose.py`, `proposers.py` | `enrich propose` (per-region runs where the whole read lacks a feature; `Context.region`, `shift_of`); `PROPOSERS` (registry at the end): bank features as claims, the bass line and vocal bleed filter (`bass_line`, `read_bass_line`, `drop_bleed`), lines built from `f0-pesto` (`build_line`), forced alignment declared and refused `not_yet` (it runs through `enrich align-lyrics`); `propose_transcript` (ADR 0104), whose `Document` the adapter admits beside its claims (`Content`), checked by `check_planned` |
 | `enrich/align.py`, `align_command.py` | `enrich align` (ADR 0116 section 6): `chart_of` (World's played bars, `beats_of`), `machine_of`, `place` (DP over played bar and beat, twelve transpositions, `Refused` when unsure), `payloads` (timed meter, chord stacks, form spans); the command reads the archive and proposes one run; tests `enrich/tests/test_align.py` (suite `enrich-tests`) |
 | `enrich/lyrics_align.py`, `aligners/align-wav2vec2/` | `enrich align-lyrics` (ADR 0085, amendment of 2026-11-27): `load_aligner` (an `archive-extractor/1` manifest outside the catalog), `run_aligner` (the extractor request plus `document`, run and checked as an extractor, nothing banked), `timed_payload` (locators and samples on the stream), `carry` (carried-by rule, per voice); the aligner program `align_wav2vec2.py` (`tokens`, `syllables_of`, `assemble`; torch only in `Model`); tests `enrich/test_lyrics_align.py` (suite `enrich`) |
 | `enrich/enrichment_requests.py` | configured scoped requests through composition and Bank, exact admitted-note readiness; tests `enrich/test_enrichment_requests.py` |
@@ -303,6 +303,7 @@ bank. Doc: [enrich/README.md](enrich/README.md) (one section per command,
 | `enrich/media_backfill.py` | the derived media every recording lacks, from an export (`recordings`, `plan`, `run`; ADR 0129); tests `enrich/tests/test_media_backfill.py` (suite `enrich-tests`) |
 | `enrich/extractors/stems/stems.py` | `separate`; `cpu-inductor` (`compile_network`, `htdemucs_core`); a region run separates the source over a window on the whole run's grid (`aligned`, `context_of`, `trimmed`) so its stems are the whole's; tests `enrich/test_stems.py` |
 | `enrich/support.py` | test support: synthetic audio, scratch archives |
+| `enrich/extractors/asr-whisper/asr.py` | `lines_of`, `words_of`: whisper.cpp's segments as a transcript and its timing (ADR 0104); tests `enrich/test_asr.py`, whose `asr_programs` stands in for whisper |
 | `enrich/extractors/<id>/` | `extractor.json` + program; the longest are below |
 
 Proposed internal separation and workflow gates:
@@ -345,28 +346,28 @@ shipped extractors").
 <!-- wf:gen lines enrich/README.md enrich/enrich.py enrich/adapter.py enrich/proposers.py enrich/detector.py enrich/cover.py enrich/extract.py enrich/bank.py enrich/remote.py enrich/backfill.py enrich/backfill_queue.py enrich/extractors/stems/stems.py enrich/extractors/quality/quality.py enrich/extractors/tonal/tonal.py enrich/extractors/structure/structure.py enrich/extractors/rhythm/meter.py enrich/test_bank.py docs/feature-bank.md -->
 | file | lines |
 |---|---|
-| `enrich/README.md` | 1389 |
-| `enrich/enrich.py` | 756 |
-| `enrich/adapter.py` | 619 |
-| `enrich/proposers.py` | 1290 |
+| `enrich/README.md` | 1454 |
+| `enrich/enrich.py` | 773 |
+| `enrich/adapter.py` | 646 |
+| `enrich/proposers.py` | 1358 |
 | `enrich/detector.py` | 674 |
 | `enrich/cover.py` | 1073 |
 | `enrich/extract.py` | 1109 |
 | `enrich/bank.py` | 1498 |
 | `enrich/remote.py` | 720 |
-| `enrich/backfill.py` | 1387 |
+| `enrich/backfill.py` | 1393 |
 | `enrich/backfill_queue.py` | 614 |
 | `enrich/extractors/stems/stems.py` | 755 |
 | `enrich/extractors/quality/quality.py` | 1317 |
 | `enrich/extractors/tonal/tonal.py` | 993 |
 | `enrich/extractors/structure/structure.py` | 871 |
 | `enrich/extractors/rhythm/meter.py` | 821 |
-| `enrich/test_bank.py` | 1336 |
-| `docs/feature-bank.md` | 661 |
+| `enrich/test_bank.py` | 1341 |
+| `docs/feature-bank.md` | 663 |
 <!-- /wf:gen -->
 
 <!-- wf:gen anchors enrich/enrich.py#main enrich/bank.py#Catalog enrich/bank.py#Bank enrich/bank.py#check_equivalence enrich/test_bank.py#SHIPPED -->
-- `enrich/enrich.py#main`: line 653
+- `enrich/enrich.py#main`: line 662
 - `enrich/bank.py#Catalog`: line 452
 - `enrich/bank.py#Bank`: line 1106
 - `enrich/bank.py#check_equivalence`: line 909

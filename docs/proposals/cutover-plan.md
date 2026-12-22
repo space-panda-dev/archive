@@ -165,7 +165,7 @@ Steps 1-5 can run in any order; 6 waits for all of them.
 | Purpose labels | The span detector classes spans `music`, `talk`, `quiet`, or `unknown`, as suggestions | Span classes only |
 | Boundary detection | `enrich detect`: span suggestions in integer samples (ADR 0066) | Ported; presets advisory |
 | Musical analysis | Enrichment: stems, chords from two recognisers, beats, downbeats and tempo, structure, pitch and melody, for every recording (ADR 0120) | Ported, beyond V2 |
-| Transcription | Shape decided (ADR 0104); not run at cutover | After cutover |
+| Transcription | `asr-whisper` and the `transcript` proposer: a timed transcript of a recording, by request (ADR 0104) | Ported after cutover; speakers not built |
 | Cover matching | `enrich match`: `work_match` version 2, scores not on V2's scale (ADR 0067) | Ported; scores advisory |
 | Listening streams and clips | Relay `GET /media/{digest}/listen` and `/peaks`, whole recording, byte ranges (ADR 0069); no per-span clips | Ported for whole recordings |
 | Review and apply | Review contracts admitted (ADR 0048); the client saves through the relay | Ported; commits from the day the relay goes live |

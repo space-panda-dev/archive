@@ -36,6 +36,7 @@ import re
 import sys
 from dataclasses import dataclass, field, replace
 from decimal import ROUND_HALF_EVEN, Decimal
+from fractions import Fraction
 from pathlib import Path
 from typing import Any, Callable
 
@@ -62,6 +63,8 @@ KEY_REGIONS = ("archive.claim/key_regions", "1")
 TUNING = ("archive.claim/tuning", "1")
 NOTES = ("archive.claim/notes", "1")
 FORM_SPANS = ("archive.claim/form_spans", "1")
+DOCUMENT_SOURCE = ("archive.claim/document_source", "1")
+TIMED_LYRICS = ("archive.claim/timed_lyrics", "1")
 
 MAX_CHORD_SPANS = 100000   # chord stacks version 2; a longer run is split into claims of one run
 MAX_BEATS = 100000
@@ -70,6 +73,7 @@ MAX_REGIONS = 1000
 MAX_DRIFT = 10000
 MAX_NOTES = 100000
 MAX_SECTIONS = 10000
+MAX_LINES = 10000
 MAX_TEXT = 200
 
 TIMES = ("a time t in seconds is sample round(t * sample_rate) of the pinned stream, half to even, "
@@ -111,10 +115,21 @@ class Context:
 
 @dataclass(frozen=True)
 class Planned:
-    """One claim a proposer makes; the command adds its pins."""
+    """One claim a proposer makes; the command adds its pins. `pins` are
+    (role, what): the `artifact` (the mix), its `stream`, or a document of
+    the same proposal, by name."""
     contract: tuple[str, str]
     name: str
     payload: dict[str, Any]
+    pins: tuple[tuple[str, str], ...] = (("source", "artifact"), ("stream", "stream"))
+
+
+@dataclass(frozen=True)
+class Document:
+    """Bytes a proposer admits as an Artifact beside its claims."""
+    name: str
+    data: bytes
+    suffix: str
 
 
 @dataclass
@@ -123,6 +138,7 @@ class Proposal:
     settings: dict[str, Any]
     features: list[dict[str, Any]] = field(default_factory=list)
     software: list[tuple[str, str]] = field(default_factory=list)
+    documents: list[Document] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -1200,6 +1216,56 @@ def propose_sections(context: Context) -> Proposal | Lacking:
     return proposal
 
 
+# -- transcripts (ADR 0104) -------------------------------------------------
+
+TRANSCRIPT_TIMES = ("samples at the timing's rate are samples of the pinned stream, round(s * sample_rate / rate) "
+                    "half to even, exactly, clamped to it; a word or line that becomes empty is dropped")
+
+
+def propose_transcript(context: Context) -> Proposal | Lacking:
+    """What was said, as ADR 0085's batch: the transcript as a document, what
+    it is and what it was made from, and its lines and words placed on the
+    recording. The claims hold numbers and times, never a word."""
+    entry = resolve_inputs("transcript", context).entries["asr-whisper"]
+    if entry is None:
+        return Lacking(("asr-whisper/transcript", "asr-whisper/timing"))
+    timing = json.loads((entry.path / entry.output("timing")["file"]).read_text(encoding="utf-8"))
+    data = (entry.path / entry.output("transcript")["file"]).read_bytes()
+    shift, rate = shift_of(entry, context), timing["rate"]
+    low, high = context.bounds
+
+    def placed(item: dict[str, Any]) -> dict[str, Any] | None:
+        start, end = (min(max(round(Fraction(item[side] * context.sample_rate, rate)) + shift, low), high)
+                      for side in ("start", "end"))
+        return None if end <= start else {"start_sample": start, "end_sample": end, "confidence": item["confidence"]}
+
+    lines = []
+    for item in timing["lines"]:
+        line = placed(item)
+        if line is None:
+            continue
+        words = [{"word": word["word"], **at} for word in item["words"] if (at := placed(word)) is not None]
+        lines.append({"line": item["line"], **line, **({"words": words} if words else {})})
+    if not lines:
+        return Lacking(detail="asr-whisper heard no words in this recording")
+    if len(lines) > MAX_LINES:
+        raise ProposerError(f"the transcript holds {len(lines)} lines; a claim places at most {MAX_LINES}")
+    language = entry.manifest["parameters"]["language"]
+    proposal = Proposal([], {"language": language, "times": TRANSCRIPT_TIMES})
+    read(proposal, context, entry, "transcript")
+    read(proposal, context, entry, "timing")
+    proposal.documents = [Document("transcript", data, ".txt")]
+    model = entry.manifest["parameters"]["model"]["name"]
+    proposal.outputs = [
+        Planned(DOCUMENT_SOURCE, "document", {"media_type": "text/plain", "kinds": ["transcript"]},
+                (("document", "transcript"), ("derived_from", "artifact"))),
+        Planned(TIMED_LYRICS, "lines", {
+            "sample_rate": context.sample_rate, "scheme": "text", "alignment": {"method": "asr"},
+            "confidence_scale": f"whisper {model}: mean probability of the tokens, 0 to 1", "lines": lines},
+            (("document", "transcript"), ("source", "artifact"), ("stream", "stream")))]
+    return proposal
+
+
 # -- timed lyrics by forced alignment (ADR 0085, amended 2026-10-19) -------
 #
 # Not a bank feature: `enrich align-lyrics` (lyrics_align.py; ADR 0085,
@@ -1283,6 +1349,8 @@ PROPOSERS: dict[str, Proposer] = {proposer.id: proposer for proposer in (
     Proposer("bass-line", "2", propose_bass_line, Requirement((NOTES,), ("whole", "region"),
         _BASS_PATHS, (_TUNING_READ,), "bass-line")),
     Proposer("sections", "1", propose_sections, _direct(FORM_SPANS, "structure", ("sections",))),
+    Proposer("transcript", "1", propose_transcript, Requirement((DOCUMENT_SOURCE, TIMED_LYRICS), ("whole", "region"),
+        (_path("direct", (FeatureRead("asr-whisper", ("transcript", "timing")),)),), (), "direct")),
     Proposer("timed-lyrics", "0", propose_timed_lyrics, Requirement(
         (), (), (), (), "unsupported")),
 )}

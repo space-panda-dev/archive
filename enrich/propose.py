@@ -12,7 +12,9 @@ revision and the stream claim, its parameters Artifact holds the proposer's
 settings and every feature it read, and its software is the proposer's and
 every read entry's recorded software. Each claim pins the mix as `source`,
 the stream claim as `stream`, and the run, and has the tool's Package URL as
-its agent. World's own check of each contract runs before Door sees it.
+its agent. World's own check of each contract runs before Door sees it. The
+`transcript` proposer also admits its document, as an Artifact in the same
+batch, which its claims pin (ADR 0104).
 
 A recording made under `enrich backfill --songs` holds its expensive
 features (stems, chords-jiang, pitch, notes) as region entries, made over its
@@ -64,6 +66,43 @@ CHECKS: dict[tuple[str, str], tuple[str, str]] = {
     proposers.NOTES: ("notes", "check_notes"),
     proposers.FORM_SPANS: ("form", "check_form_spans"),
 }
+
+
+# Those whose check reads what the claim pins, given (claim, targets by revision).
+TARGET_CHECKS: dict[tuple[str, str], tuple[str, str]] = {
+    proposers.DOCUMENT_SOURCE: ("documents", "check_document_source"),
+    proposers.TIMED_LYRICS: ("documents", "check_timed_lyrics"),
+}
+
+
+def check_planned(planned: proposers.Planned, documents: dict[str, bytes], artifact: dict[str, Any],
+                  stream: dict[str, Any]) -> None:
+    """World's own check of one planned claim. What the batch itself will
+    hold (its documents and its run) has no revision yet, so each stands in
+    the check under a name of its own."""
+    if planned.contract in CHECKS:
+        pins = {"artifact": pin(artifact), "stream": pin(stream)}
+        world_check(planned.contract)(
+            {"payload": planned.payload, "refs": [{"role": role, **pins[what]} for role, what in planned.pins]},
+            {"payload": stream["payload"], "refs": stream["refs"], "revision_id": stream["revision_id"]})
+        return
+    target = lambda record, contract=None: {"id": record["object_id"], "shape": record["shape"],  # noqa: E731
+                                            "payload": record["payload"], "refs": record["refs"],
+                                            **({"contract": contract} if contract else {})}
+    pins = {"artifact": pin(artifact), "stream": pin(stream)}
+    targets = {artifact["revision_id"]: target(artifact), stream["revision_id"]: target(stream, STREAM_CONTRACT)}
+    for name in [*documents, "run"]:
+        revision = adapter.digest_of(name.encode())
+        pins[name] = {"id": adapter.object_id(artifact["object_id"], "planned", name), "revision_id": revision}
+        targets[revision] = {"id": pins[name]["id"], **({"shape": "claim", "contract": adapter.RUN_CONTRACT}
+                                                       if name == "run" else {"shape": "artifact"})}
+    claim = {"payload": planned.payload, "refs": [{"role": role, **pins[what]} for role, what in planned.pins]}
+    module, function = TARGET_CHECKS[planned.contract]
+    checks = proposers.world_module(module)
+    claim["refs"].append({"role": "run", **pins["run"]})
+    getattr(checks, function)(claim, targets)
+    if planned.contract == proposers.TIMED_LYRICS:
+        checks.check_locators(claim, documents[dict(planned.pins)["document"]])
 
 
 def world_check(contract: tuple[str, str]) -> Callable[[dict[str, Any], dict[str, Any]], Any]:
@@ -143,18 +182,19 @@ def run_result(proposer: proposers.Proposer, context: proposers.Context,
         found.settings["region"] = {**context.region, "times": "region entries' times plus the region's start, "
                                                                "clamped to the region"}
     ended = adapter.now()
-    refs = (adapter.Pin("source", artifact["object_id"], artifact["revision_id"]),
-            adapter.Pin("stream", stream["object_id"], stream["revision_id"]))
-    stream_claim = {"payload": stream["payload"], "refs": stream["refs"], "revision_id": stream["revision_id"]}
+    known = {"artifact": artifact, "stream": stream}
+    documents = {document.name: document.data for document in found.documents}
     outputs = []
     for planned in found.outputs:
-        claim = {"payload": planned.payload, "refs": [ref.ref() for ref in refs]}
         try:
-            world_check(planned.contract)(claim, stream_claim)
+            check_planned(planned, documents, artifact, stream)
         except ValueError as exc:
             raise ProposeError(f"{proposer.id}: World refuses its {planned.contract[0]} claim: {exc}") from exc
-        outputs.append(adapter.Output(contract=planned.contract, name=planned.name, payload=planned.payload,
-                                      refs=refs))
+        outputs.append(adapter.Output(
+            contract=planned.contract, name=planned.name, payload=planned.payload,
+            refs=tuple(adapter.Pin(role, known[what]["object_id"], known[what]["revision_id"])
+                       for role, what in planned.pins if what in known),
+            content_roles=tuple((role, what) for role, what in planned.pins if what not in known)))
     software = (SOFTWARE, *found.software)
     if len(software) > 32:
         raise ProposeError(f"{proposer.id} read entries recording {len(software)} programs; a run lists at most 32")
@@ -164,7 +204,8 @@ def run_result(proposer: proposers.Proposer, context: proposers.Context,
             adapter.Pin("used", stream["object_id"], stream["revision_id"]))
     run = adapter.RunResult(agent=AGENT, method_id=proposer.id, method_version=proposer.version, software=software,
                             started_at=started, ended_at=ended, used=used, outputs=tuple(outputs),
-                            parameters=parameters)
+                            parameters=parameters,
+                            contents=tuple(adapter.Content(d.name, d.data, d.suffix) for d in found.documents))
     return run
 
 

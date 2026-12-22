@@ -21,7 +21,7 @@ here writes a record: Door decides every revision.
 | [`enrich.py`](enrich.py) | The `enrich` command that runs a tool against an archive's records |
 | [`propose.py`](propose.py), [`proposers.py`](proposers.py), [`chord_labels.py`](chord_labels.py) | `enrich propose`: the proposers, which read the feature bank's entries of one recording as claims, and the chord labels they read ([ADR 0079](../docs/decisions/0079-machine-harmony-claims.md)) |
 | [`align.py`](align.py), [`align_command.py`](align_command.py) | `enrich align`: a chart's untimed claims placed on a recording's machine beats and chords ([ADR 0116](../docs/decisions/0116-ireal-charts.md) section 6, proposed) |
-| [`bank.py`](bank.py), [`extract.py`](extract.py), [`remote.py`](remote.py), [`extractors/`](extractors/frames/extractor.json) | The feature bank's format and reader, the runner that fills it, the same run through Spool on another machine ([ADR 0090](../docs/decisions/0090-extractor-runs-travel-through-spool.md)), and the extractors (one table under [`extract.py`: the feature bank](#extractpy-the-feature-bank) says what each writes): `frames`, `loudness-r128`, `rhythm`, `tonal`, `melody`, `structure`, `quality`, `colour`, `stems`, `stems-6s`, `beats-beatthis`, `chords-jiang`, `chords-chordino`, `notes-basic-pitch`, `f0-pesto`, `f0-torchcrepe`, and `vocal-contour` ([ADR 0073](../docs/decisions/0073-feature-bank.md), [ADR 0074](../docs/decisions/0074-extractor-contract.md), [ADR 0075](../docs/decisions/0075-stems-as-content.md)) |
+| [`bank.py`](bank.py), [`extract.py`](extract.py), [`remote.py`](remote.py), [`extractors/`](extractors/frames/extractor.json) | The feature bank's format and reader, the runner that fills it, the same run through Spool on another machine ([ADR 0090](../docs/decisions/0090-extractor-runs-travel-through-spool.md)), and the extractors (one table under [`extract.py`: the feature bank](#extractpy-the-feature-bank) says what each writes): `frames`, `loudness-r128`, `rhythm`, `tonal`, `melody`, `structure`, `quality`, `colour`, `stems`, `stems-6s`, `beats-beatthis`, `chords-jiang`, `chords-chordino`, `notes-basic-pitch`, `f0-pesto`, `f0-torchcrepe`, `vocal-contour`, and `asr-whisper` ([ADR 0073](../docs/decisions/0073-feature-bank.md), [ADR 0074](../docs/decisions/0074-extractor-contract.md), [ADR 0075](../docs/decisions/0075-stems-as-content.md)) |
 | [`hue_range.py`](hue_range.py) | The `colour` extractor's centroid hue limits taken from a set of recordings' `frames` entries, printed as a `--config` ([its README](extractors/colour/README.md#the-hue-range)) |
 | [`media.py`](media.py), [`waveform.py`](waveform.py), [`derived.py`](derived.py) | Derived media, a standalone tool that never touches an archive; the waveform peaks' format and decode; and the layout ([ADR 0069](../docs/decisions/0069-derived-media.md)) |
 | [`requirements.txt`](requirements.txt) | The libraries: numpy (detector, matchers, derived media) and scipy (numpy matcher) |
@@ -666,6 +666,7 @@ proposes nothing and says which features it lacked.
 | `notes` (version 3) | on melody's default input when it is a vocal stem, `f0-pesto/f0` and `f0-pesto/level_db` of it (`extract.py run f0-pesto --from stems/vocals`), with `tonal/tuning_cents` and `rhythm/pulse` of the recording when the bank holds them; else `melody/notes` of that input (the vocal stem where its measure is voiced enough, else the mix; never the bass); on the vocal stem also `level_db` and `loud_db` of the entry the notes came from, and the bass line's inputs below | one `notes` claim, `part` the stem's output (citing the stem) or `mix`. From PESTO's track the note builder ([`note_builder.py`](note_builder.py), `VOICE`) makes one note per held pitch: slides, scoops and vibrato stay inside the note, a gap under 100 ms on one pitch is bridged, a plateau shorter than 70 ms or 0.4 of an eighth note is no note, and a note's pitch is the mean of its central rows less the tuning, rounded to a MIDI note; otherwise each `melody/notes` span is a note at its value rounded to a MIDI note. A vocal line drops separation bleed (ADR 0086): a note more than 7 semitones below the duration-weighted 10th percentile of the run's pitches, and a note sounding for at least half its length with bass line notes of its class within an octave of its pitch (12 semitones; never G4 over a G2) while the vocal stem's median level over it is more than 20 dB below its loud level. Without the bass line in the bank only the first rule applies; the run's settings say which source and rules applied and how many notes each rule dropped |
 | `bass-line` (version 2) | `stems/bass`; `f0-pesto/f0` and `f0-pesto/level_db` of that stem (`--from stems/bass`), or `notes-basic-pitch/notes` of it, or both; `tonal/bass_chroma` and `tonal/pitched` of that stem; `tonal/tuning_cents` of the recording when present | one `notes` claim, `part` `bass`, `bass: true`, citing the bass stem. From PESTO's track the note builder (`BASS`, measured on real separated single lines: no gap bridged, a 3 dB level dip splits a held pitch, notes and plateaus from 30 ms) makes the notes, onsets unshifted; without PESTO's track, Basic Pitch's notes. A note is kept when the frames within it are at least half pitched and, where the strongest bass class leads by 0.2, it is the note's class (the `bass` proposer's thresholds); then one note at a time, the lowest on an onset, a lower note cutting the one it starts under. Never a melody |
 | `sections` | `structure/sections` of the mix | one `form_spans` claim with the extractor's labels |
+| `transcript` | `asr-whisper/transcript` and `timing` of the mix | the transcript as a document Artifact, a `document_source` claim (`kinds` `["transcript"]`, `derived_from` the recording), and a `timed_lyrics` claim placing its lines and words (`scheme` `text`, `alignment.method` `asr`), in one batch ([ADR 0104](../docs/decisions/0104-transcription-and-speakers.md); [below](#transcripts)). Nothing when no word was heard |
 | `timed-lyrics` | nothing | refuses: `nothing_proposed` with `code` `not_yet`: forced alignment is not a bank feature; it runs by request through [`enrich align-lyrics`](#enrich-align-lyrics). `proposers.ALIGNMENT_REQUEST` declares its inputs (ADR 0085) |
 
 `--proposers` defaults to the first four, which `capture import` runs; the
@@ -683,6 +684,42 @@ on any failure, and 2 when the arguments are not understood. A failed
 proposer fails the command once the proposers before it have finished: what
 they made is kept, and stderr's `{"status": "failed", "detail", ...}` lists
 them.
+
+### Transcripts
+
+`asr-whisper` writes down what is said in a recording, and the `transcript`
+proposer admits it ([ADR 0104](../docs/decisions/0104-transcription-and-speakers.md)).
+It runs whisper.cpp's `whisper-cli` with OpenAI's base.en weights on this
+machine and sends nothing anywhere. V2 compared five model sizes on real
+rehearsal talk: base.en was the most complete and never looped, where the
+larger ones dropped talk or repeated a line.
+
+It runs only by request. This configuration, given to `enrich backfill
+--commit --mode eager --config <file>`, transcribes every recording that has
+no transcript yet, proposes them, and makes nothing else:
+
+```json
+{
+  "programs": {
+    "whisper-cli": "/usr/bin/whisper-cli",
+    "whisper-model": "/path/to/ggml-base.en.bin"
+  },
+  "composition": {"backfill": {
+    "produce": [{"contract": ["archive.claim/timed_lyrics", "1"], "methods": ["transcript"]}],
+    "attempt": [],
+    "features": []
+  }}
+}
+```
+
+- The whole recording is transcribed, singing too; a reader that wants the
+  talk between songs keeps the lines where nobody plays.
+- Whisper answers for music as well: a segment that is only a tag, such as
+  `(guitar music)`, is left out, and so is a line that repeats the two before
+  it. `dropped` counts both. The first word after a long stretch of music can
+  come back stretched over the music; it is cut to its last 2 seconds.
+- The claims hold line and word numbers with their samples and confidences.
+  The words themselves are only in the document.
 
 ### Provisional vocal contour and note candidates
 
@@ -1221,6 +1258,7 @@ Versions, needs, and outputs by kind are listed together in
 | `stems-6s` | Python under `${stems-6s-python}` (Demucs 4.1.0, PyTorch), ffmpeg | the `stems` program with pinned htdemucs_6s weights: `vocals`, `drums`, `bass`, `guitar`, `piano`, `other` as 44.1 kHz stereo 16-bit FLAC, `levels` (six columns), each stem's `_rms_db`, `_peak_db`, `_clamped`; `mix_rms_db`, `samples`, `seconds`. A second separator: its stems are other content than `stems`', so their measures sit beside each other. The names are the model's sources, not instruments: on dense neo-soul a Rhodes came out in `guitar` and `piano` was near silent |
 | `notes-basic-pitch` | Python under `${basic-pitch-python}` (Basic Pitch 0.4.0 by ONNX Runtime, librosa; no TensorFlow), ffmpeg | file `notes` (JSON): every note's `onset_s`, `offset_s`, `midi`, `amplitude`, `cents` (its median distance from the equal-tempered note, read from the model's pitch contour one bin above Basic Pitch's own mapping, where the pinned model puts a note; within 10 cents of the truth on synthetic tones, where Basic Pitch's own mapping read 31 cents sharp), and `bends` (per model frame, in thirds of a semitone); scalars `note_count`, `seconds`. Of the mix or, better, a stem: `--from stems/bass` gives the bass line |
 | `vocal-contour` | Python under `${f0-python}` with pinned PESTO, RVC-RMVPE and RWBD models | 10 ms fractional `pitch`, `confidence`, `voiced`, `held`; `attacks` events, provisional `notes` spans, `provenance` JSON and `voiced_fraction`. No charts, lyrics, key or rhythmic grid; see [provisional vocal contour](#provisional-vocal-contour-and-note-candidates) |
+| `asr-whisper` | Python, `${whisper-cli}` (whisper.cpp) with the base.en weights `${whisper-model}`, ffmpeg | from its own 16 kHz mono decode: files `transcript` (UTF-8 text, a line a segment) and `timing` (JSON: each line's and word's span in samples at 16 kHz, with the mean token probability as decimal text); scalars `line_count`, `dropped` (segments that said nothing or looped), `seconds`. See [transcripts](#transcripts) |
 | `f0-pesto` | Python under `${f0-python}` (PESTO 2.0.1, PyTorch), ffmpeg | series `f0` on grid `f0` (16 kHz, a row every 160 samples, 10 ms): the pitch in Hz (0 where none) and PESTO's confidence; scalar `rows_from_tracker`; since version 2 series `level_db` on the same grid (the RMS of the 20 ms centred on each row) and scalar `loud_db` (its 99th percentile), which the note builder reads. One line: `--from stems/vocals` or `--from stems/bass` |
 | `f0-torchcrepe` | Python under `${f0-python}` (torchcrepe 0.0.24 tiny model, PyTorch), ffmpeg | as `f0-pesto`, with the model's periodicity as the confidence: a second opinion. The pitch is decoded here (Viterbi path, then CREPE's local average) because torchcrepe's own decoders add random noise of up to 20 cents |
 
@@ -1243,7 +1281,8 @@ separation out of `run all` until it is wanted), `notes-basic-pitch` with
 `basic-pitch-python`, the two `f0` trackers with `f0-python`, and the learned
 beat and chord extractors only where their interpreters and model files are
 configured (`beatthis-python`, `beatthis-checkpoint`, `jiang-python`,
-`jiang-repo`, `chordino-python`). Each checks its model files against the
+`jiang-repo`, `chordino-python`), and `asr-whisper` only with `whisper-cli`
+and `whisper-model`. Each checks its model files against the
 digests its parameters pin and refuses others. The Essentia `chords`
 extractor is retired: its entries stay readable
 ([retired extractors](../docs/feature-bank.md#retired-extractors)).

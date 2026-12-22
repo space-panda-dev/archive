@@ -199,7 +199,7 @@ These are boundaries for later phases, not decisions made by this ledger.
 | Entity contract | translate | Planned | Keep stable subject/name distinction (ADR 0012). |
 | Technical metadata contract | translate | Ported | Derived evidence pins exact inputs and records run configuration (ADR 0006). Specification 0.0.7 installs `derivation_run` and `audio_stream`, and Door admits them with every rule checked (D-15, ADRs 0064 and 0065); World projects runs, stream facts, span suggestions, and version 2 matches (projection 6, revision 3); `enrich probe` counts streams by decoding and proposes them with their run. |
 | Label contract | defer | Planned | Representation and current rule remain open. |
-| Transcript contract | defer | Planned | Representation/current rule and remote disclosure adapter remain open. |
+| Transcript contract | translate | Ported | A transcript is a document Artifact with `document_source` and `timed_lyrics` claims, made by `asr-whisper` on the operator's machine (ADRs 0085 and 0104). Its current rule remains open, and hosted ASR is not built. |
 | Selection contract | rewrite | Planned | Preserve ordered pins but replace float seconds with exact boundaries (S-15). |
 | Annotation contract | defer | Planned | Annotation and assessment representation/versioning remain open. |
 | Continuous-recording contract | defer | Planned | Detector mechanism survives; durable contract/current rule is open. |
