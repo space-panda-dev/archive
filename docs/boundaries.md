@@ -64,6 +64,8 @@ door serve --socket <path>       the same commands for applications, on a privat
 relay/relay.py --config <file>   Door's service, World's query and views, and derived media over HTTP, for the tailnet
 enrich/media.py --root <dir> --digest <d> <file>
                                  waveform peaks and a listening copy: regenerable derived media
+enrich/media_backfill.py --archive <dir> --root <dir> [--dry-run]
+                                 the same for every recording that lacks them (ADR 0129)
 enrich/extract.py list | run <extractor|all> --content <file> --bank <dir>
                                  extract features into the regenerable feature bank (proposed)
 enrich/remote.py put | work | collect
@@ -88,6 +90,7 @@ python -m migration.legacy_sessions SNAPSHOT --archive ROOT --source-object ID -
 capture/capture.py import        admit a recorder card's new recordings as sessions, then enrich them
 documents/documents.py ireal     import an iReal Pro playlist's charts, list link candidates, propose the operator's links
 enrich/enrich.py align           place a chart's untimed claims on a recording's beats and chords
+enrich/enrich.py align-lyrics    force a lyric document onto a vocal stem and propose timed lyrics
 ```
 
 `door serve --socket <path>` runs Door for one archive (the working

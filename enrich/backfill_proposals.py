@@ -16,12 +16,22 @@ and the next proposal that succeeds (a batch, at most every
 `propose_every_seconds`, or the last) is the usable one. Each proposal knows
 its own outcome (`Steps.call`), so a `--follow` rescan's failure running
 beside it is never taken for the proposal's.
+
+**Nothing new, nothing run** (ADR 0112, amendment of 2026-12-22). What
+`propose --all` answers is decided by the archive's commit, the bank's
+entries, the configuration, the proposers and the code (`Steps.inputs`). When
+one answers that nothing is new, its inputs are recorded in the bank root
+(`RECEIPT`, operational: losing it costs one more proposal), and a start that
+finds the same inputs proposes nothing. A `--follow` rescan likewise reads
+the archive only when its commit has moved or missing content has arrived.
 """
 
 from __future__ import annotations
 
 import argparse
+import importlib.metadata
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -39,6 +49,48 @@ HERE = Path(__file__).resolve().parent
 # More recordings than this waiting for their usable proposal are proposed
 # with one `--all` (one export of the archive) rather than one by one.
 BATCH_ABOVE = 2
+# In the bank root: the inputs of the last `propose --all` that found nothing new.
+RECEIPT = "proposed.json"
+RECEIPT_CONTRACT = "archive-backfill-proposed/1"
+
+
+def archive_commit(archive: str, env: dict[str, str]) -> str | None:
+    """The archive's commit, the `snapshot` an export of it now would name;
+    None when it cannot be read, which nothing is ever equal to."""
+    try:
+        done = subprocess.run([env.get("ARCHIVE_GIT_EXECUTABLE", "git"), "-C", str(archive), "rev-parse", "HEAD"],
+                              capture_output=True, text=True, env=env)
+    except OSError:
+        return None
+    return done.stdout.strip() or None if done.returncode == 0 else None
+
+
+def bank_state(root: Path) -> str:
+    """A digest of which entries and equivalence records the bank holds:
+    each manifest's path, size and modification time. An entry is renamed
+    into place whole, so one made again has another manifest file."""
+    found = {}
+    for pattern in (f"sha256/*/*/*/bank/*/*/{bank.ENTRY}", "equivalence/*/*/*.json"):
+        for path in root.glob(pattern):
+            stat = path.stat()
+            found[path.relative_to(root).as_posix()] = [stat.st_size, str(stat.st_mtime_ns), str(stat.st_ino)]
+    return bank.digest_of(bank.canonical(found))
+
+
+def code_state(extractors: list[str]) -> str:
+    """A digest of what computes a proposal: this checkout's `enrich/` and
+    `world/` (proposers, extractor manifests, World's checks), the
+    configuration's own `extractors` directories, and the interpreter with
+    its packages. Wider than it needs to be, so a deploy that changes any of
+    it proposes once more."""
+    found: dict[str, Any] = {
+        "python": f"{os.path.realpath(sys.executable)} {sys.version}",
+        "packages": sorted(f"{d.name} {d.version}" for d in importlib.metadata.distributions())}
+    for index, directory in enumerate((HERE, HERE.parent / "world", *map(Path, extractors))):
+        for path in sorted(directory.rglob("*")):
+            if path.suffix in (".py", ".json") and "__pycache__" not in path.parts and path.is_file():
+                found[f"{index}/{path.relative_to(directory).as_posix()}"] = bank.file_digest(path)
+    return bank.digest_of(bank.canonical(found))
 
 
 class Steps:
@@ -50,6 +102,7 @@ class Steps:
         self.args, self.note, self.failures = args, note, 0
         self.env = dict(env)
         self.lock = threading.Lock()
+        self.code: str | None = None
 
     def failed(self) -> None:
         with self.lock:
@@ -77,14 +130,8 @@ class Steps:
                   stderr=done.stderr[-600:] if not good else None)
         return answer, good
 
-    def run(self, label: str, command: list[str], ok: tuple[int, ...] = (0,)) -> Any:
-        return self.call(label, command, ok)[0]
-
     def enrich_command(self, *words: str) -> list[str]:
         return [sys.executable, str(HERE / "enrich.py"), *words, *self.common()]
-
-    def enrich(self, label: str, *words: str, ok: tuple[int, ...] = (0,)) -> Any:
-        return self.run(label, self.enrich_command(*words), ok)
 
     def refresh_world(self) -> bool:
         """Refresh the disposable projection for recording-by-recording progress."""
@@ -108,16 +155,72 @@ class Steps:
         return ["propose", *target, "--proposers", a.proposers if proposers is None else proposers, "--bank", a.bank,
                 *(["--config", a.config] if a.config else []), *extra]
 
+    def inputs(self) -> dict[str, Any] | None:
+        """Everything that decides what `propose --all` answers now, or None
+        when it cannot be read (then nothing counts as unchanged)."""
+        try:
+            commit = archive_commit(self.args.archive, self.env)
+            if commit is None:
+                return None
+            configured = getattr(self.args, "_enrichment_config_snapshot", {})
+            if self.code is None:
+                self.code = code_state(configured.get("config", {}).get("extractors", []))
+            return {"contract": RECEIPT_CONTRACT, "archive": commit, "bank": bank_state(Path(self.args.bank)),
+                    "configuration": configured.get("identity"),
+                    "proposers": self.args.proposers, "code": self.code}
+        except (OSError, bank.BankError):
+            return None
+
+    def current(self) -> bool:
+        """Whether the last `propose --all` that found nothing new read
+        exactly what one would read now."""
+        try:
+            recorded = json.loads((Path(self.args.bank) / RECEIPT).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+        return isinstance(recorded, dict) and recorded == self.inputs()
+
+    def record(self, inputs: dict[str, Any]) -> None:
+        """Keep the inputs of a `propose --all` that found nothing new. A
+        receipt that cannot be written only costs the next start a proposal."""
+        path = Path(self.args.bank) / RECEIPT
+        partial = path.with_name(f".{RECEIPT}.{os.getpid()}.partial")
+        try:
+            if path.is_file() and json.loads(path.read_text(encoding="utf-8")) == inputs:
+                return
+        except (OSError, ValueError):
+            pass
+        try:
+            partial.write_text(json.dumps(inputs, sort_keys=True) + "\n", encoding="utf-8")
+            os.replace(partial, path)
+        except OSError as exc:
+            self.note(step="receipt not written", error=str(exc)[-300:])
+
+    def propose_all(self, label: str, extra: tuple[str, ...] = (), proposers: str | None = None) -> tuple[Any, bool]:
+        """`enrich propose --all`. Its inputs are read before it starts, so
+        what changes while it runs makes the receipt stale, never wrong; one
+        that committed something moved the archive, so it leaves none, and a
+        dry run of the backfill writes nothing."""
+        inputs = self.inputs() if proposers is None and self.args.commit else None
+        answer, good = self.call(label, self.enrich_command(*self.propose_words(["--all"], extra, proposers)), (0, 3))
+        if good and inputs is not None and isinstance(answer, dict) \
+                and answer.get("status") in ("unchanged", "nothing_proposed"):
+            self.record(inputs)
+        return answer, good
+
     def propose(self, label: str, *extra: str, proposers: str | None = None) -> Any:
         """`enrich propose --all`: its answer."""
-        return self.run(label, self.enrich_command(*self.propose_words(["--all"], extra, proposers)), (0, 3))
+        return self.propose_all(label, extra, proposers)[0]
 
     def proposed(self, label: str, artifacts: list[str] | None) -> bool:
         """`enrich propose` of these Artifacts (each in turn), or `--all`
         when None: whether every one succeeded (nothing to propose counts)."""
+        if artifacts is None:
+            return self.propose_all(label)[1]
         good = True
-        for target in ([["--all"]] if artifacts is None else [["--artifact", a] for a in artifacts]):
-            good = self.call(label, self.enrich_command(*self.propose_words(target, (), None)), (0, 3))[1] and good
+        for artifact in artifacts:
+            words = self.propose_words(["--artifact", artifact], (), None)
+            good = self.call(label, self.enrich_command(*words), (0, 3))[1] and good
         return good
 
 
@@ -149,9 +252,14 @@ class Proposals:
 
     # -- what the pool tells it --
 
-    def start(self, recordings: list["Recording"], jobs: list[Job]) -> None:
+    def start(self, recordings: list["Recording"], jobs: list[Job], current: bool = False) -> None:
         """Before the pool: every recording with no fast job left to make
-        waits for its proposal now (its fast tier is in the bank already)."""
+        waits for its proposal now (its fast tier is in the bank already),
+        unless what it holds is proposed already (`current`: `Steps.current`)."""
+        if current:
+            self.note(step="proposals current", detail="the archive, the bank, the configuration and the code are "
+                                                       "those of the last propose --all, which found nothing new")
+            return
         busy = {j.recording.object_id for j in jobs if self.counts(j)}
         with self.lock:
             for recording in recordings:
@@ -274,12 +382,13 @@ class Proposals:
         self.note(step="usable", s=at, first=first, proposals=len(self.proposed_s),
                   proposal_s=round(sum(self.proposed_s), 1))
 
-    def finish(self) -> None:
+    def finish(self, stopping: bool = False) -> None:
         """Wait for the proposal under way, and for the usable round to end
-        when the pool has stopped first (a plan with no background)."""
+        when the pool has stopped first (a plan with no background); when
+        stopping, only for the proposal under way."""
         if self.thread is not None:
             self.thread.join()
-        while self.runner is not None and (self.waiting or self.requested_waiting or self.outstanding):
+        while not stopping and self.runner is not None and (self.waiting or self.requested_waiting or self.outstanding):
             before = self.thread
             self.tick()
             if self.thread is before:  # nothing began (a fast job is still open): no round to end
@@ -287,9 +396,30 @@ class Proposals:
             self.thread.join()
 
 
+class Scan:
+    """What the last `backfill.discover` read, so that a `--follow` rescan
+    exports the archive only when it could find something: its commit has
+    moved, content that was not here has arrived, or a probe failed."""
+
+    def __init__(self) -> None:
+        self.commit: str | None = None
+        self.absent: list[Path] = []
+
+    def forget(self) -> None:
+        self.commit, self.absent = None, []
+
+    def read(self, commit: str | None, absent: list[Path]) -> None:
+        self.commit, self.absent = commit, absent
+
+    def stale(self, archive: str, env: dict[str, str]) -> bool:
+        return self.commit is None or archive_commit(archive, env) != self.commit \
+            or any(path.exists() for path in self.absent)
+
+
 class Follow:
     """`--follow`: every `poll_seconds`, the bank's new requests, first in
-    the queue; every `rescan_seconds`, new admissions (probed, then planned);
+    the queue; every `rescan_seconds`, new admissions (probed, then planned),
+    read from the archive only when `scan` says a rescan could find any;
     until `--follow-seconds` pass or the unit is stopped (SIGTERM, SIGINT).
     `discover` and `report` are the backfill's (`backfill.discover`,
     `backfill.report`)."""
@@ -298,7 +428,8 @@ class Follow:
                  note: Callable[..., None], root: Path, by_digest: dict[str, "Recording"],
                  present: list["Recording"], discover: Callable[..., tuple[list, list]],
                  prioritise: Callable[[list], None], report: Callable[..., None],
-                 request_ready: Callable[["Recording"], None] | None = None):
+                 request_ready: Callable[["Recording"], None] | None = None, scan: "Scan | None" = None):
+        self.scan = scan
         self.planning, self.args, self.env, self.steps, self.note = planning, args, env, steps, note
         self.root, self.by_digest, self.present = root, by_digest, present
         self.discover, self.prioritise, self.report = discover, prioritise, report
@@ -313,8 +444,10 @@ class Follow:
 
     def intake(self) -> list[Job]:
         added: list[Job] = []
-        if time.monotonic() - self.last_scan >= self.planning.schedule.rescan_seconds:
+        due = time.monotonic() - self.last_scan >= self.planning.schedule.rescan_seconds
+        if due:
             self.last_scan = time.monotonic()
+        if due and (self.scan is None or self.scan.stale(self.args.archive, self.steps.env)):
             try:
                 _, present = self.discover(self.args, self.env, self.steps, self.planning.planner, self.note, True)
             except (BackfillError, OSError) as exc:

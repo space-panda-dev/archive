@@ -21,6 +21,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import backfill
+import backfill_proposals
 import bank
 import support
 from backfill import DONE, FAILED, TODO, WAITING, Job, Recording, Unit
@@ -322,6 +323,149 @@ class UsableProposal(unittest.TestCase):
         proposals.finish()
         self.assertEqual([n["step"] for n in notes], ["proposal could not run", "usable proposal failed"])
         self.assertEqual((steps.failures, proposals.usable_s, proposals.usable_pending), (1, None, True))
+
+
+    def test_a_start_whose_proposals_are_current_proposes_nothing_and_is_usable(self) -> None:
+        notes, steps = [], FakeSteps()
+        proposals = self.proposals(steps, notes)
+        proposals.runner = pool_of([])
+        proposals.start([recording(n) for n in "abc"], [], current=True)
+        proposals.finish()
+        self.assertEqual(steps.calls, [])
+        self.assertEqual([n["step"] for n in notes], ["proposals current", "usable"])
+
+    def test_a_current_start_still_proposes_what_the_pool_makes(self) -> None:
+        a, b = recording("a"), recording("b")
+        job = self.fast(a)
+        notes, steps = [], FakeSteps()
+        proposals = self.proposals(steps, notes)
+        proposals.runner = pool_of([job])
+        proposals.start([a, b], [job], current=True)
+        self.assertTrue(proposals.hold_background())
+        job.status = "done"
+        proposals.settled(job)
+        proposals.finish()
+        self.assertEqual(steps.calls, [("propose (usable)", [a.object_id])])
+
+
+class NothingNew(unittest.TestCase):
+    """What a start and a rescan skip (ADR 0112, amendment of 2026-12-22),
+    and each change that makes them run again."""
+
+    def setUp(self) -> None:
+        self.tmp = scratch(self)
+        self.archive, self.bank = self.tmp / "archive", self.tmp / "bank"
+        self.bank.mkdir()
+        self.git("init", "-q", str(self.archive), at=self.tmp)
+        self.commit()
+        self.env = support.environment()
+        self.answers: list[dict] = []
+        self.args = argparse.Namespace(
+            archive=str(self.archive), bank=str(self.bank), proposers="beats", config=None, door="door",
+            archive_command="archive", ffmpeg="ffmpeg", ffprobe="ffprobe", staging=None, commit=True,
+            _enrichment_config_snapshot={"identity": "sha256:one", "config": {}})
+
+    def git(self, *words: str, at: Path | None = None) -> None:
+        subprocess.run(["git", *words], cwd=at or self.archive, env=support.environment(), check=True,
+                       capture_output=True)
+
+    def commit(self) -> None:
+        self.git("commit", "-q", "--allow-empty", "-m", "change")
+
+    def steps(self) -> backfill.Steps:
+        return backfill.Steps(self.args, lambda **_: None, self.env)
+
+    def propose(self, status: str, good: bool = True, during=lambda: None) -> None:
+        steps = self.steps()
+
+        def call(label, command, ok=(0,)):
+            during()
+            return {"status": status}, good
+        with patch.object(steps, "call", call):
+            steps.proposed("propose --all", None)
+
+    def entry(self, name: str = "a") -> Path:
+        path = bank.entry_directory(self.bank, "sha256:" + "a" * 64, "rhythm", bank.digest_of(name.encode())) / "entry.json"
+        path.parent.mkdir(parents=True)
+        path.write_text("{}")
+        return path
+
+    def test_only_a_proposal_that_found_nothing_new_is_a_receipt(self) -> None:
+        self.assertFalse(self.steps().current())
+        for status, good in (("committed", True), ("predicted", True), ("unchanged", False)):
+            self.propose(status, good)
+            self.assertFalse(self.steps().current(), (status, good))
+        for status in ("unchanged", "nothing_proposed"):
+            self.propose(status)
+            self.assertTrue(self.steps().current(), status)
+            (self.bank / "proposed.json").unlink()
+            self.assertFalse(self.steps().current())  # operational: losing it costs a proposal
+
+    def test_a_dry_run_of_the_backfill_leaves_no_receipt(self) -> None:
+        self.args.commit = False
+        self.propose("unchanged")
+        self.assertEqual(list(self.bank.iterdir()), [])
+
+    def test_each_input_that_changes_makes_the_receipt_stale(self) -> None:
+        made = self.entry()
+
+        def remade() -> None:
+            made.unlink()
+            made.write_text('{"again": true}')
+
+        def equivalence() -> None:
+            path = self.bank / "equivalence" / "stems" / "pair" / "record.json"
+            path.parent.mkdir(parents=True)
+            path.write_text("{}")
+        changes = {
+            "archive": self.commit, "new entry": lambda: self.entry("b"), "entry made again": remade,
+            "entry deleted": made.unlink, "equivalence": equivalence,
+            "configuration": lambda: self.args._enrichment_config_snapshot.update(identity="sha256:two"),
+            "proposers": lambda: setattr(self.args, "proposers", "beats,bass")}
+        for name, change in changes.items():
+            with self.subTest(name):
+                self.propose("unchanged")
+                self.assertTrue(self.steps().current())
+                change()
+                self.assertFalse(self.steps().current())
+        self.propose("unchanged")
+        with patch.object(backfill_proposals, "code_state", lambda _: "sha256:other"):
+            self.assertFalse(self.steps().current())
+
+    def test_a_change_while_it_ran_leaves_a_stale_receipt(self) -> None:
+        self.propose("unchanged", during=self.commit)
+        self.assertFalse(self.steps().current())
+
+    def test_an_unreadable_archive_or_receipt_is_never_current(self) -> None:
+        self.propose("unchanged")
+        (self.bank / "proposed.json").write_text("null")
+        self.args.archive = str(self.tmp / "missing")
+        self.assertIsNone(self.steps().inputs())
+        self.assertFalse(self.steps().current())
+        (self.bank / "proposed.json").write_text("{")
+        self.assertFalse(self.steps().current())
+
+    def test_a_rescan_reads_the_archive_only_when_it_could_find_something(self) -> None:
+        reads, scan = [], backfill.Scan()
+        absent = self.tmp / "content"
+        planning = argparse.Namespace(asked=set(), planner=None, result=argparse.Namespace(answered=[], unplaced=[]),
+                                      schedule=argparse.Namespace(rescan_seconds=0))
+
+        def discover(*_):
+            reads.append(1)
+            scan.read(backfill_proposals.archive_commit(self.args.archive, self.env),
+                      [] if absent.exists() else [absent])
+            return [], []
+        self.args.follow_seconds = None
+        follow = backfill.Follow(planning, self.args, self.env, self.steps(), lambda **_: None, self.bank, {}, [],
+                                 discover, lambda *_: None, lambda *_: None, scan=scan)
+        expected = 0
+        for change in (lambda: None, self.commit, lambda: absent.write_text("here"), scan.forget):
+            change()
+            expected += 1
+            for _ in range(3):
+                follow.intake()
+            self.assertEqual(len(reads), expected)
 
 
 class Plans(unittest.TestCase):
@@ -1368,6 +1512,16 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(self.step(again, "unprobed audio or video Artifacts")["count"], 0)
         self.assertEqual(entries(self.bank), made)
 
+        # Nothing has changed since that run's proposals, so a start under --follow makes none;
+        # the run's own end (`--follow-seconds`) still checks with its three.
+        code, quiet = self.backfill("--commit", "--follow", "--follow-seconds", "1", run_unit=bomb)
+        self.assertEqual(code, 0, quiet)
+        steps = [e["step"] for e in quiet]
+        self.assertIn("proposals current", steps)
+        self.assertIn("usable", steps)
+        self.assertLess(steps.index("usable"), steps.index("made"))
+        self.assertFalse([s for s in steps if s.startswith("propose (") or "background batch" in s], steps)
+
         # Songs mode over the filled bank: every recording is probed, so each has its song
         # regions read (structure/playing from the bank is the only source here), and what
         # was made whole stands for every region, so nothing is planned.
@@ -1467,6 +1621,35 @@ class EndToEnd(unittest.TestCase):
         self.assertIn("request made; removed", steps)
         self.assertIsNotNone(reader.entry(mix, "rhythm"))
         self.assertFalse(bank.request_path(self.bank, asked[0][1]).exists())
+
+    def test_a_stopped_follow_leaves_the_end_of_the_run_to_the_next_start(self) -> None:
+        # A stop is a restart or an upgrade waiting on the unit: it must not
+        # run propose --all three times and a full World check first.
+        self.mode = "--on-demand"
+        world = self.tmp / "world-store"
+        default, done = signal.getsignal(signal.SIGTERM), threading.Event()
+        self.addCleanup(done.set)
+
+        def stop_once_following() -> None:  # as systemd would, once the unit's handler is in place
+            while not done.wait(0.02):
+                if signal.getsignal(signal.SIGTERM) is not default:
+                    done.wait(0.5)
+                    os.kill(os.getpid(), signal.SIGTERM)
+                    return
+        threading.Thread(target=stop_once_following, daemon=True).start()
+        code, events = self.backfill("--commit", "--follow", "--world-store", str(world))
+        done.set()
+        steps = [e["step"] for e in events]
+        self.assertEqual(code, 0, [e for e in events if e["step"] == "failed"])
+        self.assertIn("stopped", steps)
+        self.assertFalse([s for s in steps if s.startswith("propose --all") or s in ("World refresh", "conformance")],
+                         steps)
+        self.assertEqual(steps[-1], "done")
+        # A run that ends on its own still ends with them.
+        code, events = self.backfill("--commit", "--follow", "--follow-seconds", "1", "--world-store", str(world))
+        steps = [e["step"] for e in events]
+        self.assertNotIn("stopped", steps)
+        self.assertIn("World refresh", steps)
 
     def test_a_killed_backfill_resumes_and_files_each_entry_once(self) -> None:
         log = self.tmp / "first.jsonl"

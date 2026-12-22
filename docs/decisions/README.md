@@ -83,12 +83,12 @@ matters belong in [open-questions.md](../open-questions.md), not here.
 | [0066](0066-span-suggestions.md) | Machine-suggested spans are admitted claims |
 | [0067](0067-matches-and-alignments-pin-runs.md) | Matches and alignments pin a derivation run |
 | [0068](0068-specification-upgrade.md) | An archive upgrades its specification by a transition |
-| [0069](0069-derived-media.md) | Waveform peaks and listening copies are derived media, served by digest |
+| [0069](0069-derived-media.md) | Waveform peaks and listening copies are derived media, served by digest (amended 2026-11-27 by 0129: every recording, by a media backfill) |
 | [0070](0070-capture-import.md) | New recordings are imported natively |
 | [0071](0071-essentia-cover-similarity.md) | Cover similarity is measured with Essentia, as the V2 system calibrated it (amended 2026-10-18, accepted) |
 | [0072](0072-windowed-work-matches.md) | A work match can suggest a window of a recording (amended 2026-10-18, accepted) |
 | [0073](0073-feature-bank.md) | A feature bank holds regenerable features, keyed by content and method |
-| [0074](0074-extractor-contract.md) | An extractor is any program with a manifest, run by request (amended 2026-10-19, accepted; extended 2026-10-19 by 0108: a streaming mode) |
+| [0074](0074-extractor-contract.md) | An extractor is any program with a manifest, run by request (amended 2026-10-19, accepted; extended 2026-10-19 by 0108: a streaming mode; noted 2026-11-27 by 0085: an aligner's request holds a document) |
 | [0075](0075-stems-as-content.md) | Stems are separated outside the archive's environment, and a stem is content to every extractor |
 | [0076](0076-preferred-inputs.md) | An extractor may prefer a file feature of its content as its default input (accepted 2026-10-19, amended: a mostly unvoiced stem falls back; proposed: a probe passes a stem over unmeasured) |
 | [0077](0077-chord-stacks-and-meter.md) | Chords are stacks and meter is a timeline, each asserted by someone |
@@ -99,8 +99,8 @@ matters belong in [open-questions.md](../open-questions.md), not here.
 | [0082](0082-views-and-current.md) | Named views: the first current rule, correction overlay, differences, and chord names over the relay |
 | [0083](0083-form-and-work-meter.md) | Form is a claim, and a Work can have meter without a recording (amended 2026-10-20 by 0113: open repeats, passes, departures) |
 | [0084](0084-lead-sheets.md) | A lead sheet is a claim that pins the parts it chose (amended 2026-10-20 by 0113: lead sheet version 2) |
-| [0085](0085-documents-lyrics-rights.md) | Documents arrive through the relay; lyrics are timed by reference; sensitivity and rights are claims (amended 2026-10-19: syllables and their notes; Door checks an approval beyond the circle, World's `may_publish`; by 0092: the "circle" setting writes `GREEN`; by 0113: underlays, edited lyrics) |
-| [0086](0086-notes-and-melody.md) | Note events per part, and melody at two levels (amended 2026-10-19: articulation, written rhythm, the bass line; 2026-10-20 by 0113: sketches) |
+| [0085](0085-documents-lyrics-rights.md) | Documents arrive through the relay; lyrics are timed by reference; sensitivity and rights are claims (amended 2026-10-19: syllables and their notes; Door checks an approval beyond the circle, World's `may_publish`; by 0092: the "circle" setting writes `GREEN`; by 0113: underlays, edited lyrics; 2026-11-27: the forced-alignment extractor, `enrich align-lyrics`) |
+| [0086](0086-notes-and-melody.md) | Note events per part, and melody at two levels (amended 2026-10-19: articulation, written rhythm, the bass line; 2026-10-20 by 0113: sketches; 2026-11-26: written rhythm version 3) |
 | [0087](0087-tracklists-and-correspondence.md) | Releases list their tracks; artists, releases and recordings correspond to MusicBrainz and Discogs |
 | [0088](0088-bandmates.md) | Bandmates read their circle and assert their own claims (amended 2026-10-19 by 0092, 0093 and 0094: internet members, audiences, members' writes) |
 | [0089](0089-practice-audio-and-exports.md) | Practice audio from the stems, transposition, and exports that are views until shared (amended 2026-10-20 by 0113: open repeats, stacked verses; 2026-10-22 by 0116: the `ireal` format) |
@@ -126,7 +126,7 @@ matters belong in [open-questions.md](../open-questions.md), not here.
 | [0109](0109-rehearsal-node.md) | The rehearsal node is an application, and the watch is a display and a voice |
 | [0110](0110-shared-clock.md) | The node is tempo master, and its clock asserts the meter |
 | [0111](0111-pad-maps.md) | A pad map says what a sampler plays, and a proposer turns a session's MIDI into lineage |
-| [0112](0112-bulk-import-at-scale.md) | Bulk import at scale: song spans eagerly, the rest on demand, and eager everything as a fast mode |
+| [0112](0112-bulk-import-at-scale.md) | Bulk import at scale: song spans eagerly, the rest on demand, and eager everything as a fast mode (amended 2026-11-27: a stopped follow leaves the end of the run to the next start; amendment proposed 2026-12-22: nothing new, nothing run) |
 | [0113](0113-editing-lead-sheets.md) | Editing lead sheets: sketches, words under a Work's tune, open repeats, passages, and one save (amended 2026-10-22 by 0116: written directions in meter layers version 3) |
 | [0114](0114-relay-local-health.md) | A local probe reads the relay's liveness, commit and build without a tailnet identity |
 | [0115](0115-ci-skips-prose-only-pushes.md) | CI skips the build for a push that changes only prose no build reads, and cancels superseded runs |
@@ -140,3 +140,4 @@ matters belong in [open-questions.md](../open-questions.md), not here.
 | [0125](0125-admission-reference-heads.md) | An admission can require referenced objects’ heads to stay unchanged |
 | [0126](0126-fleet-specification-upgrade-boundary.md) | Fleet applies a pinned Archive upgrade plan |
 | [0127](0127-ci-uses-native-parallel-runners-and-complete-shards.md) | CI uses native parallel runners and complete test shards |
+| [0129](0129-derived-media-for-every-recording.md) | Every admitted recording gets its derived media; a media backfill makes what is missing |

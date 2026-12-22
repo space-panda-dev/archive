@@ -203,7 +203,7 @@ upgrades: ADR 0068.
 | `world/world.py` | `_main`: `build`, `rebuild`, `refresh`, `query`, `musicbrainz-work`; `_project`, `_project_review_claim`, `_project_derivation_claim`, `_project_music_claim`, `refresh_store`, `query` |
 | `world/harmony.py` | chord stacks, sequences, meter (ADR 0077) |
 | `world/contributions.py` | contributions, membership (ADR 0078) |
-| `world/documents.py`, `notes.py`, `circle.py` | documents, timed lyrics and syllables, sensitivity and rights, `Reacher` (0085); notes, melody, `tune_notes`, `written_rhythm` (0086); sharing gate, readable set, `beyond_circle`, `may_publish` (0088, 0085) |
+| `world/documents.py`, `notes.py`, `circle.py` | documents, timed lyrics and syllables, sensitivity and rights, `Reacher` (0085); notes, melody, `tune_notes`, `written_rhythm` and its rule versions `RHYTHM_RULES` (2, the default; 3, adaptive, chosen by name) (0086); sharing gate, readable set, `beyond_circle`, `may_publish` (0088, 0085) |
 | `world/record_views.py`, `contract_graphs.py` | the record views (`VIEWS` at the end); `RECHECKS`, contract to checker |
 | `world/conformance.py` | checks a store against `world/projection/6/` |
 | `world/tests/fixture_exports.py` | immutable process-local real-writer export for JSON-only tests; archive-mutating tests keep fresh fixtures |
@@ -227,7 +227,7 @@ full rebuild (ADR 0055).
 | `world/harmony.py` | 1061 |
 | `world/contributions.py` | 810 |
 | `world/documents.py` | 1287 |
-| `world/notes.py` | 1657 |
+| `world/notes.py` | 1744 |
 | `world/circle.py` | 770 |
 | `world/tests/test_world.py` | 1010 |
 <!-- /wf:gen -->
@@ -280,8 +280,9 @@ bank. Doc: [enrich/README.md](enrich/README.md) (one section per command,
 |---|---|
 | `enrich/enrich.py` | `main`: `probe`, `detect`, `match`, `match-windows` (`run_probe`, `run_detect`, `run_match`, `run_match_windows`) |
 | `enrich/adapter.py` | `propose`: a tool result to a Door proposal (ADR 0064) |
-| `enrich/propose.py`, `proposers.py` | `enrich propose` (per-region runs where the whole read lacks a feature; `Context.region`, `shift_of`); `PROPOSERS` (registry at the end): bank features as claims, the bass line and vocal bleed filter (`bass_line`, `read_bass_line`, `drop_bleed`), lines built from `f0-pesto` (`build_line`), forced alignment declared and refused `not_yet` |
+| `enrich/propose.py`, `proposers.py` | `enrich propose` (per-region runs where the whole read lacks a feature; `Context.region`, `shift_of`); `PROPOSERS` (registry at the end): bank features as claims, the bass line and vocal bleed filter (`bass_line`, `read_bass_line`, `drop_bleed`), lines built from `f0-pesto` (`build_line`), forced alignment declared and refused `not_yet` (it runs through `enrich align-lyrics`) |
 | `enrich/align.py`, `align_command.py` | `enrich align` (ADR 0116 section 6): `chart_of` (World's played bars, `beats_of`), `machine_of`, `place` (DP over played bar and beat, twelve transpositions, `Refused` when unsure), `payloads` (timed meter, chord stacks, form spans); the command reads the archive and proposes one run; tests `enrich/tests/test_align.py` (suite `enrich-tests`) |
+| `enrich/lyrics_align.py`, `aligners/align-wav2vec2/` | `enrich align-lyrics` (ADR 0085, amendment of 2026-11-27): `load_aligner` (an `archive-extractor/1` manifest outside the catalog), `run_aligner` (the extractor request plus `document`, run and checked as an extractor, nothing banked), `timed_payload` (locators and samples on the stream), `carry` (carried-by rule, per voice); the aligner program `align_wav2vec2.py` (`tokens`, `syllables_of`, `assemble`; torch only in `Model`); tests `enrich/test_lyrics_align.py` (suite `enrich`) |
 | `enrich/enrichment_requests.py` | configured scoped requests through composition and Bank, exact admitted-note readiness; tests `enrich/test_enrichment_requests.py` |
 | `enrich/vocal_contour.py` | audio-only gesture contour, moving-pitch replacement, learned articulation qualification and provisional note projection; runtime in `enrich/extractors/vocal-contour/`; tests `enrich/test_vocal_contour.py`, `enrich/test_vocal_extractor.py`, `enrich/tests/test_vocal_proposal.py` |
 | `enrich/note_builder.py` | `build`: one note per held pitch from a pitch track and its level (ADR 0086); settings `VOICE`, `BASS`; tests `enrich/test_note_builder.py` |
@@ -294,8 +295,9 @@ bank. Doc: [enrich/README.md](enrich/README.md) (one section per command,
 | `enrich/remote.py` | extractor runs through Spool: `put` (with a lossless `make_transport` of the content, remembered under `<bank>/tmp/transports/` so `put_again` does not encode it again), `work`, `collect` (ADR 0090) |
 | `enrich/backfill.py` | `enrich backfill` (ADR 0112 and its amendments): `Planning`/`plan` (modes from `regions.plan`, region jobs, requests first, `request_key`), `Schedule.tier` (fast or background), `prioritise`, `projection` (time to usable, with the per-recording proposal, and to done), `Planner.state` (reads the bank through `Bank`, over a region through `Catalog.within`), `unit_order` (probes first), `layout`/`copies` (`DEVICE_SETTINGS`: stems on `cpu-inductor` one thread a copy), `check_remote` (stand-in routing), `unprobed_of`/`discover` (unprobed read from the export); re-exports the two modules below; tests `enrich/test_backfill.py` |
 | `enrich/backfill_queue.py` | the backfill's pool: `Job`, `Runner` (by `Job.priority`, the background held until usable, the Spool window), `choose`/`shadow` (backfilling behind a head waiting for cores or memory; reserved outright after `reserve_after_seconds`), `take_here` (overflow of routed work when it ends here sooner), `remote_parameters` |
-| `enrich/backfill_proposals.py` | the backfill's archive-side steps: `Steps` (each `call` knows its outcome), `Proposals` (usable per recording, one `--all` when more than two wait), `Follow` (`--follow` intake) |
+| `enrich/backfill_proposals.py` | the backfill's archive-side steps: `Steps` (each `call` knows its outcome), `Proposals` (usable per recording, one `--all` when more than two wait), `Follow` (`--follow` intake), `Steps.current` and `Scan` (what a start and a rescan skip when nothing changed) |
 | `enrich/media.py`, `waveform.py`, `derived.py` | derived media (ADR 0069) |
+| `enrich/media_backfill.py` | the derived media every recording lacks, from an export (`recordings`, `plan`, `run`; ADR 0129); tests `enrich/tests/test_media_backfill.py` (suite `enrich-tests`) |
 | `enrich/extractors/stems/stems.py` | `separate`; `cpu-inductor` (`compile_network`, `htdemucs_core`); a region run separates the source over a window on the whole run's grid (`aligned`, `context_of`, `trimmed`) so its stems are the whole's; tests `enrich/test_stems.py` |
 | `enrich/support.py` | test support: synthetic audio, scratch archives |
 | `enrich/extractors/<id>/` | `extractor.json` + program; the longest are below |
@@ -308,7 +310,7 @@ For adding proposers or selecting methods, read the
 Tests: suite `enrich`, `enrich/test_<topic>.py` by command or extractor
 family (`git ls-files 'enrich/test_*'`; `test_bank` is the longest, `test_extractors`
 runs all extractors together); suite `enrich-tests` is
-`enrich/tests/` (`test_media.py`, `test_align.py`).
+`enrich/tests/` (`test_media.py`, `test_media_backfill.py`, `test_align.py`).
 The bench (`enrich/bench/`, [README](enrich/bench/README.md)) scores note
 transcribers against private sets outside the repository, and gates the
 backfill's CPU seconds per audio-second (`cost.py`, `python -m enrich.bench cost`), and checks a region's
@@ -339,16 +341,16 @@ shipped extractors").
 <!-- wf:gen lines enrich/README.md enrich/enrich.py enrich/adapter.py enrich/proposers.py enrich/detector.py enrich/cover.py enrich/extract.py enrich/bank.py enrich/remote.py enrich/backfill.py enrich/backfill_queue.py enrich/extractors/stems/stems.py enrich/extractors/quality/quality.py enrich/extractors/tonal/tonal.py enrich/extractors/structure/structure.py enrich/extractors/rhythm/meter.py enrich/test_bank.py docs/feature-bank.md -->
 | file | lines |
 |---|---|
-| `enrich/README.md` | 1312 |
-| `enrich/enrich.py` | 738 |
+| `enrich/README.md` | 1384 |
+| `enrich/enrich.py` | 756 |
 | `enrich/adapter.py` | 619 |
-| `enrich/proposers.py` | 1286 |
+| `enrich/proposers.py` | 1290 |
 | `enrich/detector.py` | 674 |
 | `enrich/cover.py` | 1073 |
-| `enrich/extract.py` | 1095 |
+| `enrich/extract.py` | 1109 |
 | `enrich/bank.py` | 1498 |
 | `enrich/remote.py` | 720 |
-| `enrich/backfill.py` | 1369 |
+| `enrich/backfill.py` | 1387 |
 | `enrich/backfill_queue.py` | 613 |
 | `enrich/extractors/stems/stems.py` | 755 |
 | `enrich/extractors/quality/quality.py` | 1317 |
@@ -356,11 +358,11 @@ shipped extractors").
 | `enrich/extractors/structure/structure.py` | 871 |
 | `enrich/extractors/rhythm/meter.py` | 821 |
 | `enrich/test_bank.py` | 1334 |
-| `docs/feature-bank.md` | 660 |
+| `docs/feature-bank.md` | 661 |
 <!-- /wf:gen -->
 
 <!-- wf:gen anchors enrich/enrich.py#main enrich/bank.py#Catalog enrich/bank.py#Bank enrich/bank.py#check_equivalence enrich/test_bank.py#SHIPPED -->
-- `enrich/enrich.py#main`: line 643
+- `enrich/enrich.py#main`: line 653
 - `enrich/bank.py#Catalog`: line 452
 - `enrich/bank.py#Bank`: line 1106
 - `enrich/bank.py#check_equivalence`: line 909

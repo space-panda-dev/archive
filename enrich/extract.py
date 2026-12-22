@@ -357,6 +357,22 @@ def cut_region(ffmpeg: str, source: Path, region: dict[str, int], target: Path,
     return bank.file_digest(target)
 
 
+def launch(extractor: bank.Extractor, programs: dict[str, str], work: Path, request: dict[str, Any],
+           timeout: float) -> tuple[int | None, bytes]:
+    """Write an extractor request into `work` and run the extractor's command
+    on it (run_program); its exit code (None past the timeout) and its log.
+    Raises BankError when the command cannot start."""
+    (work / "request.json").write_bytes(bank.canonical(request))
+    command = resolve_command(extractor, programs) + [str(work / "request.json")]
+    environment = {**os.environ, "ARCHIVE_EXTRACTOR_REQUEST": str(work / "request.json"),
+                   "ARCHIVE_EXTRACTOR_INPUT": request["input"]["path"],
+                   "ARCHIVE_EXTRACTOR_OUTPUT": request["output_dir"]}
+    try:
+        return run_program(command, work, environment, timeout)
+    except OSError as exc:
+        raise bank.BankError(f"{extractor.id} could not start: {exc}") from exc
+
+
 class Run:
     """One `run`: the content, the catalog, the bank, and what happened."""
 
@@ -556,15 +572,7 @@ class Run:
         log = b""
         try:
             request = self.request(extractor_id, keys, output_dir)
-            (work / "request.json").write_bytes(bank.canonical(request))
-            command = resolve_command(extractor, self.programs) + [str(work / "request.json")]
-            environment = {**os.environ, "ARCHIVE_EXTRACTOR_REQUEST": str(work / "request.json"),
-                           "ARCHIVE_EXTRACTOR_INPUT": request["input"]["path"],
-                           "ARCHIVE_EXTRACTOR_OUTPUT": str(output_dir)}
-            try:
-                returncode, log = run_program(command, work, environment, self.timeout)
-            except OSError as exc:
-                raise bank.BankError(f"{extractor_id} could not start: {exc}") from exc
+            returncode, log = launch(extractor, self.programs, work, request, self.timeout)
             if returncode is None:
                 raise bank.BankError(f"{extractor_id} ran past {self.timeout} seconds")
             if returncode != 0:
@@ -932,6 +940,9 @@ def frozen_config(args: argparse.Namespace, attribute: str):
 
     Nested adapters reuse it. The snapshot is operational scratch, never bank
     evidence; its identity identifies effective configuration for diagnostics.
+    Its directory holds a shared BSD lock while bound: systemd-tmpfiles skips
+    locked paths when it ages /tmp, so a backfill that follows for weeks keeps
+    its snapshot (it lost it after 10 days, and every later child failed).
     """
     marker = "_enrichment_config_snapshot"
     present = getattr(args, marker, None)
@@ -942,6 +953,8 @@ def frozen_config(args: argparse.Namespace, attribute: str):
     config = load_config(original)
     encoded = bank.canonical(config)
     with tempfile.TemporaryDirectory(prefix="enrichment-config-") as directory:
+        held = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+        fcntl.flock(held, fcntl.LOCK_SH)
         snapshot = Path(directory) / "config.json"
         snapshot.write_bytes(encoded)
         record = {"attribute": attribute, "original": str(original) if original else None,
@@ -951,6 +964,7 @@ def frozen_config(args: argparse.Namespace, attribute: str):
         try:
             yield record
         finally:
+            os.close(held)
             setattr(args, attribute, original)
             if present is None:
                 delattr(args, marker)

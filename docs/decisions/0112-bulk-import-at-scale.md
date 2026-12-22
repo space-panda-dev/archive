@@ -3,7 +3,12 @@
 Status: accepted (operator, 2026-10-19) for the modes, the stand-in stems,
 the scale-out without rented GPUs, and keeping `chords-jiang`; the
 mechanics the operator did not state are listed under
-[For the operator to confirm](#for-the-operator-to-confirm).
+[For the operator to confirm](#for-the-operator-to-confirm). Amended
+2026-11-27 by [ADR 0129](0129-derived-media-for-every-recording.md) (a media
+backfill makes every recording's missing derived media; accepted by the
+operator, 2026-11-27); amended 2026-11-27 (a stopped follow leaves the end
+of the run to the next start; accepted by the operator, 2026-11-27);
+amendment proposed 2026-12-22 (nothing new, nothing run).
 
 ## Context
 
@@ -719,3 +724,61 @@ leased: the next renew answers withdrawn and the worker stops it), leasing
 in put order, a per-task status read, and prefetch (lease and fetch the
 next task while the current one runs). Prefetch and a deeper
 `spool_in_flight` wait for withdraw, and for disk on the Mac.
+
+## Amendment, 2026-11-27: a stopped follow leaves the end of the run to the next start
+
+Accepted by the operator, 2026-11-27.
+
+A `--follow` backfill ends when its unit is stopped, and a stop is a restart
+or an upgrade waiting on the unit. Until now a stopped run still did what a
+finished one does: `propose --all` three times (dry run, commit, rerun) and
+the final World refresh and full conformance. On the shadow (2026-11-27) that
+held an upgrade for over twenty minutes, most of it conformance, with no
+bound.
+
+A stop now waits only for what is under way: the running jobs, the proposal
+in flight and the spool collect. It records `stopped` and leaves the rest to
+the next start, which loses nothing: on start every recording with no fast
+job left waits for its proposal, and a rerun on unchanged inputs writes
+nothing. A run that ends on its own (`--follow-seconds`, or no `--follow`)
+still ends with the proposals and the World check. Under an unbounded
+follow, then, the World check runs only when someone runs it
+(`world/conformance.py --store`).
+
+The backfill's configuration snapshot (`extract.frozen_config`) also holds a
+shared BSD lock on its directory while bound. systemd-tmpfiles skips locked
+paths when it ages `/tmp`; without the lock a follow running past ten days
+lost its snapshot, and every later child (the stop's proposals here) failed
+with the configuration unreadable.
+
+## Amendment, 2026-12-22: nothing new, nothing run
+
+Proposed; accepted when the operator merges it.
+
+An idle `--follow` worker on the shadow (96 recordings, nothing arriving) did
+two things that could find nothing. Each start proposed the whole corpus again
+(about 148 s, every answer `unchanged`), and a deploy restarted it six times
+on 2026-12-22. Each rescan, every `rescan_seconds`, exported the whole archive:
+a process with no jobs used about 3 CPU-hours a day.
+
+**A start proposes only when something could have changed.** What
+`propose --all` answers is decided by the archive's commit, the bank's entries
+and equivalence records, the configuration, the proposers and the code. One
+that answers `unchanged` or `nothing_proposed` records those inputs, read
+before it started, in `<bank>/proposed.json`. A start that reads the same
+inputs logs `proposals current`, proposes nothing and is usable once World is
+refreshed. One that committed something leaves no receipt, so the next start
+proposes once more and then settles. The receipt is operational: it is not
+evidence, no claim rests on it, and without it the start proposes as before.
+The code is compared by digest over `enrich/`, `world/`, any configured
+extractors, the interpreter and its packages: wider than needed, so a change
+is never missed for a proposal saved.
+
+**A rescan reads the archive only when it could find something**: the
+archive's commit has moved since the last read, content that was missing then
+is here now, or a probe failed and is due again.
+
+What does not change: the proposals as units are made, those of a run that
+ends on its own, a recording's proposal once its fast tier is made, and bank
+requests, which are read every `poll_seconds` and proposed for their own
+recording.
