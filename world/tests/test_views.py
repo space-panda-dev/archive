@@ -173,6 +173,7 @@ class Requests(unittest.TestCase):
             "lead_sheet_changes": {"lead_sheet": SOURCE},
             "played_sections": {"form": SOURCE},
             "played_bars": {"meter": SOURCE},
+            "bar_counterparts": {"from": SOURCE, "to": SOURCE},
             "tune": {"melody_spans": SOURCE},
             "track_credits": {"recording": RECORDING},
             "written_rhythm": {"notes": SOURCE},

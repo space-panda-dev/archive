@@ -142,3 +142,4 @@ matters belong in [open-questions.md](../open-questions.md), not here.
 | [0127](0127-ci-uses-native-parallel-runners-and-complete-shards.md) | CI uses native parallel runners and complete test shards |
 | [0129](0129-derived-media-for-every-recording.md) | Every admitted recording gets its derived media; a media backfill makes what is missing |
 | [0130](0130-small-listening-copies.md) | A small listening copy and a waveform overview, for a slow link (proposed) |
+| [0131](0131-bar-counterparts.md) | The same written bar in another take is a named view (proposed) |
