@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Make the derived media every admitted recording is missing (ADR 0069, 0129).
+"""Make the derived media every admitted recording is missing (ADR 0069, 0129, 0130).
 
     enrich/media_backfill.py --archive <dir> --root <derived-media root>
                              [--export <file>] [--archive-command archive]
-                             [--kind peaks|listen]... [--jobs N] [--dry-run]
+                             [--kind <kind>]... [--jobs N] [--dry-run]
 
-`enrich/media.py` makes the waveform peaks and listening copy of one file;
+`enrich/media.py` makes the waveform peaks and listening copies of one file;
 `capture import` runs it after admitting a card (ADR 0070). Recordings
 admitted any other way, by the V2 migration or by hand, have none, and the
 relay refuses their media with `media_not_derived`. This command finds them
@@ -48,8 +48,10 @@ from waveform import MediaError  # noqa: E402
 
 STREAM = ("archive.claim/audio_stream", "1")
 DESTROY = "archive.transition/destroy"
-LISTEN_BYTES_PER_SECOND = 192_000 / 8  # the listening copy's bit rate (ADR 0069)
-PEAKS_PIXELS_PER_SECOND = 100           # about ten milliseconds a pixel
+# The listening copies' bit rates (ADR 0069, 0130).
+LISTEN_BYTES_PER_SECOND = {"listen": 192_000 / 8, "listen-small": 96_000 / 8}
+# About ten milliseconds a pixel, and about a second.
+PIXELS_PER_SECOND = {"peaks": 100, "overview": 1}
 # MP4's boxes and the AAC frames' own overhead, measured on synthetic tones
 # and on the shadow's recordings: a little over the bit rate alone.
 LISTEN_OVERHEAD = 1.03
@@ -74,9 +76,9 @@ class Recording:
         without a stream claim saying how long it is."""
         if self.seconds is None:
             return None
-        if kind == "listen":
-            return round(self.seconds * LISTEN_BYTES_PER_SECOND * LISTEN_OVERHEAD)
-        return round(self.seconds * PEAKS_PIXELS_PER_SECOND * 2 * (self.channels or 2))
+        if kind in LISTEN_BYTES_PER_SECOND:
+            return round(self.seconds * LISTEN_BYTES_PER_SECOND[kind] * LISTEN_OVERHEAD)
+        return round(self.seconds * PIXELS_PER_SECOND[kind] * 2 * (self.channels or 2))
 
 
 def heads(records: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:

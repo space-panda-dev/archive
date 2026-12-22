@@ -714,6 +714,20 @@ class Tiers(unittest.TestCase):
         self.assertTrue(all(j.status == "done" for j in planned.jobs))
         self.assertGreaterEqual(seen[0], 0.3)
 
+    def test_a_stop_begins_no_new_proposal(self) -> None:
+        # The stop lands during a tick; the next pass must end the run, not
+        # begin another round (ADR 0112: a stop waits only for what is under way).
+        stopped, ticks = [], []
+
+        def tick() -> None:
+            ticks.append(bool(stopped))
+            stopped.append(True)
+
+        sched = schedule(poll_seconds=0.01)
+        backfill.Runner([], FakePlanner(), sched, shape(sched), 1, 1.0, "eager", lambda **e: None, lambda job: None,
+                        intake=lambda: [], stop=lambda: bool(stopped), tick=tick).run()
+        self.assertEqual(ticks, [False])
+
     def test_a_request_goes_ahead_of_the_background_and_of_the_fast_tier(self) -> None:
         recs = [recording(n) for n in "abcd"]
         request = {"key": None, "content": recs[3].digest, "region": None, "feature": None,

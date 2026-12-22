@@ -583,7 +583,8 @@ class Runner:
                 waiting = any(j.status == "put" for j in self.jobs)
                 self.changed.release()
                 try:
-                    self.tick()
+                    if not stopping:  # a stop waits only for the proposal under way (ADR 0112)
+                        self.tick()
                     if self.intake is not None and not stopping \
                             and time.monotonic() - last_intake >= self.schedule.poll_seconds:
                         for job in self.intake():

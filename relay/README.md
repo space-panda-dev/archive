@@ -137,7 +137,9 @@ versions served.
 | `GET /world/views` | | `{views}`: every named view and version World serves |
 | `POST /world/view` | `{"view", "version", "subject", "parameters"?}` | `{snapshot, projection, view, version, subject, parameters, answer, withheld}` |
 | `GET /media/{digest}/peaks` | | the waveform peaks, `application/octet-stream` |
+| `GET /media/{digest}/overview` | | the peaks at about a second a pixel, `application/octet-stream` (ADR 0130) |
 | `GET /media/{digest}/listen` | | the listening copy, `audio/mp4` |
+| `GET /media/{digest}/listen-small` | | the small listening copy, `audio/mp4` (ADR 0130) |
 | `GET /media/{digest}/bank` | | `{content, features, missing, queued?}`: the configured features made for this content; with a scheduler, `queued` names each one not made with the key its entry will have |
 | `GET /media/{digest}/bank/{extractor}/{output}` | | one configured feature's file, such as a stem; with a scheduler, `feature_queued` (202) while it is not made |
 | `POST /media/{digest}/practice` | a practice request | `{key, status, media_type, bytes?, speed, semitones}`; `status` is `ready`, `rendering`, or `queued` (the stems are asked for) |

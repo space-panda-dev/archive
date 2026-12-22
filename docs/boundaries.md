@@ -63,7 +63,7 @@ door transition (upgrade)        adopting a later, additive specification releas
 door serve --socket <path>       the same commands for applications, on a private socket
 relay/relay.py --config <file>   Door's service, World's query and views, and derived media over HTTP, for the tailnet
 enrich/media.py --root <dir> --digest <d> <file>
-                                 waveform peaks and a listening copy: regenerable derived media
+                                 waveform peaks and listening copies: regenerable derived media
 enrich/media_backfill.py --archive <dir> --root <dir> [--dry-run]
                                  the same for every recording that lacks them (ADR 0129)
 enrich/extract.py list | run <extractor|all> --content <file> --bank <dir>
@@ -151,7 +151,7 @@ and never reads or writes an archive. It runs under its own interpreter
 configuration names ([its README](../enrich/bench/README.md)).
 
 `enrich/media.py` is different: it proposes nothing and never reads or writes
-an archive. It makes waveform peaks and a listening copy of a recording into a
+an archive. It makes waveform peaks and listening copies of a recording into a
 derived-media root laid out by content digest
 ([ADR 0069](decisions/0069-derived-media.md)). That root is regenerable and
 never admitted. The relay serves it read-only, by digest, to the operator's

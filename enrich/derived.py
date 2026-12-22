@@ -33,11 +33,16 @@ class Kind:
 
 
 # Peaks: an audiowaveform binary file, version 2, 8-bit, about ten
-# milliseconds a pixel. Listening copy: AAC-LC at 192 kb/s in MP4, index first.
+# milliseconds a pixel. Overview: the same format, reduced from the peaks to
+# about a second a pixel. Listening copy: AAC-LC at 192 kb/s in MP4, index
+# first. Small listening copy: AAC-LC at 96 kb/s in fragmented MP4, segment
+# index first (ADR 0130).
 # A change to either method's output is a new version, so a new file name.
 KINDS: dict[str, Kind] = {
     "peaks": Kind("peaks", 1, ".dat", "application/octet-stream"),
+    "overview": Kind("overview", 1, ".dat", "application/octet-stream"),
     "listen": Kind("listen", 1, ".mp4", "audio/mp4"),
+    "listen-small": Kind("listen-small", 1, ".mp4", "audio/mp4"),
 }
 
 

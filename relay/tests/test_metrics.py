@@ -261,7 +261,7 @@ class MediaAndStoreChecks(unittest.TestCase):
         (peaks.parent / "practice").mkdir()
         (peaks.parent / "practice" / ("7" * 64 + ".flac")).write_bytes(b"f")
         media = metrics.media_counts(self.root, [DIGEST_A, DIGEST_B])
-        self.assertEqual(media.derived, {"peaks": 1, "listen": 0})
+        self.assertEqual(media.derived, {"peaks": 1, "overview": 0, "listen": 0, "listen-small": 0})
         self.assertEqual(media.with_practice, {DIGEST_A})
 
     def test_store_bytes_split_the_bank_from_derived_media_in_one_root(self) -> None:

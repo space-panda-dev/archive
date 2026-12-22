@@ -38,7 +38,8 @@ databases, the "current" projection, views, caches, thumbnails, World's store,
 the names computed from a chord stack and every JAMS or MusicXML export of a
 chord or meter claim ([ADR 0077](decisions/0077-chord-stacks-and-meter.md)),
 and the derived-media root of waveform peaks and listening copies
-([ADR 0069](decisions/0069-derived-media.md)), which `enrich/media.py` makes
+([ADR 0069](decisions/0069-derived-media.md),
+[ADR 0130](decisions/0130-small-listening-copies.md)), which `enrich/media.py` makes
 again from the content, and the feature bank
 ([ADR 0073](decisions/0073-feature-bank.md)), whose
 extractors make every entry again from the content. A record of an

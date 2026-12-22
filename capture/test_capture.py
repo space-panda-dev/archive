@@ -332,13 +332,13 @@ class CaptureImport(unittest.TestCase):
         self.assertEqual((code, answer["status"]), (0, "committed"), answer)
         calls = Path(ffmpeg + ".log").read_text().splitlines()
         encodes = [index for index, call in enumerate(calls) if " aac " in f" {call} "]
-        self.assertEqual(len(encodes), 2, calls)
+        self.assertEqual(len(encodes), 4, calls)  # two recordings, two copies each
         others = [index for index, call in enumerate(calls) if call != "overlap" and index not in encodes]
         # Probes, the detector, and peaks all decoded before the first encode.
         self.assertGreater(min(encodes), max(others), calls)
         self.assertIn("overlap", calls)
         self.assertEqual([e["media"] for e in answer["chain"]],
-                         [{"peaks": "written", "listen": "written"}] * 2)
+                         [dict.fromkeys(derived.KINDS, "written")] * 2)
 
     def test_one_job_encodes_one_at_a_time(self) -> None:
         # Anchor for the test above: the wrapper reports overlap only when
@@ -359,7 +359,8 @@ class CaptureImport(unittest.TestCase):
             digest = adapter.digest_of(path.read_bytes())
             self.assertTrue(derived.path(self.media, digest, "peaks").is_file())
             self.assertFalse(derived.path(self.media, digest, "listen").exists())
-        self.assertEqual([e["media"] for e in answer["chain"]], [{"peaks": "written", "listen": "deferred"}] * 2)
+        self.assertEqual([e["media"] for e in answer["chain"]], [{"peaks": "written", "overview": "written",
+                                                                   "listen": "deferred", "listen-small": "deferred"}] * 2)
 
     def test_a_failed_peaks_file_is_reported_and_stops_before_listening_copies(self) -> None:
         lr, mic_file = self.two_source_take()
