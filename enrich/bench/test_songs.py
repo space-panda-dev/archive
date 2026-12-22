@@ -169,6 +169,10 @@ class Scoring(unittest.TestCase):
         self.assertEqual(offs(item((10, 100), level="rough"), (8, 101.5)), [])
         self.assertEqual(offs(item((10, 100), (110, 200)), (8, 200)), [])
 
+    def test_a_song_that_fills_its_recording_has_no_edge_to_measure(self) -> None:
+        self.assertEqual(songs.score_item(item((0, 1000)), [(0, 1000)])["edges"], [])
+        self.assertEqual([e["off"] for e in songs.score_item(item((0, 400)), [(0, 401)])["edges"]], [1])
+
     def test_offers_that_overlap_are_refused(self) -> None:
         with self.assertRaisesRegex(BenchError, "must rise"):
             songs.score_item(item((0, 10)), [(0, 10), (5, 20)])

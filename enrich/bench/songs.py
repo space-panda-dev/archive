@@ -11,7 +11,8 @@ bench opens no archive. Songs come at two levels:
   parcels. It says a song is there. Its edges are never scored.
 - `exact`: cut in Review, where an edge goes where the person puts it. An
   edge a recorder's rollover made, where the song goes on in another
-  recording, is not one a person placed, so it is not scored either.
+  recording, is not one a person placed, so it is not scored either; nor is
+  one at the recording's own start or end, where there was nothing to cut.
 
 An **offer** is one span a variant suggests as a song. An offer **holds** a
 song when it covers at least half of it (`HELD`, Review's own share). Per
@@ -313,6 +314,11 @@ def score_item(item: SongItem, offers: list[Span]) -> dict[str, Any]:
     def holds(offer: Span, song: Span) -> bool:
         return _overlap(offer, song) >= HELD * (song[1] - song[0])
 
+    def cut(song: dict[str, Any], edge: str) -> bool:
+        """Whether the edge lies inside the recording, to the millisecond the
+        set keeps, so that somebody had to place it."""
+        return song[edge] > 0.001 if edge == "start" else song[edge] < item.recording.seconds - 0.001
+
     def within(offer: Span, song: Span) -> bool:
         return _overlap(offer, song) >= HELD * (offer[1] - offer[0])
 
@@ -328,7 +334,7 @@ def score_item(item: SongItem, offers: list[Span]) -> dict[str, Any]:
             alone = [offer for offer in offers if held[offer] == [extent]]
             if len(alone) == 1:
                 out["edges"] += [{"off": round(alone[0][edge == "end"] - song[edge], 3),
-                                  "unmoved": edge in song["unmoved"]} for edge in song["scored"]]
+                                  "unmoved": edge in song["unmoved"]} for edge in song["scored"] if cut(song, edge)]
     loose = sum(not held[offer] and not any(within(offer, song) for song in songs) for offer in offers)
     out["extra"], out["unjudged"] = (loose, 0) if item.complete else (0, loose)
     return out

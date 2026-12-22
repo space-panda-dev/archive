@@ -23,7 +23,8 @@ no archive.
 from the V2 migration (a `selection_translation` pins it) is rough; any other
 is exact. A rough song says that a song is there, and its edges are never
 scored. An exact song's edges are, except where a recorder's rollover made
-the edge.
+the edge, or where it is the recording's own start or end: a song that fills
+its file was never cut, and a finder that offers the whole file is not precise.
 
 **What counts, worst first,** as the operator ranked it:
 
