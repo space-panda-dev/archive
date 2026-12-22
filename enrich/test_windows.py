@@ -89,9 +89,9 @@ class Synthetic:
         return distances
 
     def search(self, corpus: dict[str, cover.Features] | None = None, search: dict | None = None,
-               window_features=None, exact=None, jobs: int = 1) -> dict:
+               window_features=None, exact=None, jobs: int = 1, spans: list[cover.Span] | None = None) -> dict:
         corpus = self.corpus() if corpus is None else corpus
-        return windows.search_recording(self.recording, self.spans, corpus, self.works_of,
+        return windows.search_recording(self.recording, spans or self.spans, corpus, self.works_of,
                                          window_features or _bomb, exact or _bomb, jobs, search)
 
 
@@ -220,18 +220,25 @@ class Snap(unittest.TestCase):
     def frames(self, start: int, end: int) -> tuple[int, int]:
         return start // 2048, end // 2048 + 1
 
-    def test_outer_and_inner_variants_bridging_talk(self) -> None:
-        got = windows.snap(self.frames(60_000, 450_000), self.recording, self.spans, set())
+    def test_a_window_is_the_spans_covered_at_least_half_bridging_talk(self) -> None:
         # Talk between two music spans does not split them.
-        self.assertEqual(got["outer"], (0, 600_000))
-        # Inner: the first and last spans covered at least half.
-        self.assertEqual(got["inner"], (200_000, 400_000))
+        got = windows.snap(self.frames(40_000, 550_000), self.recording, self.spans, set())
+        self.assertEqual(got, (0, 600_000))
+        # A span the region only runs into, at either end, is left out.
+        got = windows.snap(self.frames(60_000, 450_000), self.recording, self.spans, set())
+        self.assertEqual(got, (200_000, 400_000))
+
+    def test_a_region_covering_half_of_nothing_takes_the_span_it_overlaps_most(self) -> None:
+        got = windows.snap(self.frames(330_000, 450_000), self.recording, self.spans, set())
+        self.assertEqual(got, (200_000, 400_000))
+        got = windows.snap(self.frames(350_000, 480_000), self.recording, self.spans, set())
+        self.assertEqual(got, (400_000, 600_000))
 
     def test_a_claimed_span_splits_a_group_and_the_larger_overlap_wins(self) -> None:
         got = windows.snap(self.frames(60_000, 450_000), self.recording, self.spans, {2})
-        self.assertEqual(got["outer"], (400_000, 600_000))
+        self.assertEqual(got, (400_000, 600_000))
         got = windows.snap(self.frames(0, 250_000), self.recording, self.spans, {2})
-        self.assertEqual(got["outer"], (0, 100_000))
+        self.assertEqual(got, (0, 100_000))
 
     def test_a_window_too_short_for_the_quarter_rate_distance_is_dropped(self) -> None:
         # 86,016 samples are 42 hops: 43 frames, 10 quarter-rate frames. One
@@ -241,7 +248,7 @@ class Snap(unittest.TestCase):
             with self.subTest(end=end):
                 spans = [cover.Span(0, end, "music"), cover.Span(end, 300_000, "talk")]
                 got = windows.snap(self.frames(0, 80_000), self.recording, spans, set())
-                self.assertEqual(got, {"outer": (0, end), "inner": (0, end)} if kept else {})
+                self.assertEqual(got, (0, end) if kept else None)
                 self.assertEqual(windows.comparable(self.recording, (0, end), 4), kept)
                 # Anchor: the floor is the quarter-rate distance's own.
                 query = cover.quarter_rate(self.recording.window(0, end))
@@ -254,10 +261,10 @@ class Snap(unittest.TestCase):
         self.assertTrue(windows.comparable(self.recording, (0, 86_016), 3))
 
     def test_only_the_search_classes_are_snapped_to(self) -> None:
-        self.assertEqual(windows.snap(self.frames(110_000, 190_000), self.recording, self.spans, set()), {})
+        self.assertIsNone(windows.snap(self.frames(110_000, 190_000), self.recording, self.spans, set()))
         music_only = dict(cover.SEARCH, span_classes=["music"])
         got = windows.snap(self.frames(410_000, 590_000), self.recording, self.spans, set(), music_only)
-        self.assertEqual(got, {})
+        self.assertIsNone(got)
 
     def test_every_edge_is_a_span_edge(self) -> None:
         rng = random.Random(7)
@@ -269,7 +276,7 @@ class Snap(unittest.TestCase):
             start = rng.randrange(0, 1900)
             claimed = set(rng.sample(range(len(spans)), rng.randrange(0, 4)))
             got = windows.snap((start, start + rng.randrange(1, 100)), self.recording, spans, claimed)
-            for start_sample, end_sample in got.values():
+            for start_sample, end_sample in [got] if got else []:
                 self.assertIn(start_sample, edges)
                 self.assertIn(end_sample, edges)
                 inside = [i for i, s in enumerate(spans) if start_sample <= s.start_sample and s.end_sample <= end_sample]
@@ -399,7 +406,7 @@ class Search(unittest.TestCase):
         with self.assertRaises(cover.TooShort):
             windows.decide(short, {"work-x"}, self.s.recording, quarter, means, self.s.works_of, _bomb, _bomb)
         region = windows.Region(frames_of(short), [], ["work-x"])
-        with patch.object(windows, "snap", lambda *_: {"outer": short}), self.assertRaises(cover.TooShort):
+        with patch.object(windows, "snap", lambda *_: short), self.assertRaises(cover.TooShort):
             windows.claim_rounds([region], self.s.recording, self.s.spans, [], self.s.works_of, quarter)
 
     def test_profiles_that_are_not_finite_are_refused(self) -> None:
@@ -450,6 +457,25 @@ class Search(unittest.TestCase):
         p = found["decisions"][0]
         self.assertEqual(p.window, (self.s.p[0], self.s.p[1]))
         self.assertTrue(p.suggested)
+
+    def test_a_match_that_runs_into_the_next_song_does_not_join_them(self) -> None:
+        # Two song-sized spans, cut a second inside either song, so that its
+        # match runs a second into the other's span.
+        for cut in (self.s.p[1] - RATE, self.s.q[0] + RATE):
+            with self.subTest(cut=cut / RATE):
+                spans = [self.s.spans[0], cover.Span(self.s.p[0], cut, "music"), cover.Span(cut, self.s.q[1], "music"),
+                         self.s.spans[-1]]
+                found = self.s.search(spans=spans, window_features=self.s.fresh, exact=self.s.exact(self.s.corpus()))
+                self.assertEqual([d.window for d in found["decisions"]], [(self.s.p[0], cut), (cut, self.s.q[1])])
+                # Anchor: the distance would not have refused the join. The
+                # two songs together are no further than the closer alone.
+                quarter = cover.QuarterRate({k: f.profiles for k, f in self.s.corpus().items()})
+
+                def closest(start: int, end: int) -> float:
+                    query = cover.quarter_rate(self.s.recording.window(start, end))
+                    return min(quarter.distances(query, sorted(self.s.corpus())).values())
+                self.assertLessEqual(closest(self.s.p[0], self.s.q[1]),
+                                     min(closest(self.s.p[0], cut), closest(cut, self.s.q[1])))
 
     def test_the_same_inputs_give_the_same_bits_with_any_number_of_processes(self) -> None:
         def plain(found: dict) -> str:

@@ -1,7 +1,8 @@
 # 0072. A work match can suggest a window of a recording
 
 Status: accepted; amended 2026-10-18, accepted the same day (a
-whole-recording search replaces the growing windows)
+whole-recording search replaces the growing windows); amendment of 2026-12-22
+proposed (a match no longer takes in a span it only runs into)
 
 A fresh recording reaches World as an Artifact with suggested spans
 (ADR 0066). A version 2 `work_match` (ADR 0067) compares a song occurrence or
@@ -361,3 +362,54 @@ and 36 unaccepted became 35 under the strict one.
   search's place in the run all stand. Only the search's mechanism changes, so
   it is made as an amendment, as earlier changes to this record were
   made.
+
+## Amendment, 2026-12-22: a match takes only the spans it mostly covers
+
+Status: proposed. Where it differs from the amendment of 2026-10-18, it
+replaces it. The claim, Door's span-window rule, and every parameter stay as
+they are. The method becomes `archive-enrich/whole-recording-serra09` version
+2, because the same inputs can now give different windows.
+
+**What was wrong.** Step 4 above gave each region two windows, and the claim
+rounds kept the closer. The outer one took in every span the region touched.
+When spans are about as long as a song, a match that runs one second past a
+cut touches the whole next song, and the outer window holds both. The distance
+cannot refuse that window. It scores the best alignment anywhere inside, and
+more audio rarely makes that worse, so the two songs together come out as close
+as either alone. Which window was kept was then often a tie, or decided by a
+sliver of the song that fell on the far side of the cut. In made-up audio of
+two songs, a cut one second before the first one ended was enough. Short spans
+hid this, because taking in one more added little.
+
+**The rule.** Step 4's two variants become one window: from the first to the
+last span of the group that the region covers at least half of. When it covers
+half of none, the window is the one span it overlaps most. Dropping windows
+too short to compare, talk between spans, and the claim rounds are unchanged.
+
+**Consequences:**
+
+- Two songs in two spans get a window each, and each can be named or not on
+  its own.
+- A song whose first or last short span is less than half covered now ends at
+  the span before. Its window can lose the score that span held, so a match
+  close to the limit can go unnamed. A missed name costs less than two songs
+  joined, which a person has to cut apart by hand.
+- A match that covers half of both a song and a very short neighbour still
+  joins them, and so does one span that already holds two songs. Talk between
+  spans is still crossed, however long it lasts.
+- Each region has one window to compare in a round, where it had up to two.
+- The hit limit, the suggestion distance, and the near-tie margin were chosen
+  with the two variants, and the counts measured above are version 1's. They
+  have not been measured again. `calibrate_windows.py` does that on the
+  calibration workset, and it should run before version 2 names recordings in
+  an archive that is kept.
+- Version 1's claims stay as they are. A recording is named again only when
+  `match-windows` runs on it, and that adds claims beside the earlier ones.
+
+**Alternatives considered:**
+
+- **Penalise longer windows in the distance.** The distance and its thresholds
+  are calibrated on Essentia's measure, and a penalty would be a new one.
+- **Take in a touched span only when it is short.** It keeps version 1's
+  answers for short spans, but it needs a length to call short, and nothing
+  measured says which.

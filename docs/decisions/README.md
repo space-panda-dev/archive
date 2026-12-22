@@ -86,7 +86,7 @@ matters belong in [open-questions.md](../open-questions.md), not here.
 | [0069](0069-derived-media.md) | Waveform peaks and listening copies are derived media, served by digest (amended 2026-11-27 by 0129: every recording, by a media backfill; amendment proposed by 0130: two more kinds) |
 | [0070](0070-capture-import.md) | New recordings are imported natively |
 | [0071](0071-essentia-cover-similarity.md) | Cover similarity is measured with Essentia, as the V2 system calibrated it (amended 2026-10-18, accepted) |
-| [0072](0072-windowed-work-matches.md) | A work match can suggest a window of a recording (amended 2026-10-18, accepted) |
+| [0072](0072-windowed-work-matches.md) | A work match can suggest a window of a recording (amended 2026-10-18, accepted; amendment of 2026-12-22 proposed) |
 | [0073](0073-feature-bank.md) | A feature bank holds regenerable features, keyed by content and method |
 | [0074](0074-extractor-contract.md) | An extractor is any program with a manifest, run by request (amended 2026-10-19, accepted; extended 2026-10-19 by 0108: a streaming mode; noted 2026-11-27 by 0085: an aligner's request holds a document) |
 | [0075](0075-stems-as-content.md) | Stems are separated outside the archive's environment, and a stem is content to every extractor |

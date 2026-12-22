@@ -450,9 +450,11 @@ The capture import runs it last.
 - **Regions and windows.** Overlapping hits gather into regions, and each
   region keeps its 5 closest Works. A region snaps to the group of `music` and
   `unknown` spans it overlaps most. A `talk` or `quiet` span between them does
-  not split the group. That gives an outer variant and an inner one, and
-  either is dropped when the quarter-rate distance cannot compare it: when
-  its profiles make 10 or fewer quarter-rate frames, under 44 frames or about
+  not split the group. The window runs from the first to the last span of the
+  group that the region covers at least half of, or is the one span it
+  overlaps most when it covers half of none. A span the region only runs into
+  is left out, because it may be the next song. The window is dropped when the
+  quarter-rate distance cannot compare it: when its profiles make 10 or fewer quarter-rate frames, under 44 frames or about
   3.9 seconds. Each window's edges are span edges, which Door checks.
 - **Claim rounds.** Windows are compared with the occurrences of their
   candidate Works, which are the region's Works and up to 8 Works hit inside
@@ -507,7 +509,7 @@ The capture import runs it last.
 
 ### The method
 
-The method is `archive-enrich/whole-recording-serra09` version 1, made by
+The method is `archive-enrich/whole-recording-serra09` version 2, made by
 `pkg:generic/archive-enrich-cover@0.2.0`. Every value below is in the run's
 parameters (`cover.parameters()`).
 

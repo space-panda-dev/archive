@@ -73,9 +73,10 @@ for _variable in BLAS_THREAD_VARIABLES:
 import numpy  # noqa: E402
 
 AGENT = "pkg:generic/archive-enrich-cover@0.2.0"
-# The window matcher's method (ADR 0072, amendment of 2026-10-18).
+# The window matcher's method (ADR 0072, amendments of 2026-10-18 and, for
+# version 2, 2026-12-22).
 METHOD_ID = "archive-enrich/whole-recording-serra09"
-METHOD_VERSION = "1"
+METHOD_VERSION = "2"
 QUARTER_RATE_SCALE = "archive-enrich/whole-recording-serra09/quarter-rate-distance"
 # Essentia's distance: the scale of a confirmed near tie, and the method
 # `cover.py <query> <reference>...` prints under.
