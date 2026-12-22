@@ -31,6 +31,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import signal
 import stat
 import subprocess
 import sys
@@ -44,6 +45,7 @@ from refusals import Refused
 from world import exports
 
 RENDER_MEDIA_TYPE = "audio/flac"
+GRACE_SECONDS = 5.0     # between asking a renderer past its time to stop and killing it
 
 
 def check_renderers(value: Any, what: str) -> dict[str, dict[str, Any]]:
@@ -222,6 +224,29 @@ def regular_size(path: Path) -> int | None:
     return found.st_size if stat.S_ISREG(found.st_mode) else None
 
 
+def run_group(command: list[str], timeout: float) -> tuple[int, str]:
+    """Run a renderer in its own process group; its status and what it wrote
+    to standard error. A renderer runs programs of its own, so past `timeout`
+    the whole group is stopped: SIGTERM, which lets it remove its working
+    files, then SIGKILL after GRACE_SECONDS."""
+    process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                               text=True, errors="replace", start_new_session=True)
+    try:
+        _, printed = process.communicate(timeout=timeout)
+        return process.returncode, printed
+    except subprocess.TimeoutExpired:
+        for number in (signal.SIGTERM, signal.SIGKILL):
+            try:
+                os.killpg(process.pid, number)
+            except (ProcessLookupError, PermissionError):
+                pass  # the group is gone
+            try:
+                process.communicate(timeout=GRACE_SECONDS)
+            except subprocess.TimeoutExpired:
+                continue
+        raise RuntimeError(f"it ran past {timeout:g} seconds and was stopped") from None
+
+
 class Renderer:
     """Practice renders, one at a time, in the background (D11.5).
 
@@ -307,10 +332,9 @@ class Renderer:
                                          "inputs": {output: str(p) for output, p in inputs.items()},
                                          "shifted": exports.shifted_outputs(checked)}, sort_keys=True),
                              encoding="utf-8")
-            completed = subprocess.run([*command, str(given), str(partial)], capture_output=True, text=True,
-                                       timeout=self.timeout)
-            if completed.returncode != 0:
-                raise RuntimeError(f"the renderer exited {completed.returncode}: {completed.stderr.strip()[-500:]}")
+            status, printed = run_group([*command, str(given), str(partial)], self.timeout)
+            if status != 0:
+                raise RuntimeError(f"the renderer exited {status}: {printed.strip()[-500:]}")
             if not regular_size(partial):
                 raise RuntimeError("the renderer wrote no file")
             path.with_suffix(".json").write_bytes(exports.canonical(checked))

@@ -249,6 +249,8 @@ Tests: suite `relay`; `relay/tests/test_relay.py` (`CoherentSaveChecks`
 is ADR 0113's end-to-end save on the built fixture), `test_media.py`, `test_metrics.py`. A local
 probe's `GET /health` and `GET /metrics` need no login (ADR 0114, 0118). Every answer is validated against `openapi.json`, and Door refusals
 against `door/service.schema.json`.
+`relay/practice.py` serves stems and runs renderers; `relay/practice_rubberband.py`
+is the renderer `practice-rubberband` (ADR 0089; tests `relay/tests/test_practice_rubberband.py`).
 Rules: ADR 0054 (Door service), 0056, 0060 (interface and role), 0063 (read
 speed), 0069 (media by digest), 0114 (local health), 0118 (metrics).
 

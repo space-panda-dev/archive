@@ -200,6 +200,10 @@
           wrap ${python} world world/world.py
           wrap ${python} world-conformance world/conformance.py
           wrap ${python} relay relay/relay.py
+          # The practice renderer a relay's configuration may name (ADR 0089).
+          makeWrapper ${python}/bin/python3 $out/bin/practice-rubberband \
+            --add-flags $out/share/archive/relay/practice_rubberband.py \
+            --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.ffmpeg-headless pkgs.rubberband ]}
           wrap ${python} archive-fixture fixture/build.py
           wrap ${python} archive-fixture-serve fixture/serve.py
           makeWrapper ${python}/bin/python3 $out/bin/archive-legacy-backfill \
@@ -290,14 +294,14 @@
           # missing binary fails rather than skips. Three checks, so CI runs
           # them side by side (ADR 0117).
           suite = name: script: pkgs.runCommand "archive-${name}-tests"
-            { nativeBuildInputs = [ python archive pkgs.git pkgs.git-annex pkgs.ffmpeg-headless ]; } ''
+            { nativeBuildInputs = [ python archive pkgs.git pkgs.git-annex pkgs.ffmpeg-headless pkgs.rubberband ]; } ''
             cp -r ${self} source
             chmod -R u+w source
             cd source
             export HOME=$TMPDIR
             ${gitIdentity}
             export ARCHIVE_TEST_DOOR=${archive}/bin/door ARCHIVE_TEST_ARCHIVE=${archive}/bin/archive
-            export ARCHIVE_REQUIRE_INTEGRATION=1
+            export ARCHIVE_REQUIRE_INTEGRATION=1 ARCHIVE_REQUIRE_RUBBERBAND=1
             export ARCHIVE_GIT_EXECUTABLE=${pkgs.git}/bin/git
             export ARCHIVE_GIT_ANNEX_EXECUTABLE=${pkgs.git-annex}/bin/git-annex
             ${script}
@@ -343,6 +347,7 @@
               pkgs.git
               pkgs.git-annex
               pkgs.ffmpeg-headless
+              pkgs.rubberband
               pkgs.perl
               (pythonFor pkgs)
               pkgs.which

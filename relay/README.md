@@ -50,7 +50,7 @@ tailscale serve --bg --https=8450 8450
   "circle": {"destination": "band relay", "members": ["urn:uuid:..."], "band": "urn:uuid:..."},
   "bank_root": "/path/to/derived-media",
   "practice_features": ["stems/bass", "stems/drums", "stems/other", "stems/vocals"],
-  "renderers": {"practice-rubberband": {"version": "1", "command": ["/path/to/renderer"]}},
+  "renderers": {"practice-rubberband": {"version": "1", "command": ["/path/to/archive/bin/practice-rubberband"]}},
   "exporters": {"lead-sheet-lilypond": {"version": "1", "command": ["/path/to/exporter"]},
                 "lead-sheet-ireal": {"version": "1", "command": ["/path/to/python3", "/path/to/archive/documents/ireal/export.py"]}},
   "render_timeout_seconds": 3600,
@@ -105,8 +105,12 @@ manual reading choices until the exact prepared revision is indexed.
 by an absolute path, each with the version that stands for its code. One
 exporter is built: `lead-sheet-ireal` version 1 (`documents/ireal/export.py`,
 ADR 0116), which writes one untimed lead sheet as an iReal Pro link, format
-`ireal`. No renderer is built; without one configured, practice renders and
-exports are refused (`renderer_unknown`, `exporter_unknown`). A renderer is never run on the
+`ireal`. One renderer is built: `practice-rubberband` version 1
+([`practice_rubberband.py`](practice_rubberband.py), ADR 0089), the package's
+`practice-rubberband`; run from a checkout, it needs `ffmpeg` and Rubber
+Band's `rubberband` program (3 or later) on `PATH`. Nothing is installed
+until the configuration names it: practice renders and exports are then
+refused (`renderer_unknown`, `exporter_unknown`). A renderer is never run on the
 seedbox, and never separates stems: it mixes stems the bank already holds.
 
 ## Routes
@@ -197,6 +201,17 @@ background, by running the renderer as `command... <input.json>
 the stems it pitch-shifts (never drums). The render is filed under the
 recording's derived media by its key, with the request beside it. A render
 that fails is reported once as `render_failed`; the next request tries again.
+One that runs past `render_timeout_seconds` is stopped, with the programs it
+runs. A render of a region's stems starts where the region does, at the
+`offset_seconds` the listing gives.
+
+`practice-rubberband` sums the stems it shifts and the others apart, so drums
+are stretched and never shifted, and keeps the start and the length to a
+sample. A mix that would clip is turned down whole by one constant gain. Its
+working files are 32-bit float beside the output: for an hour of 44.1 kHz
+stereo at speed 50, about 8 GB until it ends. Four stems of four minutes,
+shifted and slowed to 75, took 54 s on a shared four-core machine; raise
+`render_timeout_seconds` for hours-long recordings on a slower one.
 
 An export request names exact revisions to render and Artifacts to join
 (`check_request` in `world/exports.py`). The relay runs the exporter as
