@@ -118,7 +118,7 @@ SHIPPED = {
                       "outside": {"vocal_contour.py": "sha256:0b178399254c7f0a41c0fedc3804e557e63f9b3848f026fb31eea957e7331cbf"}},
     "frames": {"version": "1",
                "code": "sha256:8d05ebb444442eb4b08a516df7f2d03f403c4ab56aef7a74aff16446592a3282",
-               "outside": {"cover.py": "sha256:1d3d8e48959d97ec6d633ab683eebea5bcb75616a1d29e218c25da30a7a4884c"}},
+               "outside": {"cover.py": "sha256:b6862cebce374c7e39d4891dacd9e5c78d16b85d7100ec08228384180a8e8cf1"}},
     # Version 3: the tuning from a histogram of the windows, profiles
     # referenced to it, the key as a mode; chords move to their own extractor.
     # Version 4: mains hum left out; a tonic named only where it leads; key
@@ -128,7 +128,7 @@ SHIPPED = {
     # valued by their collection.
     "tonal": {"version": "6",
               "code": "sha256:a21912bfd4c779778569730996b567aa0f88358bba6ff1286e44bb55d6356751",
-              "outside": {"cover.py": "sha256:1d3d8e48959d97ec6d633ab683eebea5bcb75616a1d29e218c25da30a7a4884c",
+              "outside": {"cover.py": "sha256:b6862cebce374c7e39d4891dacd9e5c78d16b85d7100ec08228384180a8e8cf1",
                           "extractors/frames/frames.py":
                               "sha256:acac662e87efbcafcebab714b858e8b42c287de7963156c7e2a14adfd860c565"}},
     "loudness-r128": {"version": "1",
