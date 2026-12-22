@@ -350,7 +350,7 @@ shipped extractors").
 | `enrich/bank.py` | 1498 |
 | `enrich/remote.py` | 720 |
 | `enrich/backfill.py` | 1387 |
-| `enrich/backfill_queue.py` | 613 |
+| `enrich/backfill_queue.py` | 614 |
 | `enrich/extractors/stems/stems.py` | 755 |
 | `enrich/extractors/quality/quality.py` | 1317 |
 | `enrich/extractors/tonal/tonal.py` | 993 |
