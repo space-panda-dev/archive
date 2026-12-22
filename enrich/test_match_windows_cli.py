@@ -203,6 +203,18 @@ class MatchWindowsCommand(unittest.TestCase):
         return by_work
 
 
+class ImportOrder(unittest.TestCase):
+    def test_no_command_loads_numpy_before_cover_can_pin_its_threads(self) -> None:
+        """Every command's parser is built before any runs. The tests' own
+        environment sets the thread variables, which would hide this."""
+        env = {key: value for key, value in support.environment().items() if key not in cover.BLAS_THREAD_VARIABLES}
+        code = ("import sys, enrich\ntry: enrich.main(['match-windows', '--help'])\nexcept SystemExit: pass\n"
+                "print('numpy' in sys.modules, file=sys.stderr)\n")
+        ran = subprocess.run([sys.executable, "-c", code], cwd=HERE, env=env, capture_output=True, text=True)
+        self.assertIn("--suggestions", ran.stdout)  # Anchor: the parser was built.
+        self.assertEqual(ran.stderr.strip(), "False")
+
+
 class MatchWindowsClaims(MatchWindowsCommand):
     def test_each_song_is_claimed_once_for_its_closest_work_in_whole_spans(self) -> None:
         before = support.head(self.root)
