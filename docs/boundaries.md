@@ -72,7 +72,7 @@ enrich/remote.py put | work | collect
                                  the same, run by a Spool worker on another machine (proposed)
 python -m enrich.bench validate | run | check <set>
                                  score note transcribers against a private evaluation set
-python -m enrich.bench songs key | validate | run | check <set>
+python -m enrich.bench songs key | validate | run | check | try <set>
                                  score where songs start and end against the songs a person accepted
 door verify                      full verification of HEAD and a fresh checkpoint
 archive init | status | doctor   setup, state, whole-archive check

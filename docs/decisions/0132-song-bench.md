@@ -1,6 +1,6 @@
 # ADR 0132: The song bench scores where songs start and end
 
-Status: proposed, 2026-12-22; built with this record.
+Status: accepted, 2026-12-22, by merging it; built with this record.
 
 Finding the songs in a rehearsal is what the operator most wants the machine
 to do better, and nothing measures it. [ADR 0066](0066-span-suggestions.md)'s
@@ -39,6 +39,11 @@ Only the first is gated: a rise in missed and joined songs together fails.
 
 **Rehearsals are halved into `tune` and `test`** by a digest of the session,
 so all its recordings stay on one side and adding one moves no other.
+
+**An idea is tried from a folder of its own**, as an extractor (ADR 0074)
+named on the command line and never registered. Its measurements are kept in
+the bench's bank, because a new entry in the live one makes the worker propose
+again. It is scored beside today's finder on the same answers.
 
 **A new finder replaces today's only on exact answers**, from several
 rehearsals cut in Review. The rough songs are for finding out early that an

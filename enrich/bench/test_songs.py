@@ -14,6 +14,7 @@ import json
 import shutil
 import tempfile
 import unittest
+import unittest.mock
 import wave
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -229,6 +230,106 @@ class Gate(unittest.TestCase):
         (self.root / "r").write_bytes(b"other")
         with self.assertRaisesRegex(BenchError, "has changed"):
             self.run_with()
+
+
+def finder(folder: Path, body: str, needs: list[str] | None = None, **changes) -> Path:
+    """A trial finder: `body` is Python that sets `songs` from `request`."""
+    folder.mkdir(exist_ok=True)
+    (folder / "extractor.json").write_text(json.dumps({
+        "contract": "archive-extractor/1", "id": "my-idea", "version": "1", "command": ["${python}", "find.py"],
+        "accepts": ["audio/*"], "needs": needs or [], "parameters": {},
+        "outputs": {"songs": {"kind": "spans"}}, **changes}))
+    (folder / "find.py").write_text(
+        "import json, sys\nfrom pathlib import Path\nrequest = json.loads(Path(sys.argv[1]).read_text())\n"
+        f"{body}\nout = Path(request['output_dir'])\n"
+        "(out / 'songs.json').write_text(json.dumps([{'start': a, 'end': b} for a, b in songs]))\n"
+        "(out / 'result.json').write_text(json.dumps({'contract': 'archive-extractor-result/1',\n"
+        "    'software': [{'name': 'python', 'version': '3'}], 'outputs': {'songs': {}}}))\n")
+    return folder
+
+
+class Trial(unittest.TestCase):
+    """A finder outside the repository, by the real runner, beside a baseline
+    that ran the two songs of each rehearsal together."""
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name) / "root"
+        (self.root / "sets").mkdir(parents=True)
+        (self.root / "recordings").mkdir()
+        self.idea = Path(folder.name) / "idea"
+        items = []
+        for n, subset in enumerate(songs.SUBSETS):
+            with wave.open(str(Path(folder.name) / f"{n}.wav"), "wb") as out:
+                out.setnchannels(1)
+                out.setsampwidth(2)
+                out.setframerate(RATE)
+                out.writeframes(np.full(20 * RATE, n + 1, "<i2").tobytes())
+            sha256 = sha256_file(Path(folder.name) / f"{n}.wav")
+            path = f"recordings/{sha256.removeprefix('sha256:')}"
+            (self.root / path).symlink_to(Path(folder.name) / f"{n}.wav")   # as the archive's content is linked
+            items.append({"id": sha256, "label": f"night-{n}", "subset": subset, "complete": True,
+                          "recording": {"path": path, "sha256": sha256, "seconds": 20.0},
+                          "songs": [{"start": s, "end": e, "level": "rough", "scored": [], "unmoved": []}
+                                    for s, e in ((0, 8), (10, 20))]})
+        (self.root / "sets/s.json").write_text(json.dumps(
+            {"contract": songs.SET_CONTRACT, "set": "s", "task": "songs", "items": items}))
+        self.set = songs.parse_set("s", json.loads((self.root / "sets/s.json").read_text()),
+                                   sha256_file(self.root / "sets/s.json"))
+        base = Fixed((0, 20))
+        base.name = "detector"
+        cli.record_baseline(self.root, songs.run_set(self.root, self.set, base, log=lambda _: None))
+
+    def attempt(self, *arguments: str) -> tuple[int, str]:
+        printed = io.StringIO()
+        with redirect_stdout(printed), redirect_stderr(printed):
+            status = cli.main(["--root", str(self.root), "songs", "try", "s", str(self.idea), *arguments])
+        return status, printed.getvalue()
+
+    def test_a_folder_is_scored_beside_todays_finder_song_by_song(self) -> None:
+        finder(self.idea, "songs = [(0, 9), (9, 20)]")
+        status, text = self.attempt()
+        self.assertEqual(status, 0, text)
+        self.assertRegex(text, r"joined +2 -> 0 +-2")
+        self.assertIn("measurements made this time: none", text)
+        self.assertIn("songs it now gets right: 4", text)
+        self.assertIn("night-0  0:00:10 to 0:00:20  joined -> found", text)
+        # An edit runs again though the manifest still says version 1, and a worse idea exits 1.
+        finder(self.idea, "songs = []")
+        status, text = self.attempt("--subset", "tune")
+        self.assertEqual(status, 1, text)
+        self.assertRegex(text, r"missed +0 -> 2 +\+2")
+        self.assertIn("on 1 recordings", text)
+
+    def test_an_unchanged_finder_is_not_run_again(self) -> None:
+        finder(self.idea, "songs = [(0, 20)]")
+        self.assertEqual(self.attempt()[0], 0)
+        runner = songs._enrich("extract")
+        with unittest.mock.patch.object(runner, "run_program", side_effect=AssertionError("ran")):
+            self.assertEqual(self.attempt()[0], 0)
+
+    def test_a_finder_that_fails_stops_the_run_with_its_own_words(self) -> None:
+        finder(self.idea, "raise SystemExit('no tempo here')")
+        status, text = self.attempt()
+        self.assertEqual(status, 2, text)
+        self.assertIn("no tempo here", text)
+
+    def test_folders_that_are_not_a_trial_finder_are_refused(self) -> None:
+        self.idea.mkdir()
+        self.assertEqual(self.attempt()[0], 2)
+        finder(self.idea, "songs = []", id="detector")
+        self.assertIn("registered variant", self.attempt()[1])
+        finder(self.idea, "songs = []", outputs={"tempo": {"kind": "scalar"}})
+        self.assertIn("one spans output", self.attempt()[1])
+
+    def test_a_trial_is_not_compared_with_other_answers(self) -> None:
+        finder(self.idea, "songs = []")
+        path = self.root / "sets/s.json"
+        path.write_text(path.read_text() + "\n")
+        status, text = self.attempt()
+        self.assertEqual(status, 2)
+        self.assertIn("the set has changed", text)
 
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "ffmpeg and ffprobe are needed")
