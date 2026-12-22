@@ -129,7 +129,9 @@ class ScratchTests(unittest.TestCase):
         cls.operator = manifest["operator_id"]
         cls.archive_id = manifest["archive_id"]
         cls.recording = manifest["objects"]["recording"]
-        cls.relay_config.write_text(json.dumps({"origins": [ORIGIN], "callers": {LOGIN: cls.operator}}))
+        cls.relay_config.write_text(json.dumps({
+            "origins": [ORIGIN], "callers": {LOGIN: cls.operator}, "media_root": str(cls.tmp / "media"),
+            "bank_root": str(cls.tmp / "media"), "renderers": {"r": {"version": "1", "command": ["/bin/false"]}}}))
         cls.root = cls.tmp / "scratch-root"
 
     @classmethod
@@ -183,6 +185,10 @@ class ScratchTests(unittest.TestCase):
         port = free_port()
         state = self.create("trial", port)
         self.assertEqual(state["source_head"], source_head)
+        # The copy plays the source's listening copies, and can write to neither them nor the bank.
+        config = json.loads((self.root / "trial" / "relay.json").read_text())
+        self.assertEqual({key: config.get(key) for key in ("media_root", "bank_root", "renderers")},
+                         {"media_root": str(self.tmp / "media"), "bank_root": None, "renderers": None})
         status, health = self.call(port, "GET", "/health")
         self.assertEqual((status, health["archive"]["role"], health["result"]["writes"]), (200, "scratch", "commit"))
         self.assertEqual(health["archive"]["archive_id"], self.archive_id)

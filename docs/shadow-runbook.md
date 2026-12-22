@@ -233,7 +233,7 @@ tool refuses anything else and never writes to the source. The copy is one
 writable snapshot, and the tool runs as the shadow's user without root: if
 `btrfs subvolume delete` is refused, it empties the copy and removes the
 empty subvolume with `rmdir`. The copy's relay
-has role `scratch` and commits on; clients commit only where the role is
+has role `scratch`, commits on, and the source's listening copies (`media_root`), which it only reads; clients commit only where the role is
 `scratch` ([ADR 0060](decisions/0060-relay-interface-and-role.md)). A scratch
 archive shares the source's archive identifier and is never evidence: nothing
 is copied back from it.
@@ -246,8 +246,9 @@ what it finds to the copy; matches it with the songs already named, unless
 `--no-names`; and refreshes the copy's World. `$ENRICH_PYTHON` is an
 interpreter with enrichment's requirements. `--bank` reuses measurements made
 before, such as the bench's own bank; never name the live one. `--config`
-names the extractor runner's configuration, for programs. To compare, open
-Review on the copy's address beside the real one. `reset` clears the
+names the extractor runner's configuration, for programs. To compare, run
+Review's own dev server with `RR_RELAY` set to the copy's relay address, and open it
+beside the real Review: the installed app reaches only the real relay. `reset` clears the
 suggestions and keeps the measurements; `delete` removes everything but a bank
 named with `--bank`. It uses the archive machine's processors, so running it
 there needs the operator's approval, as making measurements does.

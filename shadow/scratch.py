@@ -242,6 +242,9 @@ class Scratch:
             "archive_command": str(Path(state["build"]) / "bin/archive"), "staging": str(self.staging),
             "writes": "commit", "role": "scratch",
             "origins": shadow["origins"], "callers": shadow["callers"],
+            # The source's listening copies, so that a recording plays. The relay
+            # writes there only through a renderer, and none is configured here.
+            **({"media_root": shadow["media_root"]} if "media_root" in shadow else {}),
         }, indent=2) + "\n", encoding="utf-8")
         state["source_head"] = self.take_snapshot(source)
         self.write_state(state)
