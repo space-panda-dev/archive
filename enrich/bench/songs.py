@@ -1,4 +1,4 @@
-"""The song bench (ADR 0131): where a machine says each song on a rehearsal
+"""The song bench (ADR 0132): where a machine says each song on a rehearsal
 recording starts and ends, scored against the songs a person accepted.
 
 A song set lives under the bench root as `sets/<name>.json` with contract

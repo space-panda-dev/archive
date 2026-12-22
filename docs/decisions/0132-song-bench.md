@@ -1,4 +1,4 @@
-# ADR 0131: The song bench scores where songs start and end
+# ADR 0132: The song bench scores where songs start and end
 
 Status: proposed, 2026-12-22; built with this record.
 

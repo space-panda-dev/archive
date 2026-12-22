@@ -36,7 +36,9 @@ ones keep their rules exactly:
   timed claim (ADR 0077), and a timed bar never carries one.
 
 The `folded_chart` view (ADR 0113, version 1) folds a recording's chart into
-the written form's repeat signs where its form spans say so.
+the written form's repeat signs where its form spans say so. The
+`bar_counterparts` view (ADR 0131, version 1) finds, for each bar of one timed
+meter, the bar of another placed from the same written bar.
 
 Version 1 of `meter_layers` is unchanged and still checked by
 `harmony.check_meter_layers`. The repeat shape `{first, last, times}` and its
@@ -639,12 +641,7 @@ def precision(payload: dict[str, Any]) -> str | None:
     """A form spans payload's alignment precision as read (ADR 0113): stated,
     or else `approximate` for a person's placement (`method` `manual`) and
     `rough` for a machine's. None when the claim states no alignment."""
-    alignment = payload.get("alignment")
-    if alignment is None:
-        return None
-    if "precision" in alignment:
-        return alignment["precision"]
-    return "approximate" if alignment["method"] == "manual" else "rough"
+    return alignment_precision(payload.get("alignment"))
 
 
 def departures(claim: dict[str, Any]) -> list[int]:
@@ -655,6 +652,64 @@ def departures(claim: dict[str, Any]) -> list[int]:
     if not any(ref.get("role") == "form" for ref in claim["refs"]):
         return []
     return [index for index, span in enumerate(claim["payload"]["spans"]) if "section" not in span]
+
+
+# ---------------------------------------------------------------------------
+# Bar counterparts (ADR 0131)
+
+
+def alignment_precision(alignment: dict[str, Any] | None) -> str | None:
+    """What is known about where an alignment put things, as read (ADR 0113):
+    stated, or else `approximate` for a person's placement (`method`
+    `manual`) and `rough` for a machine's. None without an alignment."""
+    if alignment is None:
+        return None
+    return alignment.get("precision", "approximate" if alignment["method"] == "manual" else "rough")
+
+
+def bar_counterparts(bars: list[dict[str, Any]], others: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """`archive.view/bar_counterparts` version 1's rule: for each of `bars`,
+    the bar of `others` placed from the same written bar, both being timed
+    bars placed from one untimed meter claim, in order of samples.
+
+    A written bar is played once per pass, so the n-th playing is paired with
+    the n-th. When both play it equally often (`basis` `same_count`), nothing
+    says they differ; when they do not (`counted`), one take added or left
+    out a playing and nothing says which, so the pair may be another pass's.
+    A bar with no counterpart says why and is never given a neighbour's."""
+    def written(bar: dict[str, Any]) -> tuple[int, int]:
+        return bar["placed"]["layer"], bar["placed"]["bar"]
+
+    def side(index: int, bar: dict[str, Any]) -> dict[str, int]:
+        return {"bar": index, "start_sample": bar["start_sample"], "end_sample": bar["end_sample"]}
+
+    def playings(of: list[dict[str, Any]]) -> dict[tuple[int, int], list[int]]:
+        found: dict[tuple[int, int], list[int]] = {}
+        for index, bar in enumerate(of):
+            if "placed" in bar:
+                found.setdefault(written(bar), []).append(index)
+        return found
+
+    here, there, seen = playings(bars), playings(others), {}
+    answer = []
+    for index, bar in enumerate(bars):
+        if "placed" not in bar:
+            answer.append({"from": side(index, bar), "to": None, "why": "the bar was not placed from the chart"})
+            continue
+        key = written(bar)
+        playing = seen[key] = seen.get(key, 0) + 1
+        found = there.get(key, [])
+        entry = {"from": side(index, bar), "written": {"layer": key[0], "bar": key[1]}, "playing": playing,
+                 "playings": {"from": len(here[key]), "to": len(found)}}
+        if playing <= len(found):
+            at = found[playing - 1]
+            entry.update(to=side(at, others[at]),
+                         basis="same_count" if len(here[key]) == len(found) else "counted")
+        else:
+            entry.update(to=None, why="the other take plays this written bar fewer times" if found
+                         else "the other take has no bar placed from this written bar")
+        answer.append(entry)
+    return answer
 
 
 # ---------------------------------------------------------------------------

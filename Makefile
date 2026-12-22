@@ -8,7 +8,9 @@ claims:
 	python3 scripts/check.py --claims
 
 # PYTHON must have world/requirements-test.txt and enrich/requirements.txt
-# installed; the enrich suite also needs ffmpeg and ffprobe on PATH.
+# installed; the enrich suite also needs ffmpeg and ffprobe on PATH, and the
+# relay's renderer tests rubberband (ARCHIVE_REQUIRE_RUBBERBAND=1 fails
+# rather than skips without it).
 # ENRICH_PYTHON runs the enrich and capture suites: CPython 3.14 with
 # enrich/requirements-match.txt (ADR 0071), or `nix build .#enrich-python`.
 # Set ARCHIVE_REQUIRE_ESSENTIA=1 to fail rather than skip without Essentia.

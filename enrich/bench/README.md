@@ -201,7 +201,7 @@ baseline has and the result lacks stops the comparison (exit 2).
 
 ## The song bench
 
-[ADR 0131](../../docs/decisions/0131-song-bench.md) (proposed): the songs a
+[ADR 0132](../../docs/decisions/0132-song-bench.md) (proposed): the songs a
 person accepted score where a machine says each song starts and ends. See
 [`songs.py`](songs.py) for every rule. Under the same bench root,
 `sets/<name>.json` (contract `archive-bench-song-set/1`, task `songs`) holds

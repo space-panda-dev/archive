@@ -312,7 +312,7 @@ never a link by itself. **Chord bench**: the private bench set that scores
 machine chords, key, meter and sections against charts placed on recordings.
 **Song bench**: the private bench set that scores where a machine says each
 song starts and ends against the songs a person accepted
-([ADR 0131](decisions/0131-song-bench.md)).
+([ADR 0132](decisions/0132-song-bench.md)).
 
 **Meter layer**: one counting of the music, as a sequence of bars or, in a
 **beat-only layer**, as beats alone with no time signature. Several layers
@@ -437,6 +437,10 @@ into repeat signs, a pass that differs shown as a **variant**; a view. A
 links** are those still pinning superseded notes, melody or lyric
 documents; a view.
 ([ADR 0113](decisions/0113-editing-lead-sheets.md))
+
+**Bar counterpart**: the bar of another take placed from the same written bar,
+the n-th playing with the n-th; a view, never a passage alignment.
+([ADR 0131](decisions/0131-bar-counterparts.md))
 
 **Practice render**: a recording's stems mixed with chosen gains, optionally
 pitch-shifted and time-stretched, as derived media, named by the **practice

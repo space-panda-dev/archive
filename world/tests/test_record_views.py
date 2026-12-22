@@ -2,6 +2,7 @@
 views, and `world view`, answered from a real projection of World's drafted
 0.0.10 records (world/tests/plan0010.py), read back from its records graph."""
 
+import copy
 import json
 import subprocess
 import sys
@@ -12,7 +13,7 @@ from pathlib import Path
 from fixture.build import object_id
 from world import record_views, view_records, views
 from world.tests.plan0010 import ROOT, drafted_export
-from world.world import build_projection, rebuild_store
+from world.world import build_projection, query, rebuild_store
 
 
 def request(name, subject, **parameters):
@@ -168,6 +169,72 @@ class RecordViews(unittest.TestCase):
         self.assertEqual(departure["label"], "Extra chorus")
         with self.assertRaises(views.ViewError):
             self.answer(request("folded_chart", {"form_spans": self.pin("archive.claim/form", "fixture-form-open")}))
+
+    def takes(self, change):
+        """The view over the drafted placed meter and an altered copy of it."""
+        placed = self.pin("archive.claim/meter_layers", "world-fixture-meter-placed")
+        world = view_records.records(self.projection)
+        other = copy.deepcopy(next(r for r in world if r["revision_id"] == placed["revision_id"]))
+        other["revision_id"] = "sha256:" + "0" * 64
+        change(other)
+        subject = {"from": placed, "to": {"id": placed["id"], "revision_id": other["revision_id"]}}
+        return views.run_view(request("bar_counterparts", subject), [*world, other], caller=self.operator)["answer"]
+
+    def test_bar_counterparts_join_two_takes_through_their_chart(self):
+        placed = self.pin("archive.claim/meter_layers", "world-fixture-meter-placed")
+        written = self.pin("archive.claim/meter_layers", "world-fixture-meter-written")
+        answer = self.answer(request("bar_counterparts", {"from": placed, "to": placed}))
+        self.assertEqual(answer["parameters"], {"from_layer": 0, "to_layer": 0})
+        same = answer["answer"]
+        self.assertEqual((same["chart"], same["precision"]), (written, "approximate"))
+        self.assertTrue(same["bars"])
+        self.assertTrue(all(b["from"] == b["to"] and b["basis"] == "same_count" for b in same["bars"]))
+
+        def machine(record):
+            record["payload"]["alignment"] = {"method": "a-tool", "max_error_samples": 40}
+            for bar in record["payload"]["layers"][0]["bars"]:
+                bar["start_sample"] += 100
+                bar["end_sample"] += 100
+        moved = self.takes(machine)
+        self.assertEqual((moved["from"]["precision"], moved["to"]["precision"], moved["precision"]),
+                         ("approximate", "rough", "rough"))
+        self.assertEqual(moved["to"]["alignment"]["max_error_samples"], 40)
+        self.assertEqual([b["to"]["start_sample"] - b["from"]["start_sample"] for b in moved["bars"]],
+                         [100] * len(moved["bars"]))
+
+    def test_bar_counterparts_say_why_there_are_none(self):
+        def revised(record):
+            next(r for r in record["refs"] if r["role"] == "meter")["revision_id"] = "sha256:" + "1" * 64
+
+        def unplaced(record):
+            record["refs"] = [r for r in record["refs"] if r["role"] != "meter"]
+        for change, why in ((revised, "different revisions"), (unplaced, "places no chart")):
+            with self.subTest(why):
+                answer = self.takes(change)
+                self.assertEqual((answer["bars"], answer["chart"], answer["precision"]), ([], None, None))
+                self.assertIn(why, answer["why"])
+        placed = self.pin("archive.claim/meter_layers", "world-fixture-meter-placed")
+        written = self.pin("archive.claim/meter_layers", "world-fixture-meter-written")
+        for body in (request("bar_counterparts", {"from": placed, "to": written}),
+                     request("bar_counterparts", {"from": placed, "to": placed}, to_layer=9),
+                     request("bar_counterparts", {"from": placed})):
+            with self.assertRaises(views.ViewError) as raised:
+                self.answer(body)
+            self.assertEqual(raised.exception.code, "view_request_invalid")
+
+    def test_the_readme_query_finds_a_recordings_placed_meters(self):
+        text = (ROOT / "world/README.md").read_text(encoding="utf-8")
+        block = text[text.index("## Named views"):text.index("## Install")].split("```sparql\n")[1].split("```")[0]
+        placed = self.record("archive.claim/meter_layers", "world-fixture-meter-placed")
+        chart = self.record("archive.claim/meter_layers", "world-fixture-meter-written")
+        source = next(r["id"] for r in placed["refs"] if r["role"] == "source")
+        found = query(self.projection, block.replace("{archive}", self.archive).replace("{recording}", source))
+        rows = [(r["id"]["value"], r["meter"]["value"], r["chart"]["value"])
+                for r in found.data["results"]["bindings"]]
+        mine = [row for row in rows if row[0] == placed["object_id"]]
+        self.assertEqual(len(mine), 1, rows)
+        self.assertTrue(mine[0][1].endswith(placed["revision_id"].split(":")[1]))
+        self.assertTrue(mine[0][2].endswith(chart["revision_id"].split(":")[1]))
 
     def test_a_works_lyric_documents_are_a_named_view(self):
         sheet = self.record("archive.claim/lead_sheet", "fixture-lead-sheet-v2")
