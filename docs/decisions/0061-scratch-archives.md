@@ -42,6 +42,8 @@ publishes that port with `tailscale serve` only when asked. The services are
 transient systemd user units; a reboot stops them, and `reset` starts them
 again. The relay takes its callers and origins from the source's relay
 configuration, so the same people can use it.
+(Noted 2026-12-22: and its `media_root`, so that recordings play. The relay
+writes there only through a configured renderer, and a copy has none.)
 
 **Reset and delete are total.** `reset` stops the services, deletes the copy
 and the World store, and takes a fresh snapshot of the source's current
