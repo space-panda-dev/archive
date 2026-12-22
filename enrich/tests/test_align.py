@@ -205,6 +205,23 @@ class Method(unittest.TestCase):
         self.assertTrue(all(s["end"] == "held" for s in spans))
 
 
+    def test_two_takes_placed_from_one_chart_have_bar_counterparts(self) -> None:
+        # ADR 0131, over what the aligner really writes: one take of two
+        # choruses after an intro, one of a single chorus in another key.
+        def bars(choruses, **recording):
+            meter, form, sequence = chart_payloads()
+            chart = align.chart_of(meter, form, sequence)
+            machine = align.machine_of(*machine_payloads(played_entries() * choruses, tail=3, **recording))
+            made = align.payloads(chart, meter, machine, align.place(chart, machine))
+            return made["meter"]["layers"][0]["bars"]
+        long, short = bars(2, transpose=0, intro=6), bars(1, transpose=3, intro=2)
+        found = world_form.bar_counterparts(short, long)
+        self.assertEqual([e["to"]["bar"] for e in found], list(range(12)))
+        self.assertEqual({e["basis"] for e in found}, {"counted"})
+        self.assertEqual((found[0]["from"]["start_sample"], found[0]["to"]["start_sample"]), (2 * BEAT, 6 * BEAT))
+        back = world_form.bar_counterparts(long, short)
+        self.assertEqual([e["to"] and e["to"]["bar"] for e in back], list(range(12)) + [None] * 12)
+
     def test_each_chorus_of_a_one_section_form_is_its_own_span(self) -> None:
         # One section played once per chorus: the occurrence index never
         # changes, so a new span must start where the played order restarts.

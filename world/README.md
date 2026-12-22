@@ -120,6 +120,7 @@ further passes, ADR 0113):
 | `lead_sheet_changes` | `lead_sheet` (a pin) | `changes` (`role`, `pinned`, `kind`, `by`, `verdict`) |
 | `played_sections` | `form` (a pin) | `played` (`section`, `label`, `kind`; `open` at version 2) |
 | `played_bars` | `meter` (a pin) | `form`, `played` (`bar`, `section`, `numerator`, `denominator`; `open` at version 2) |
+| `bar_counterparts` | `from`, `to` (pins of timed meter claims) | `from`, `to` (`source`, `stream`, `sample_rate`, `chart`, `alignment`, `precision`), `chart`, `precision`, `bars` (`from`, `written`, `playing`, `playings`, `to` with its `basis`, or `to` null with `why`); `why` when they share no chart (ADR 0131) |
 | `tune` | `melody_spans` (a pin) | `notes` (each with `from`), `handoffs`, `left_out` (a machine's spans on the bass line) |
 | `track_credits` | `recording` (an Entity) | `credits` (`claim`, `scope`, `via`, `why`, `refined_by`) |
 | `written_rhythm` | `notes` or `melody_spans` (a pin) | `rule`, `written` (chords and rests: `position`, `duration`, `bar`, `at`; a chord's `notes`, `pitches`, `sounded_share`, `articulation`; a rest's `boundary`), `feel`, `clef`, `counts`, `left_out`, or `why` |
@@ -165,6 +166,21 @@ notes claim saying `bass`), repeated in `rule.switches`; they only ever
 change a machine's notes, never those of a claim a person asserted or one
 read from a document. The answer adds `feel`, `offbeat_position`,
 `onset_offset_samples`, and `counts`.
+
+`bar_counterparts` takes `from_layer` and `to_layer` (0). The caller names both
+claims. This finds a recording's timed meter claims placed from a chart, with
+the exact chart revision each pins; two that share it can be compared:
+
+```sparql
+PREFIX a: <urn:uuid:3e8b29f8-70c9-403e-bb4c-2280d59eca7f#>
+PREFIX prov: <http://www.w3.org/ns/prov#>
+SELECT ?meter ?id ?chart WHERE {
+  GRAPH <{archive}#world:records> {
+    ?recording a:object_id <{recording}> .
+    ?meter prov:wasDerivedFrom ?recording ; a:object_id ?id ; a:placed_meter ?chart .
+    FILTER NOT EXISTS { ?later a:supersedes ?meter } } }
+ORDER BY ?meter
+```
 
 ```sh
 world/world.py view --list

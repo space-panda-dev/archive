@@ -3,12 +3,13 @@ standing, an object's reach, a circle's readable set, what changed under a
 lead sheet, the played order of a form's sections and a meter's bars, a
 recording's tune and its hand-offs, the credits of a recording, notes
 written on a beat grid, a recording's bass line, whether an approval may
-still publish, and the lyric links a save left behind and a Work's lyric
-documents (ADR 0113).
+still publish, the lyric links a save left behind and a Work's lyric
+documents (ADR 0113), and the same written bar in another take (ADR 0131).
 
 Each is a question World answers by a rule its own module states
 (`judgments.standing`, `documents.reach`, `circle.readable_set`,
 `lead_sheets.changes_since`, `form.form_order` and `form.bar_order`,
+`form.bar_counterparts`,
 `notes.tune_notes` and `notes.handoffs`, `catalogue.track_credits`,
 `notes.written_rhythm`, `circle.may_publish`,
 `documents.stale_lyric_links`, `documents.lyric_documents`); this
@@ -350,6 +351,55 @@ def played_bars_v2(world: list[dict[str, Any]], subject: dict[str, Any], params:
 
 
 # ---------------------------------------------------------------------------
+# archive.view/bar_counterparts version 1
+
+
+def _takes_subject(subject: Any) -> dict[str, Any]:
+    _closed(subject, {"from", "to"}, set(), "subject")
+    return {side: _pin(subject[side], f"subject {side}") for side in ("from", "to")}
+
+
+def _takes_parameters(params: dict[str, Any], caller: str | None) -> dict[str, Any]:
+    _closed(params, set(), {"from_layer", "to_layer"}, "parameters")
+    return {name: _index(params.get(name, 0), f"parameters {name}") for name in ("from_layer", "to_layer")}
+
+
+def bar_counterparts(world: list[dict[str, Any]], subject: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    """For each bar of one timed meter layers claim, the bar of another
+    placed from the same written bar (ADR 0131; `form.bar_counterparts`).
+    Both must pin one exact untimed meter revision, the chart; otherwise the
+    bars share no numbering, and the answer has none and says why. The
+    caller names both claims: no rule here chooses a current meter
+    (ADR 0082)."""
+    sides, layers, charts = {}, {}, {}
+    for side in ("from", "to"):
+        claim = _record(world, subject[side], METER_TIMED, "a meter layers claim")
+        payload = claim["payload"]
+        pins = {role: [{"id": r["id"], "revision_id": r["revision_id"]} for r in claim.get("refs", [])
+                       if r.get("role") == role] for role in ("source", "stream", "meter")}
+        if len(pins["source"]) != 1 or len(pins["stream"]) != 1:
+            raise _bad(f"subject {side} must be a timed meter layers claim, about one recording's samples")
+        number = params[side + "_layer"]
+        if number >= len(payload["layers"]) or "bars" not in payload["layers"][number]:
+            raise _bad(f"parameters {side}_layer must name a layer of bars")
+        layers[side] = payload["layers"][number]["bars"]
+        charts[side] = pins["meter"][0] if pins["meter"] else None
+        alignment = payload.get("alignment")
+        sides[side] = {"source": pins["source"][0], "stream": pins["stream"][0],
+                       "sample_rate": payload["sample_rate"], "chart": charts[side], "alignment": alignment,
+                       "precision": form.alignment_precision(alignment)}
+    answer = {**sides, "chart": None, "precision": None, "bars": []}
+    if None in charts.values():
+        return {**answer, "why": "a meter claim places no chart, so its bars name no written bar"}
+    if charts["from"] != charts["to"]:
+        return {**answer, "why": "the meter claims place different charts, or different revisions of one"}
+    answer["chart"] = charts["from"]
+    answer["precision"] = min((sides[side]["precision"] for side in sides), key=form.PRECISIONS.index)
+    answer["bars"] = form.bar_counterparts(layers["from"], layers["to"])
+    return answer
+
+
+# ---------------------------------------------------------------------------
 # archive.view/tune version 1
 
 
@@ -643,6 +693,9 @@ VIEWS: dict[tuple[str, str], dict[str, Any]] = {
     (VIEW + "played_bars", "2"): {
         "question": "In what order are this meter's written bars played, and which pass stands for an open repeat's?",
         "subject": _meter_subject, "parameters": _layer_parameters},
+    (VIEW + "bar_counterparts", "1"): {
+        "question": "Where is each bar of this take played in another take placed from the same chart?",
+        "subject": _takes_subject, "parameters": _takes_parameters},
     (VIEW + "lyric_documents", "1"): {
         "question": "Which lyric documents does this Work have, and what was each derived from?",
         "subject": _work_subject, "parameters": _no_parameters},
@@ -678,6 +731,7 @@ HANDLERS: dict[tuple[str, str], Callable[[list, dict, dict], dict]] = {
     (VIEW + "played_bars", "1"): played_bars,
     (VIEW + "played_sections", "2"): played_sections_v2,
     (VIEW + "played_bars", "2"): played_bars_v2,
+    (VIEW + "bar_counterparts", "1"): bar_counterparts,
     (VIEW + "lyric_documents", "1"): lyric_documents,
     (VIEW + "tune", "1"): tune,
     (VIEW + "track_credits", "1"): track_credits,
