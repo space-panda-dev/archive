@@ -871,6 +871,14 @@ run in batches, at most every `propose_every_seconds` (900). `done` carries
 `time_to_usable_s` and `time_to_done_s`; the dry run's projection carries
 `time_to_usable_hours` and `time_to_done_hours`.
 
+**Nothing new, nothing run** (ADR 0112, amendment of 2026-12-22). A
+`propose --all` that finds nothing new records what it read (the archive's
+commit, the bank's entries, the configuration, the proposers and the code) in
+`<bank>/proposed.json`, operational and deletable. A start that finds the same
+says `proposals current` and proposes nothing. A `--follow` rescan exports the
+archive only when its commit has moved, content that was missing has arrived,
+or a probe failed.
+
 **`--follow`** keeps the pool running: new requests every `poll_seconds`,
 new admissions every `rescan_seconds` (600), until SIGTERM or SIGINT or
 `--follow-seconds`. A request is planned only when the key this
