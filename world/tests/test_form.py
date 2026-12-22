@@ -16,6 +16,7 @@ from world.form import (
     METER_LAYERS_V2,
     FormError,
     SECTION_KINDS,
+    bar_counterparts,
     bar_order,
     check_form,
     check_form_spans,
@@ -393,6 +394,48 @@ class MeterV2Test(unittest.TestCase):
                                   fixture_stream(), untimed_claim={**untimed, "revision_id": OTHER["revision_id"]})
         with self.assertRaises(FormError):
             check_meter_layers_v2(placement(one))
+
+
+
+class BarCounterparts(unittest.TestCase):
+    """ADR 0131's rule over two takes' bars."""
+
+    @staticmethod
+    def take(*written, start=0, length=1000):
+        """Bars one after another, each placed from a written bar; None is a
+        bar placed from none."""
+        return [{"start_sample": start + n * length, "end_sample": start + (n + 1) * length,
+                 **({} if at is None else {"placed": {"layer": 0, "bar": at}})} for n, at in enumerate(written)]
+
+    def pairs(self, a, b):
+        return [(e["to"] and e["to"]["bar"], e.get("basis")) for e in bar_counterparts(a, b)]
+
+    def test_takes_played_alike_pair_bar_for_bar_whatever_their_samples(self):
+        a, b = self.take(0, 1, 0, 1), self.take(None, None, 0, 1, 0, 1, start=77, length=900)
+        self.assertEqual(self.pairs(a, b), [(n + 2, "same_count") for n in range(4)])
+        self.assertEqual(bar_counterparts(a, b)[2], {
+            "from": {"bar": 2, "start_sample": 2000, "end_sample": 3000}, "written": {"layer": 0, "bar": 0},
+            "playing": 2, "playings": {"from": 2, "to": 2},
+            "to": {"bar": 4, "start_sample": 77 + 3600, "end_sample": 77 + 4500}, "basis": "same_count"})
+
+    def test_an_added_chorus_is_counted_and_said_to_be(self):
+        # Bar 2, an ending, is played once by both; the body is not.
+        a, b = self.take(0, 1, 0, 2), self.take(0, 1, 0, 1, 0, 2)
+        self.assertEqual(self.pairs(a, b), [(0, "counted"), (1, "counted"), (2, "counted"), (5, "same_count")])
+        back = bar_counterparts(b, a)
+        self.assertEqual([e["to"] and e["to"]["bar"] for e in back], [0, 1, 2, None, None, 3])
+        self.assertEqual((back[3]["playings"], back[3]["why"]),
+                         ({"from": 2, "to": 1}, "the other take plays this written bar fewer times"))
+
+    def test_a_bar_left_out_or_never_placed_has_no_neighbour_in_its_stead(self):
+        found = bar_counterparts(self.take(0, 1, None), self.take(0, 2))
+        self.assertEqual([e["to"] and e["to"]["bar"] for e in found], [0, None, None])
+        self.assertIn("no bar placed", found[1]["why"])
+        self.assertIn("not placed from the chart", found[2]["why"])
+
+    def test_layers_of_the_chart_are_told_apart(self):
+        other = [{**bar, "placed": {"layer": 1, "bar": 0}} for bar in self.take(0)]
+        self.assertIsNone(bar_counterparts(self.take(0), other)[0]["to"])
 
 
 if __name__ == "__main__":

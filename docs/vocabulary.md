@@ -435,6 +435,10 @@ links** are those still pinning superseded notes, melody or lyric
 documents; a view.
 ([ADR 0113](decisions/0113-editing-lead-sheets.md))
 
+**Bar counterpart**: the bar of another take placed from the same written bar,
+the n-th playing with the n-th; a view, never a passage alignment.
+([ADR 0131](decisions/0131-bar-counterparts.md))
+
 **Practice render**: a recording's stems mixed with chosen gains, optionally
 pitch-shifted and time-stretched, as derived media, named by the **practice
 key** of its **practice request**. **Transposition**: a view parameter that
