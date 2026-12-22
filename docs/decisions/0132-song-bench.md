@@ -1,6 +1,7 @@
 # ADR 0132: The song bench scores where songs start and end
 
-Status: accepted, 2026-12-22, by merging it; built with this record.
+Status: accepted, 2026-12-22, by merging it; built with this record. Amended
+2026-12-22 (a trial can be judged in Review).
 
 Finding the songs in a rehearsal is what the operator most wants the machine
 to do better, and nothing measures it. [ADR 0066](0066-span-suggestions.md)'s
@@ -59,3 +60,28 @@ idea is bad.
 - **The `detector` variant is today's finder with Review's joining rule**,
   without the windows work matching adds, which need the other recordings.
 - **Songs nobody accepted** are unknown, not absent.
+
+## Amendment, 2026-12-22: a trial can be judged in Review
+
+Accepted by merging it; built with it.
+
+A score says how many songs a finder misses. It does not say what its offers
+are like to work with, and an offer on a stretch nobody has reviewed is only
+`unjudged`. For both, a person has to look and listen.
+
+**A trial's songs may be proposed as span suggestions to a scratch archive
+(ADR 0061), and to no other.** `enrich suggest` runs the same folder the bench
+scores and proposes what it finds through Door; it refuses an archive without
+the file `shadow/scratch.py` keeps beside each copy. In a real archive the
+claims would stay for good, and as the newest suggestions they would hide
+today's finder's (ADR 0066's amendment). `shadow/scratch.py try` does the whole
+of it on one copy: suggest, match with the songs already named, refresh World.
+Review then shows the trial with no change of its own, beside the real archive.
+
+**The claim says only what the finder says.** Each song is a `music` span and
+the rest is left unclassed, not called talk or quiet, so Review draws it as
+not checked. Review joins `music` spans that touch, so a song that ends where
+the next begins ends one sample early.
+
+Deleting the copy deletes the claims, the staged content and, unless `--bank`
+named another, the measurements.

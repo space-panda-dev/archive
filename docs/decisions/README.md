@@ -80,7 +80,7 @@ matters belong in [open-questions.md](../open-questions.md), not here.
 | [0063](0063-relay-read-speed.md) | Relay reads at interactive speed: cache, concurrency, and gzip |
 | [0064](0064-derivation-runs.md) | Derivation runs are claims, and enrichment code lives in `enrich/` |
 | [0065](0065-audio-stream-facts.md) | Audio stream facts are machine claims about an Artifact |
-| [0066](0066-span-suggestions.md) | Machine-suggested spans are admitted claims |
+| [0066](0066-span-suggestions.md) | Machine-suggested spans are admitted claims (amended 2026-12-22: a reader takes one run's, the newest) |
 | [0067](0067-matches-and-alignments-pin-runs.md) | Matches and alignments pin a derivation run |
 | [0068](0068-specification-upgrade.md) | An archive upgrades its specification by a transition |
 | [0069](0069-derived-media.md) | Waveform peaks and listening copies are derived media, served by digest (amended 2026-11-27 by 0129: every recording, by a media backfill; amendment proposed by 0130: two more kinds) |
@@ -143,4 +143,4 @@ matters belong in [open-questions.md](../open-questions.md), not here.
 | [0129](0129-derived-media-for-every-recording.md) | Every admitted recording gets its derived media; a media backfill makes what is missing |
 | [0130](0130-small-listening-copies.md) | A small listening copy and a waveform overview, for a slow link (proposed) |
 | [0131](0131-bar-counterparts.md) | The same written bar in another take is a named view (proposed) |
-| [0132](0132-song-bench.md) | The song bench: accepted songs, rough or exact, score where a machine says songs start and end |
+| [0132](0132-song-bench.md) | The song bench: accepted songs, rough or exact, score where a machine says songs start and end (amended 2026-12-22: a trial can be judged in Review, on a scratch archive) |

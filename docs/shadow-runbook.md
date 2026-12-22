@@ -221,6 +221,7 @@ its own approval.
 shadow/scratch.py create trial --source "$SHADOW/archive" --port 8460 \
   --build "$BUILD" --python "$SHADOW/venv-world/bin/python" \
   --relay-config "$SHADOW/relay.json" --publish
+shadow/scratch.py try trial ~/ideas/my-finder --python "$ENRICH_PYTHON"   # see below
 shadow/scratch.py reset trial     # drop the copy and snapshot the source again
 shadow/scratch.py delete trial    # stop its services and remove everything it made
 shadow/scratch.py list
@@ -236,6 +237,20 @@ has role `scratch` and commits on; clients commit only where the role is
 `scratch` ([ADR 0060](decisions/0060-relay-interface-and-role.md)). A scratch
 archive shares the source's archive identifier and is never evidence: nothing
 is copied back from it.
+
+`try` shows a song finder's suggestions in Review
+([ADR 0132](decisions/0132-song-bench.md)'s amendment). It runs the finder in
+that folder, the one the [song bench](../enrich/bench/README.md#the-song-bench)
+scores, on every recording of the copy, or on each `--artifact` named; admits
+what it finds to the copy; matches it with the songs already named, unless
+`--no-names`; and refreshes the copy's World. `$ENRICH_PYTHON` is an
+interpreter with enrichment's requirements. `--bank` reuses measurements made
+before, such as the bench's own bank; never name the live one. `--config`
+names the extractor runner's configuration, for programs. To compare, open
+Review on the copy's address beside the real one. `reset` clears the
+suggestions and keeps the measurements; `delete` removes everything but a bank
+named with `--bank`. It uses the archive machine's processors, so running it
+there needs the operator's approval, as making measurements does.
 
 ## Redeploying Door, World, and the relay
 

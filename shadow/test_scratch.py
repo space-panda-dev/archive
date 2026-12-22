@@ -128,6 +128,7 @@ class ScratchTests(unittest.TestCase):
         manifest = json.loads(built.stdout)
         cls.operator = manifest["operator_id"]
         cls.archive_id = manifest["archive_id"]
+        cls.recording = manifest["objects"]["recording"]
         cls.relay_config.write_text(json.dumps({"origins": [ORIGIN], "callers": {LOGIN: cls.operator}}))
         cls.root = cls.tmp / "scratch-root"
 
@@ -208,6 +209,53 @@ class ScratchTests(unittest.TestCase):
         tailscale = (self.units / "tailscale.log").read_text().splitlines()
         self.assertIn(f"serve --bg --https={port} {port}", tailscale)
         self.assertIn(f"serve --https={port} off", tailscale)
+        self.assertEqual(self.head(self.source), source_head)
+
+    def test_a_finders_suggestions_are_the_newest_in_the_copys_world_and_go_with_it(self) -> None:
+        idea = self.tmp / "idea"
+        idea.mkdir()
+        (idea / "extractor.json").write_text(json.dumps({
+            "contract": "archive-extractor/1", "id": "my-idea", "version": "1", "command": ["${python}", "find.py"],
+            "accepts": ["audio/*"], "needs": [], "parameters": {}, "outputs": {"songs": {"kind": "spans"}}}))
+        (idea / "find.py").write_text(
+            "import json, sys\nfrom pathlib import Path\n"
+            "out = Path(json.loads(Path(sys.argv[1]).read_text())['output_dir'])\n"
+            "(out / 'songs.json').write_text(json.dumps([{'start': 0, 'end': 0.25}]))\n"
+            "(out / 'result.json').write_text(json.dumps({'contract': 'archive-extractor-result/1',\n"
+            "    'software': [], 'outputs': {'songs': {}}}))\n")
+        # The source's own staging repository, which the copy must not write to.
+        live_staging = self.tmp / "live-staging"
+        subprocess.run(["git", "-C", str(self.source), "remote", "add", "enrich-staging", str(live_staging)],
+                       check=True)
+        self.addCleanup(subprocess.run, ["git", "-C", str(self.source), "remote", "remove", "enrich-staging"],
+                        check=True)
+        source_head = self.head(self.source)
+        port = free_port()
+        self.create("finder", port)
+        query = """PREFIX oa: <http://www.w3.org/ns/oa#> PREFIX prov: <http://www.w3.org/ns/prov#>
+            SELECT ?body WHERE { GRAPH ?g { ?claim oa:hasBody ?body ; prov:wasGeneratedBy ?run }
+              FILTER(CONTAINS(STR(?body), '"spans"')) }"""
+
+        def suggested() -> list[list[dict]]:
+            status, answer = self.call(port, "POST", "/world/query", {"query": query, "projection": 6})
+            self.assertEqual(status, 200, answer)
+            return [json.loads(row["body"]["value"])["spans"]
+                    for row in answer["result"]["data"]["results"]["bindings"]]
+
+        before = suggested()
+        self.assertTrue(before)
+        code, answer = self.scratch("try", "finder", str(idea), "--artifact", self.recording["object_id"],
+                                    "--no-names")
+        self.assertEqual((code, answer["status"]), (0, "committed"), answer)
+        added = [spans for spans in suggested() if spans not in before]
+        self.assertEqual(added, [[{"start_sample": 0, "end_sample": 2000, "class": "music"}]])
+        self.assertEqual(self.head(self.source), source_head)
+        self.assertFalse(live_staging.exists())
+        remote = subprocess.run(["git", "-C", str(self.root / "finder/archive"), "config", "remote.enrich-staging.url"],
+                                capture_output=True, text=True).stdout.strip()
+        self.assertEqual(remote, str(self.root / "finder/trial-staging"))
+        code, _ = self.scratch("delete", "finder")
+        self.assertEqual((code, (self.root / "finder").exists()), (0, False))
         self.assertEqual(self.head(self.source), source_head)
 
     def test_unprivileged_copies_are_removed_by_emptying_them(self) -> None:

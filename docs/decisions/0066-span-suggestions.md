@@ -1,7 +1,7 @@
 # 0066. Machine-suggested spans are admitted claims
 
 Status: accepted; presets amended by [ADR 0091](0091-talk-needs-level.md) (talk needs level; a
-`studio` preset)
+`studio` preset); amended 2026-12-22 (one run's suggestions count at a time)
 
 A fresh recording reaches World as a bare Artifact. The machine's suggested
 spans, its boundary candidates, exist only in the V2 system's preview cache, in
@@ -60,3 +60,23 @@ its decoder and analysis libraries are the run's `software`.
 - **Suggestions as draft selections with a "suggested" state.** ADR 0047
   keeps review states out of claims; a state field would make every reader
   filter.
+
+## Amendment, 2026-12-22: one run's suggestions count at a time
+
+Accepted by merging it.
+
+This record keeps every run's suggestions and says none supersedes another. It
+did not say what a reader does when a recording has several. Review shows the
+newest claim alone. Region planning (ADR 0112) took the `music` spans of all
+of them together, which is what no finder said: where one hears a song and
+another hears talk, the talk was planned as song too.
+
+**A reader that needs suggestions for a recording reads one claim: the head
+admitted last.** Its spans are used whole and never mixed with another run's,
+even when it has no `music` span. `enrich/regions.py` (`newest_suggestions`)
+now does so. With one run a recording, which is what capture makes, nothing
+changes.
+
+The older claims stay, and still supersede nothing: "newest" is how a reader
+picks, not a judgment that the newest is right. So a second finder must not
+propose to a real archive until it has replaced the first (ADR 0132).
