@@ -214,6 +214,10 @@ SHIPPED = {
     "chords-chordino": {"version": "1",
                         "code": "sha256:e404cea891963fd123d5d865c8f58ece5191bb5d0ab729aaf3d87de4426881ba",
                         "outside": {}},
+    # The transcript of ADR 0104; the weights are pinned in its parameters.
+    "asr-whisper": {"version": "1",
+                    "code": "sha256:518228fe4f6a5ca108d39dfc3458bcdb7b59b7a62a6740d606f52bdf6bbf2839",
+                    "outside": {}},
 }
 
 
@@ -884,7 +888,8 @@ class Manifests(unittest.TestCase):
         programs = {name: sys.executable for name in ("python", "demucs-python", "stems-6s-python",
                                                       "basic-pitch-python", "f0-python", "beatthis-python",
                                                       "jiang-python", "chordino-python")}
-        programs.update({"sh": "/bin/sh", "beatthis-checkpoint": "/model.ckpt", "jiang-repo": "/jiang"})
+        programs.update({"sh": "/bin/sh", "beatthis-checkpoint": "/model.ckpt", "jiang-repo": "/jiang",
+                         "whisper-cli": "/whisper-cli", "whisper-model": "/ggml-base.en.bin"})
         for extractor in catalog.extractors.values():
             command = extract.resolve_command(extractor, programs)
             self.assertTrue(any(Path(word).is_file() and Path(word).parent == extractor.directory

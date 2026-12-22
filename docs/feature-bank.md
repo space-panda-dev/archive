@@ -541,6 +541,7 @@ parameters are in the manifest's descriptions and in the
 
 | Extractor | Version | Needs | Outputs |
 |---|---|---|---|
+| `asr-whisper` | 1 | none | scalars `line_count`, `dropped`, `seconds`; files `transcript`, `timing` |
 | `beats-beatthis` | 1 | none | scalars `beat_count`, `downbeat_count`, `median_bpm`; events `beats`, `downbeats` |
 | `chords-chordino` | 1 | none | scalars `chord_count`, `seconds`; spans `chords` |
 | `chords-jiang` | 2 | none | scalars `chord_count`, `decoded_in_top3`; spans `chords`; files `readings` |
@@ -559,7 +560,7 @@ parameters are in the manifest's descriptions and in the
 | `tonal` | 6 | `frames`: rms_db | series `pitched`, `tuning_windows`, `chroma`, `bass_chroma`, `dissonance`; scalars `tuning_frequency`, `tuning_cents`, `tuning_confidence`, `tuning_window_count`, `drift_spread_cents`, `detuned`, `key`, `scale`, `mode`, `scale_notes`, `key_strength`, `collection`, `collection_margin`, `tonic_margin`, `tonic_confidence`, `tonic_named`; spans `tuning_drift`, `detuned_spans`, `keys`, `key_regions` |
 | `vocal-contour` | 1 | none | series `pitch`, `confidence`, `voiced`, `held`; scalars `voiced_fraction`; events `attacks`; spans `notes`; files `provenance` |
 
-Eight of them run a model in an environment of the operator's, never the
+Nine of them run a model in an environment of the operator's, never the
 archive's, each under a program name the operator configures, so `run all`
 skips any that is not configured: `stems` (`${demucs-python}`), `stems-6s`
 (`${stems-6s-python}`, which can be the same interpreter, so that a second
@@ -567,7 +568,8 @@ separation is made only where it is asked for), `notes-basic-pitch`
 (`${basic-pitch-python}`), `f0-pesto` and `f0-torchcrepe`
 (`${f0-python}`), `beats-beatthis` (`${beatthis-python}` with
 `${beatthis-checkpoint}`), `chords-jiang` (`${jiang-python}` with
-`${jiang-repo}`), and `chords-chordino` (`${chordino-python}`). Each checks
+`${jiang-repo}`), `chords-chordino` (`${chordino-python}`), and
+`asr-whisper` (`${whisper-cli}` with `${whisper-model}`). Each checks
 its model files against the digests in its parameters before loading them.
 
 A version changes whenever an extractor's code or outputs do, so an older

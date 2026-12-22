@@ -29,8 +29,10 @@ import numpy
 import bank
 import chord_labels
 import extract
+import propose
 import proposers
 import support
+from test_asr import asr_programs
 from test_beats_chords import (CHORDINO_CHANGES, CHORDINO_SECONDS, JIANG_LABELS, stand_in_programs)
 from test_cover import needs_essentia
 from test_f0 import fake_python as f0_python
@@ -64,8 +66,14 @@ def stream_claim(count: int, rate: int = RATE) -> dict:
             "revision_id": STREAM_REF["revision_id"]}
 
 
-def check(planned: proposers.Planned, count: int) -> None:
+def check(planned: proposers.Planned, count: int, held: list[proposers.Document] = ()) -> None:
     """World's own check of the claim, pinned as the command pins it."""
+    if planned.contract in propose.TARGET_CHECKS:
+        artifact = {"object_id": SOURCE["id"], "revision_id": SOURCE["revision_id"], "shape": "artifact",
+                    "payload": {}, "refs": []}
+        stream = {"object_id": STREAM_REF["id"], "shape": "claim", **stream_claim(count)}
+        propose.check_planned(planned, {document.name: document.data for document in held}, artifact, stream)
+        return
     CHECKS[planned.contract]({"payload": planned.payload, "refs": [SOURCE, STREAM_REF]}, stream_claim(count))
 
 
@@ -115,6 +123,7 @@ def fill_bank(directory: Path, content: Path) -> Path:
     for stem in ("stems/vocals", "stems/bass"):
         run_extract("f0-pesto", *common, "--from", stem, *stems, "--program", f"f0-python={f0_python(directory)}")
     run_extract("melody", *common, *stems)
+    run_extract("asr-whisper", *common, *asr_programs(directory))
     return root
 
 
@@ -277,6 +286,7 @@ class Missing(unittest.TestCase):
             "bass-line": {"missing": ["stems/bass", "f0-pesto/f0 or notes-basic-pitch/notes from stems/bass",
                                       "tonal/bass_chroma from stems/bass", "tonal/pitched from stems/bass"]},
             "sections": {"missing": ["structure/sections"]},
+            "transcript": {"missing": ["asr-whisper/transcript", "asr-whisper/timing"]},
             "timed-lyrics": {"code": "not_yet", "missing": list(proposers.ALIGNMENT_NEEDS),
                              "detail": proposers.ALIGNMENT_DETAIL},
         })
@@ -465,7 +475,7 @@ def declared_reads(test: unittest.TestCase, context: proposers.Context, name: st
     test.assertTrue(proposal.outputs, name)
     for planned in proposal.outputs:
         test.assertIn(planned.contract, requirement.contracts)
-        check(planned, context.sample_count)
+        check(planned, context.sample_count, proposal.documents)
     test.assertEqual(len(proposal.features), len(consumed), name)
     return proposal
 
@@ -702,6 +712,7 @@ def fill_region_bank(directory: Path, content: Path, region: str) -> Path:
     for stem in ("stems/vocals", "stems/bass"):
         run_extract("f0-pesto", *over, "--from", stem, *stems, "--program", f"f0-python={f0_python(directory)}")
     run_extract("melody", *over, *stems)
+    run_extract("asr-whisper", *common, *asr_programs(directory))
     return root
 
 

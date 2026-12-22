@@ -401,7 +401,8 @@ with its implementation in a later specification release.
   [ADR 0095](decisions/0095-participation.md),
   [ADR 0092](decisions/0092-internet-exposure.md)); (4) voice capture, ASR,
   and the notebook ([ADR 0103](decisions/0103-voice-capture.md),
-  [ADR 0104](decisions/0104-transcription-and-speakers.md),
+  [ADR 0104](decisions/0104-transcription-and-speakers.md); its transcripts
+  are built, its speakers are not,
   [ADR 0105](decisions/0105-notebook.md)); (5) live
   ([ADR 0106](decisions/0106-set-lists-and-clocks.md),
   [ADR 0107](decisions/0107-multi-device-and-live.md),

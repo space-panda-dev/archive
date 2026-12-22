@@ -175,6 +175,12 @@ SETTINGS: dict[str, dict[str, Any]] = {
     "rhythm": {"cost": 0.032},
     "tonal": {"cost": 0.028},
     "structure": {"cost": 0.003},
+    # 121 s of CPU for 4,303 s of rehearsal talk with the model on the
+    # laptop's GPU through Vulkan, 28 times faster than it plays; 0.2 GB
+    # resident (V2's comparison of 2026-07-22). Background, so it never
+    # delays a recording's chords. In no default: which recordings are
+    # transcribed is the operator's to say (ADR 0104).
+    "asr-whisper": {"cores": 2, "cost": 0.028, "memory_gb": 1.0, "tier": "background"},
 }
 # `memory_gb_per_hour`: what a copy holds beyond `memory_gb` per hour of the
 # audio it measures (the recording, or its region), reserved per job.

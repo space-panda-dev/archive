@@ -139,12 +139,25 @@ class Output:
     token, in the namespace of its contract, so it is new with every run.
     `refs` are its own pins; the adapter adds the `run` pin. When
     `parameters_role` is set, the adapter also pins the run's parameters
-    Artifact in that role, since a new one exists only inside `propose`."""
+    Artifact in that role, since a new one exists only inside `propose`.
+    `content_roles` pins the run's own contents likewise: (role, the
+    content's name)."""
     contract: tuple[str, str]
     name: str
     payload: dict[str, Any]
     refs: tuple[Pin, ...] = ()
     parameters_role: str | None = None
+    content_roles: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
+class Content:
+    """Bytes a run made that are evidence of their own, such as a transcript:
+    admitted as an Artifact in the run's batch, or pinned from the Artifact
+    already holding exactly them. `suffix` is the staged file's."""
+    name: str
+    data: bytes
+    suffix: str
 
 
 @dataclass(frozen=True)
@@ -159,6 +172,7 @@ class RunResult:
     used: tuple[Pin, ...]
     outputs: tuple[Output, ...]
     parameters: Any = None  # JSON value, or None for a run without configuration
+    contents: tuple[Content, ...] = ()
 
     def parameter_bytes(self) -> bytes | None:
         return None if self.parameters is None else canonical(self.parameters)
@@ -511,6 +525,10 @@ def _check_result(result: RunResult) -> None:
                 raise AdapterError("an output pins the run's parameters, but the run has none")
             if output.parameters_role == "run" or any(pin.role == output.parameters_role for pin in output.refs):
                 raise AdapterError(f"an output's {output.parameters_role} pin is the adapter's to add")
+    made = [content.name for content in result.contents]
+    pinned = {name for output in result.outputs for _, name in output.content_roles}
+    if len(set(made)) != len(made) or pinned != set(made):
+        raise AdapterError("a run's contents have distinct names, and each is pinned by one of its outputs")
 
 
 def propose(reader: ArchiveReader, result: RunResult, *, door: str = "door",
@@ -537,33 +555,41 @@ def propose(reader: ArchiveReader, result: RunResult, *, door: str = "door",
         if pinned is None or pinned["object_id"] != pin.object_id:
             raise AdapterError(f"used revision {pin.revision_id} of {pin.object_id} is not in the archive")
 
+    staged: dict[str, dict[str, str]] = {}
+
+    def held(data: bytes, what: str, suffix: str) -> tuple[dict[str, str], bool]:
+        """The pin of the Artifact holding these bytes, and whether it was
+        there already; a new one joins the batch, its content staged."""
+        digest = digest_of(data)
+        existing = reader.artifact_with_digest(digest)
+        if existing is not None:
+            return {"id": existing["object_id"], "revision_id": existing["revision_id"]}, True
+        if digest in staged:
+            return staged[digest], False
+        if staging is None:
+            raise AdapterError(f"no Artifact holds this run's {what} yet; staging is needed to propose one")
+        filename = digest.removeprefix("sha256:") + suffix
+        key = staging.expected_key(data, filename) if dry_run else staging.stage(data, filename)
+        remote = staging.remote_name(reader.root, create=not dry_run)
+        name = f"{what}-{uuid.uuid4()}"
+        artifact_id = object_id(reader.archive_id, ARTIFACT_NAMESPACE, name)
+        artifact = {"spec": reader.spec, "object_id": artifact_id, "shape": "artifact", "by": by,
+                    "agent": result.agent, "payload": {"content": {"digest": digest, "size": len(data)}},
+                    "refs": [], "supersedes": []}
+        drafts.append((what, artifact))
+        identities.append({"object_id": artifact_id, "namespace": ARTIFACT_NAMESPACE, "name": name})
+        contents.append({"digest": digest, "size": len(data), "annex_key": key, "staging_remote": remote})
+        staged[digest] = {"id": artifact_id, "revision_id": revision_of(artifact)}
+        return staged[digest], False
+
     parameters_report = None
     parameters_pin: dict[str, str] | None = None
     data = result.parameter_bytes()
     if data is not None:
-        digest = digest_of(data)
-        existing = reader.artifact_with_digest(digest)
-        if existing is not None:
-            parameters_pin = {"id": existing["object_id"], "revision_id": existing["revision_id"]}
-            parameters_report = {"object_id": existing["object_id"], "revision_id": existing["revision_id"],
-                                 "digest": digest, "reused": True}
-        else:
-            if staging is None:
-                raise AdapterError("no Artifact holds this run's parameters yet; staging is needed to propose one")
-            filename = digest.removeprefix("sha256:") + ".json"
-            key = staging.expected_key(data, filename) if dry_run else staging.stage(data, filename)
-            remote = staging.remote_name(reader.root, create=not dry_run)
-            name = "parameters-" + str(uuid.uuid4())
-            artifact_id = object_id(reader.archive_id, ARTIFACT_NAMESPACE, name)
-            artifact = {"spec": reader.spec, "object_id": artifact_id, "shape": "artifact", "by": by,
-                        "agent": result.agent, "payload": {"content": {"digest": digest, "size": len(data)}},
-                        "refs": [], "supersedes": []}
-            drafts.append(("parameters", artifact))
-            identities.append({"object_id": artifact_id, "namespace": ARTIFACT_NAMESPACE, "name": name})
-            contents.append({"digest": digest, "size": len(data), "annex_key": key, "staging_remote": remote})
-            parameters_pin = {"id": artifact_id, "revision_id": revision_of(artifact)}
-            parameters_report = {"object_id": artifact_id, "revision_id": revision_of(artifact),
-                                 "digest": digest, "reused": False}
+        parameters_pin, reused = held(data, "parameters", ".json")
+        parameters_report = {"object_id": parameters_pin["id"], "revision_id": parameters_pin["revision_id"],
+                             "digest": digest_of(data), "reused": reused}
+    content_pins = {content.name: held(content.data, content.name, content.suffix)[0] for content in result.contents}
 
     if parameters_pin is not None:
         run_refs.append({"role": "parameters", **parameters_pin})
@@ -585,6 +611,7 @@ def propose(reader: ArchiveReader, result: RunResult, *, door: str = "door",
                  "refs": [pin.ref() for pin in output.refs]
                  + ([{"role": output.parameters_role, **parameters_pin}]
                     if output.parameters_role is not None and parameters_pin is not None else [])
+                 + [{"role": role, **content_pins[made]} for role, made in output.content_roles]
                  + [{"role": "run", "id": run_id, "revision_id": run_revision}],
                  "supersedes": [], "contracts": [reader.citation(output.contract)]}
         drafts.append((name, draft))

@@ -1,0 +1,92 @@
+{
+ "contract": "archive-extractor/1",
+ "id": "asr-whisper",
+ "version": "1",
+ "description": "The words said and sung in the first audio stream, one line per segment, with each line's and word's span, by whisper.cpp with the base.en weights on this machine; nothing is sent anywhere (ADR 0104). Runs only where the operator configured whisper-cli and the weights file.",
+ "command": [
+  "${python}",
+  "asr.py",
+  "${whisper-cli}",
+  "${whisper-model}"
+ ],
+ "accepts": [
+  "audio/*",
+  "video/*"
+ ],
+ "requires": [
+  "ffmpeg",
+  "whisper.cpp's whisper-cli",
+  "ggml-base.en.bin (OpenAI Whisper base.en as ggerganov/whisper.cpp converted it; MIT)"
+ ],
+ "needs": [],
+ "parameters": {
+  "engine": "whisper.cpp whisper-cli",
+  "model": {
+   "name": "base.en",
+   "file": "ggml-base.en.bin",
+   "weights": "sha256:a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002"
+  },
+  "language": "en",
+  "arguments": [
+   "--language",
+   "en",
+   "--max-context",
+   "0",
+   "--output-json-full",
+   "--no-prints"
+  ],
+  "threads": 4,
+  "decode_arguments": [
+   "-nostdin",
+   "-hide_banner",
+   "-nostats",
+   "-loglevel",
+   "error",
+   "-i",
+   "{input}",
+   "-map",
+   "0:a:0",
+   "-ac",
+   "1",
+   "-ar",
+   "16000",
+   "-c:a",
+   "pcm_s16le",
+   "-f",
+   "wav",
+   "{output}"
+  ],
+  "lines": "a segment is a line, its white space collapsed; one with no letter or digit outside (...), [...], *...* and note signs is dropped, and so is one whose words equal those of the two lines kept before it; a line whose first word lasts over 2 s begins, with that word, 2 s before the word's end",
+  "confidence": "mean probability of the tokens of the word, or of the line, 0 to 1, to 3 places"
+ },
+ "outputs": {
+  "transcript": {
+   "kind": "file",
+   "media_type": "text/plain",
+   "suffix": ".txt",
+   "description": "the words, UTF-8, one line per segment; a single empty line when nothing is said"
+  },
+  "timing": {
+   "kind": "file",
+   "media_type": "application/json",
+   "suffix": ".json",
+   "unit": "samples at 16 kHz",
+   "description": "for each line of the transcript by number, its start and end sample and mean token probability as decimal text, and the same for its words by number; holds no word"
+  },
+  "line_count": {
+   "kind": "scalar",
+   "unit": "lines",
+   "description": "lines in the transcript; 0 when nothing is said"
+  },
+  "dropped": {
+   "kind": "scalar",
+   "unit": "segments",
+   "description": "segments left out: a tag such as (guitar music) alone, a repetition, or no time inside the audio"
+  },
+  "seconds": {
+   "kind": "scalar",
+   "unit": "s",
+   "description": "length of the decoded audio"
+  }
+ }
+}

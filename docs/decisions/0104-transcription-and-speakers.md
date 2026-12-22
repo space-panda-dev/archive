@@ -473,3 +473,39 @@ operator's affirmation is what makes a span select (Settled 13).
     yet affirmed can still limit the content through their participation or
     a part credit they assert themselves (R4.3, R5.2), and the operator's
     affirmation keeps a machine's guess from selecting.
+
+## Amendment, 2026-12-22: transcripts are built, with whisper.cpp
+
+Proposed; accepted when the operator merges it.
+
+`asr-whisper` version 1 and the `transcript` proposer exist. What the
+decision left to the build, and where the build stops short of it:
+
+- **The engine is whisper.cpp's `whisper-cli`,** as in V2, not a Python
+  environment: one program and one weights file, named in the operator's
+  configuration. The weights are pinned by digest and any others are refused.
+  `whisper-cli` prints no version, so the run records the program's own
+  digest.
+- **The model is base.en.** V2 compared five sizes on 72 minutes of real
+  rehearsal talk: base.en was the most complete and never looped; small and
+  medium dropped talk, and large-v3-turbo repeated itself in 8 of 15
+  stretches. The language is therefore fixed to `en`. Another model or
+  language is another extractor id, as the decision says.
+- **Each window is decoded without the text before it,** so a repetition
+  cannot feed itself. A segment holding only a tag, such as
+  `(guitar music)`, and a line repeating the two before it are left out of
+  the document and counted in `dropped`. A line's first word that whisper
+  stretched back over music keeps only its last 2 seconds.
+- **`timing` counts samples at 16 kHz,** the rate whisper hears, and states
+  it; the proposer places them on the stream. The decision said the stream's
+  rate, which an extractor is not given.
+- **No lineage claim yet.** Item 4 of the batch needs `archive.claim/lineage`
+  ([ADR 0098](0098-content-lineage.md)), which no installed specification has.
+  Until one does, `document_source`'s `derived_from` alone says what the
+  transcript was made from. Transcripts admitted before then need the lineage
+  claim added.
+- **It runs by request,** through `enrich backfill` with a configuration
+  that asks for it; no default includes it.
+
+Not built: voices, voice consent, speaker spans, the `transcript` view, and
+the operator-local catalog.
