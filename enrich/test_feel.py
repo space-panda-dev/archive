@@ -49,6 +49,14 @@ sys.exit(program.main(sys.argv[2:]))
 '''
 
 
+def clap_programs(directory: Path) -> list[str]:
+    """`--program` arguments that run feel-clap with its model replaced."""
+    python = directory / "fake-clap-python"
+    python.write_text(STAND_IN.replace("{python}", sys.executable))
+    python.chmod(0o755)
+    return ["--program", f"clap-python={python}", "--program", f"clap-model={directory}"]
+
+
 class Extractor(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="feel-"))
@@ -62,13 +70,9 @@ class Extractor(unittest.TestCase):
         with wave.open(str(content), "wb") as writer:
             writer.setparams((1, 2, 48000, 0, "NONE", ""))
             writer.writeframes((values * 32768).round().astype("<i2").tobytes())
-        python = self.tmp / "fake-clap-python"
-        python.write_text(STAND_IN.replace("{python}", sys.executable))
-        python.chmod(0o755)
         out, err = io.StringIO(), io.StringIO()
         with redirect_stdout(out), redirect_stderr(err):
-            code = extract.main(["run", "feel-clap", "--content", str(content), "--bank", str(self.tmp / "bank"),
-                                 "--program", f"clap-python={python}", "--program", f"clap-model={self.tmp}"])
+            code = extract.main(["run", "feel-clap", "--content", str(content), "--bank", str(self.tmp / "bank"), *clap_programs(self.tmp)])
         return code, json.loads(out.getvalue() or err.getvalue())
 
     def feel_file(self) -> dict:
@@ -139,6 +143,18 @@ class Words(unittest.TestCase):
         quiet = (-60, [0.1, 9.0, 0.1, 9.0])
         self.assertEqual(feel.describe(made((-20, FUNK), (-20, FUNK), quiet), AVERAGES, 0, 60), "soulful funk groove")
         self.assertEqual(feel.describe(made((-20, FUNK), quiet, quiet), AVERAGES, 0, 60), "quiet")
+
+    def test_the_configuration_names_an_extractor_and_every_average(self) -> None:
+        extractor, averages = feel.choice({"extractor": "feel-clap", "averages": {
+            "mood": {"soulful": 0.1, "dark": 0.3}, "groove": {"funk groove": 0.1, "rock": 0.1}}})
+        self.assertEqual((extractor, averages), ("feel-clap", AVERAGES))
+        feel.check_phrases({"mood": {"words": ["soulful", "dark"]}, "groove": {"words": ["funk groove", "rock"]}}, averages)
+        with self.assertRaisesRegex(feel.FeelError, "other phrases"):
+            feel.check_phrases({"mood": {"words": ["soulful"]}, "groove": {"words": ["rock"]}}, averages)
+        for wrong in ("feel-clap", {"extractor": "feel-clap"},
+                      {"extractor": "feel-clap", "averages": {"mood": {"dark": "0.1"}, "groove": {"rock": 0.1}}}):
+            with self.subTest(wrong=wrong), self.assertRaises(feel.FeelError):
+                feel.choice(wrong)
 
     def test_what_it_cannot_judge_is_refused(self) -> None:
         with self.assertRaisesRegex(feel.FeelError, "no average"):

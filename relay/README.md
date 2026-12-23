@@ -98,6 +98,12 @@ The backfill admits notes and refreshes World. Only then can the response name
 an exact ready notes pin. `queued` is an outstanding request, not proof that a
 worker is running. Missing policy or scheduler stays explicit.
 
+The configuration's `feel` names the extractor whose scores `POST
+/media/{digest}/feel` turns into words, and each phrase's average
+([ADR 0134](../docs/decisions/0134-feel-descriptions.md)). It is checked at
+startup. The backfill makes the feature only where its own `features` or
+`units` list that extractor.
+
 A viewer may ask automatically when one concrete recording opens and poll
 that scope while it remains open. It must retain the existing chart and
 manual reading choices until the exact prepared revision is indexed.
@@ -146,6 +152,7 @@ versions served.
 | `GET /media/{digest}/listen-small` | | the small listening copy, `audio/mp4` (ADR 0130) |
 | `GET /media/{digest}/bank` | | `{content, features, missing, queued?}`: the configured features made for this content; with a scheduler, `queued` names each one not made with the key its entry will have |
 | `GET /media/{digest}/bank/{extractor}/{output}` | | one configured feature's file, such as a stem; with a scheduler, `feature_queued` (202) while it is not made |
+| `POST /media/{digest}/feel` | `{"spans": [{"start", "end"}, ...]}`, seconds | `{status, descriptions}`: how each span feels in plain words, or null; `status` is `ready`, `not_made`, or `not_configured` (ADR 0134) |
 | `POST /media/{digest}/practice` | a practice request | `{key, status, media_type, bytes?, speed, semitones}`; `status` is `ready`, `rendering`, or `queued` (the stems are asked for) |
 | `GET /media/{digest}/practice/{key}` | | a ready practice render, `audio/flac` |
 | `POST /documents/stage` | `{"media_type", "content", "filename"?}`, bytes as base64 | `{digest, size, annex_key, staging_remote, media_type, artifacts}` |

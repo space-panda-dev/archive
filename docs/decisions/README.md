@@ -145,3 +145,4 @@ matters belong in [open-questions.md](../open-questions.md), not here.
 | [0131](0131-bar-counterparts.md) | The same written bar in another take is a named view (proposed) |
 | [0132](0132-song-bench.md) | The song bench: accepted songs, rough or exact, score where a machine says songs start and end (amended 2026-12-22: a trial can be judged in Review, on a scratch archive) |
 | [0133](0133-one-song-finder-per-recording.md) | One setting chooses which finder suggests a new recording's songs, the detector or `songs`; the detector stays the default (proposed; amends 0066 and 0132) |
+| [0134](0134-feel-descriptions.md) | An untitled section says how it feels in plain words, worked out from a regenerable feature and never claimed (proposed) |

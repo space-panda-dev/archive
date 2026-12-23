@@ -975,16 +975,18 @@ def frozen_config(args: argparse.Namespace, attribute: str):
 def load_config(path: str | None) -> dict[str, Any]:
     """Configuration: `{"programs": {name: path}, "parameters": {extractor:
     {field: value}}, "extractors": [directory, ...], "backfill": {...}}`, all
-    optional; `backfill` and `composition` belong to callers and the runner
-    ignores their meaning."""
+    optional; `backfill`, `composition` and `feel` belong to callers and the
+    runner ignores their meaning."""
     if path is None:
         return {}
     try:
         config = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise RunError(f"configuration {path} is unreadable: {exc}") from exc
-    if not isinstance(config, dict) or set(config) - {"programs", "parameters", "extractors", "backfill", "composition"}:
+    if not isinstance(config, dict) or set(config) - {"programs", "parameters", "extractors", "backfill", "composition", "feel"}:
         raise RunError(f"configuration {path} must be an object of programs, parameters, and extractors")
+    if "feel" in config and not isinstance(config["feel"], dict):
+        raise RunError(f"configuration {path}: feel must be an object")
     if "composition" in config and not isinstance(config["composition"], dict):
         raise RunError(f"configuration {path}: composition must be an object")
     if not all(isinstance(v, str) for v in config.get("programs", {}).values()):

@@ -1280,6 +1280,7 @@ Versions, needs, and outputs by kind are listed together in
 | `notes-basic-pitch` | Python under `${basic-pitch-python}` (Basic Pitch 0.4.0 by ONNX Runtime, librosa; no TensorFlow), ffmpeg | file `notes` (JSON): every note's `onset_s`, `offset_s`, `midi`, `amplitude`, `cents` (its median distance from the equal-tempered note, read from the model's pitch contour one bin above Basic Pitch's own mapping, where the pinned model puts a note; within 10 cents of the truth on synthetic tones, where Basic Pitch's own mapping read 31 cents sharp), and `bends` (per model frame, in thirds of a semitone); scalars `note_count`, `seconds`. Of the mix or, better, a stem: `--from stems/bass` gives the bass line |
 | `vocal-contour` | Python under `${f0-python}` with pinned PESTO, RVC-RMVPE and RWBD models | 10 ms fractional `pitch`, `confidence`, `voiced`, `held`; `attacks` events, provisional `notes` spans, `provenance` JSON and `voiced_fraction`. No charts, lyrics, key or rhythmic grid; see [provisional vocal contour](#provisional-vocal-contour-and-note-candidates) |
 | `asr-whisper` | Python, `${whisper-cli}` (whisper.cpp) with the base.en weights `${whisper-model}`, ffmpeg | from its own 16 kHz mono decode: files `transcript` (UTF-8 text, a line a segment) and `timing` (JSON: each line's and word's span in samples at 16 kHz, with the mean token probability as decimal text); scalars `line_count`, `dropped` (segments that said nothing or looped), `seconds`. See [transcripts](#transcripts) |
+| `feel-clap` | Python under `${clap-python}` (PyTorch, transformers), with the model directory `${clap-model}`, ffmpeg | from its own 48,000 Hz mono decode: file `feel` (JSON, `archive-feel/1`): the phrases, and for each whole ten-second window, one every twenty seconds, its level and its likeness to each phrase; scalar `window_count`. It chooses no words: [`feel.py`](feel.py) does, for any span ([ADR 0134](../docs/decisions/0134-feel-descriptions.md)) |
 | `f0-pesto` | Python under `${f0-python}` (PESTO 2.0.1, PyTorch), ffmpeg | series `f0` on grid `f0` (16 kHz, a row every 160 samples, 10 ms): the pitch in Hz (0 where none) and PESTO's confidence; scalar `rows_from_tracker`; since version 2 series `level_db` on the same grid (the RMS of the 20 ms centred on each row) and scalar `loud_db` (its 99th percentile), which the note builder reads. One line: `--from stems/vocals` or `--from stems/bass` |
 | `f0-torchcrepe` | Python under `${f0-python}` (torchcrepe 0.0.24 tiny model, PyTorch), ffmpeg | as `f0-pesto`, with the model's periodicity as the confidence: a second opinion. The pitch is decoded here (Viterbi path, then CREPE's local average) because torchcrepe's own decoders add random noise of up to 20 cents |
 
@@ -1302,8 +1303,8 @@ separation out of `run all` until it is wanted), `notes-basic-pitch` with
 `basic-pitch-python`, the two `f0` trackers with `f0-python`, and the learned
 beat and chord extractors only where their interpreters and model files are
 configured (`beatthis-python`, `beatthis-checkpoint`, `jiang-python`,
-`jiang-repo`, `chordino-python`), and `asr-whisper` only with `whisper-cli`
-and `whisper-model`. Each checks its model files against the
+`jiang-repo`, `chordino-python`), `feel-clap` only with `clap-python` and
+`clap-model`, and `asr-whisper` only with `whisper-cli` and `whisper-model`. Each checks its model files against the
 digests its parameters pin and refuses others. The Essentia `chords`
 extractor is retired: its entries stay readable
 ([retired extractors](../docs/feature-bank.md#retired-extractors)).

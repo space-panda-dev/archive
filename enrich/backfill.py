@@ -181,6 +181,10 @@ SETTINGS: dict[str, dict[str, Any]] = {
     # delays a recording's chords. In no default: which recordings are
     # transcribed is the operator's to say (ADR 0104).
     "asr-whisper": {"cores": 2, "cost": 0.028, "memory_gb": 1.0, "tier": "background"},
+    # One thread, about 0.7 CPU-seconds a window and a window every 20 s; its
+    # model takes 2 GB. Background, and in no default: which model describes a
+    # section is the operator's to say (ADR 0134).
+    "feel-clap": {"cost": 0.035, "memory_gb": 2.5, "tier": "background"},
 }
 # `memory_gb_per_hour`: what a copy holds beyond `memory_gb` per hour of the
 # audio it measures (the recording, or its region), reserved per job.

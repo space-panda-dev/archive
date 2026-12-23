@@ -8,8 +8,9 @@ beat, room noise) goes through `run all`, with `stems` and `stems-6s` run by
 the stand-in for Demucs's interpreter that `test_stems` uses (the real
 programs with only the model replaced), `notes-basic-pitch`, `f0-pesto`, and
 `f0-torchcrepe` by the stand-ins of `test_notes` and `test_f0`, and the
-learned beat and chord extractors by the stand-ins `test_beats_chords` uses
-(their real programs with fixed answers for the models). Then a second run
+learned beat and chord extractors and `feel-clap` by the stand-ins
+`test_beats_chords` and `test_feel` use (their real programs with fixed
+answers for the models). Then a second run
 must run and hash nothing, the
 whole bank must be what `bank.py` accepts, and `cover.py` must find in it
 the profiles it would measure.
@@ -43,6 +44,7 @@ from support import needs_ffmpeg
 from test_cover import needs_essentia
 from test_asr import asr_programs
 from test_beats_chords import stand_in_programs
+from test_feel import clap_programs
 from test_f0 import fake_python as fake_f0_python
 from test_vocal_extractor import fake_python as fake_vocal_python
 from test_notes import fake_python as fake_notes_python
@@ -151,7 +153,7 @@ class EveryExtractor(unittest.TestCase):
                 "--program", f"demucs-python={demucs}", "--program", f"stems-6s-python={demucs}",
                 "--program", f"basic-pitch-python={fake_notes_python(directory)}",
                 "--program", f"f0-python={fake_vocal_python(directory, fake_f0_python(directory))}", *stand_in_programs(directory),
-                *asr_programs(directory)]
+                *asr_programs(directory), *clap_programs(directory)]
 
         code, answer = run(argv)
         self.assertEqual(code, 0, answer)

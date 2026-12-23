@@ -17,6 +17,7 @@ import ipaddress
 import json
 import multiprocessing
 import queue
+import math
 import os
 import re
 import shutil
@@ -41,6 +42,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import bank  # noqa: E402
 import extract  # noqa: E402
+import feel  # noqa: E402
 import enrichment_requests  # noqa: E402
 import composition  # noqa: E402
 import propose  # noqa: E402
@@ -59,6 +61,8 @@ from refusals import DOOR_STATUSES, RELAY_CODES, Refused, coded  # noqa: E402,F4
 from served import FileAnswer, Served  # noqa: E402
 
 MAX_BODY = 1024 * 1024
+# How many stretches of one recording may be described at once.
+MAX_FEEL_SPANS = 1000
 # A staged document is at most 64 MiB, sent as base64 in a JSON body.
 MAX_STAGE_BODY = 4 * ((document_rules.MAX_DOCUMENT_BYTES + 2) // 3) + 64 * 1024
 DOOR_TIMEOUT_SECONDS = 600.0
@@ -78,6 +82,7 @@ TEMPLATE_ROUTES = {
     "/media/{digest}/bank": "GET",
     "/media/{digest}/bank/{extractor}/{output}": "GET",
     "/media/{digest}/bank/{extractor}/{output}/{key}": "GET",
+    "/media/{digest}/feel": "POST",
     "/media/{digest}/practice": "POST",
     "/media/{digest}/practice/{key}": "GET",
     "/documents/{digest}": "GET",
@@ -800,6 +805,8 @@ class Relay(Served):
         self.config = config
         self.enrichment_policy = None
         self.enrichment_bank = None
+        self.feel_extractor: str | None = None
+        self.feel_averages: dict[tuple[str, str], float] = {}
         if config.enrichment_config is not None:
             try:
                 policy = extract.load_config(str(config.enrichment_config))
@@ -808,7 +815,12 @@ class Relay(Served):
                 catalog.check_overrides(parameters)
                 for flow in ("capture", "backfill"):
                     composition.validate(composition.selection(policy, flow, composition.Selection()), catalog)
-            except (extract.RunError, bank.BankError, composition.CompositionError) as exc:
+                if "feel" in policy:
+                    self.feel_extractor, self.feel_averages = feel.choice(policy["feel"])
+                    if catalog[self.feel_extractor].outputs.get("feel", {}).get("kind") != "file":
+                        raise feel.FeelError(f"{self.feel_extractor} makes no feel file")
+                    feel.check_phrases(catalog.parameters(self.feel_extractor, parameters), self.feel_averages)
+            except (extract.RunError, bank.BankError, composition.CompositionError, feel.FeelError) as exc:
                 raise ValueError(f"invalid enrichment_config: {exc}") from exc
             if config.bank_root is None:
                 raise ValueError("enrichment_config needs a bank_root")
@@ -906,6 +918,34 @@ class Relay(Served):
             raise Refused("internal_error", f"enrichment request could not be read or filed: {exc}") from None
         except ValueError as exc:
             raise Refused("request_malformed", str(exc)) from None
+
+    def feel(self, digest: str, body: Any, caller: Caller) -> dict[str, Any]:
+        """Plain words for how stretches of a recording feel (ADR 0134),
+        from the feature the backfill made; never a model run or a claim."""
+        if not derived.is_digest(digest):
+            raise Refused("request_malformed", "content is named by its digest: sha256: and 64 hex digits")
+        spans = body.get("spans") if isinstance(body, dict) and set(body) == {"spans"} else None
+        if not isinstance(spans, list) or not 1 <= len(spans) <= MAX_FEEL_SPANS:
+            raise Refused("request_malformed", f"a feel request is {{spans}}, 1 to {MAX_FEEL_SPANS} of them")
+        for span in spans:
+            if (not isinstance(span, dict) or set(span) != {"start", "end"}
+                    or any(type(at) not in (int, float) or not math.isfinite(at) for at in span.values())
+                    or not 0 <= span["start"] < span["end"]):
+                raise Refused("request_malformed", "a span is {start, end} in seconds, the end after the start")
+        self.media_gate(digest, caller)
+        nothing = [None] * len(spans)
+        if self.feel_extractor is None:
+            return {"status": "not_configured", "descriptions": nothing}
+        try:
+            found = self.enrichment_bank.feature(digest, f"{self.feel_extractor}/feel")
+            if found is None:
+                return {"status": "not_made", "descriptions": nothing}
+            entry, output = found
+            made = json.loads(entry.file(output).read_text(encoding="utf-8"))
+            return {"status": "ready", "descriptions": [
+                feel.describe(made, self.feel_averages, span["start"], span["end"]) for span in spans]}
+        except (bank.BankError, feel.FeelError, OSError, ValueError, KeyError) as exc:
+            raise Refused("internal_error", f"the feel feature could not be read: {exc}") from None
 
     def health(self) -> tuple[HTTPStatus, dict[str, Any]]:
         door = "reachable"
@@ -1205,6 +1245,8 @@ def make_handler(relay: Relay) -> type[BaseHTTPRequestHandler]:
                     self._send_file(relay.bank_file_keyed(named["digest"], named["extractor"], named["output"],
                                                           named["key"], caller))
                     return
+                elif route == "/media/{digest}/feel":
+                    result = relay.feel(named["digest"], self._body(), caller)
                 elif route == "/media/{digest}/practice":
                     result = relay.practice(named["digest"], self._body(), caller)
                 elif route == "/media/{digest}/practice/{key}":

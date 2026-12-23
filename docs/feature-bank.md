@@ -549,6 +549,7 @@ parameters are in the manifest's descriptions and in the
 | `colour` | 3 | `frames`: centroid, hpcp, rms_db | series `colour`; files `palette`, `preview` |
 | `f0-pesto` | 2 | none | series `f0`, `level_db`; scalars `rows_from_tracker`, `loud_db` |
 | `f0-torchcrepe` | 1 | none | series `f0`; scalars `rows_from_tracker` |
+| `feel-clap` | 1 | none | scalars `window_count`; files `feel` |
 | `loudness-r128` | 1 | none | scalars `integrated` |
 | `melody` | 3 | none | series `pitch`, `confidence`, `voiced`, `midi`, `cents`, `level_db`; scalars `voiced_fraction`, `melodia_voiced_fraction`, `measured_fraction`, `loud_db`, `gate_db`, `reference_hz`, `samples`; spans `notes` |
 | `notes-basic-pitch` | 1 | none | scalars `note_count`, `seconds`; files `notes` |
@@ -561,7 +562,7 @@ parameters are in the manifest's descriptions and in the
 | `structure` | 2 | `frames`: hpcp, rms_db, mfcc, seconds; `rhythm`: onsets, beats | series `novelty`; scalars `floor_db`, `floor`, `reference_db`, `threshold_db`; spans `playing`, `tuning`, `count_ins`, `false_starts`, `endings`, `sections`, `loops` |
 | `vocal-contour` | 1 | none | series `pitch`, `confidence`, `voiced`, `held`; scalars `voiced_fraction`; events `attacks`; spans `notes`; files `provenance` |
 
-Nine of them run a model in an environment of the operator's, never the
+Ten of them run a model in an environment of the operator's, never the
 archive's, each under a program name the operator configures, so `run all`
 skips any that is not configured: `stems` (`${demucs-python}`), `stems-6s`
 (`${stems-6s-python}`, which can be the same interpreter, so that a second
@@ -569,8 +570,9 @@ separation is made only where it is asked for), `notes-basic-pitch`
 (`${basic-pitch-python}`), `f0-pesto` and `f0-torchcrepe`
 (`${f0-python}`), `beats-beatthis` (`${beatthis-python}` with
 `${beatthis-checkpoint}`), `chords-jiang` (`${jiang-python}` with
-`${jiang-repo}`), `chords-chordino` (`${chordino-python}`), and
-`asr-whisper` (`${whisper-cli}` with `${whisper-model}`). Each checks
+`${jiang-repo}`), `chords-chordino` (`${chordino-python}`),
+`feel-clap` (`${clap-python}` with `${clap-model}`), and `asr-whisper`
+(`${whisper-cli}` with `${whisper-model}`). Each checks
 its model files against the digests in its parameters before loading them.
 
 A version changes whenever an extractor's code or outputs do, so an older

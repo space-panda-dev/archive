@@ -30,6 +30,7 @@ import uuid
 from contextlib import redirect_stderr
 from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import jsonschema
@@ -76,7 +77,7 @@ def fake_archive(path: Path) -> Path:
 
 def described(path: str, method: str, status: int) -> dict:
     """The schema relay/openapi.json gives this answer, resolvable on its own."""
-    operation = OPENAPI["paths"].get(path, {}).get(method.lower())
+    operation = OPENAPI["paths"].get(relay.route_of(path)[0], {}).get(method.lower())
     if operation is None:
         # An unknown route or method is still answered with a described failure.
         operation = next(op for item in OPENAPI["paths"].values() for op in item.values())
@@ -567,6 +568,66 @@ class EnrichmentRouteChecks(Fixture):
              patch.object(relay.enrichment_requests, "request", side_effect=relay.proposers.ProposerError("bad contour")):
             status, _, answer = harness.call("POST", "/enrich/request", self.body)
             self.assertEqual((status, answer["error"]["code"]), (500, "internal_error"))
+
+
+class FeelRouteChecks(Fixture):
+    """A section's description is chosen from the made feature (ADR 0134)."""
+    DIGEST = "sha256:" + "3" * 64
+    PATH = f"/media/{DIGEST}/feel"
+    CHOICE = {"extractor": "feel-clap", "averages": {
+        kind: dict.fromkeys(relay.bank.Catalog.load()["feel-clap"].manifest["parameters"][kind]["words"], 0.1)
+        for kind in ("mood", "groove")}}
+    SPANS = {"spans": [{"start": 0, "end": 20}, {"start": 20, "end": 40.5}, {"start": 1, "end": 2}]}
+
+    def configured(self, policy: dict | None = None) -> RelayHarness:
+        path = self.tmp / "enrichment.json"
+        path.write_text(json.dumps({"feel": self.CHOICE} if policy is None else policy))
+        return self.harness(bank_root=self.tmp / "bank", enrichment_config=path)
+
+    def test_each_span_is_described_in_order(self) -> None:
+        harness = self.configured()
+        made = self.tmp / "feel.json"
+        made.write_text(json.dumps({
+            "contract": "archive-feel/1", "window_seconds": 10, "every_seconds": 20,
+            "phrases": [{"kind": "mood", "word": "soulful"}, {"kind": "groove", "word": "rock"}],
+            "windows": [{"at": 0, "level_db": -20, "scores": [0.2, 0.2]},
+                        {"at": 20, "level_db": -70, "scores": [0.2, 0.2]}]}))
+        entry = SimpleNamespace(file=lambda output: made)
+        with patch.object(harness.relay, "media_gate"), \
+             patch.object(harness.relay.enrichment_bank, "feature", return_value=(entry, "feel")) as asked:
+            status, _, answer = harness.call("POST", self.PATH, self.SPANS)
+        asked.assert_called_once_with(self.DIGEST, "feel-clap/feel")
+        self.assertEqual((status, answer["result"]), (200, {
+            "status": "ready", "descriptions": ["soulful rock", "quiet", None]}))
+
+    def test_what_is_not_measured_or_not_configured_says_so(self) -> None:
+        for policy, expected in ((None, "not_made"), ({}, "not_configured")):
+            harness = self.configured(policy)
+            with patch.object(harness.relay, "media_gate"):
+                status, _, answer = harness.call("POST", self.PATH, self.SPANS)
+            self.assertEqual((status, answer["result"]), (200, {"status": expected, "descriptions": [None] * 3}))
+
+    def test_a_caller_who_may_not_hear_it_learns_nothing(self) -> None:
+        harness = self.configured()
+        with patch.object(harness.relay, "media_gate", side_effect=relay.Refused("media_forbidden", "no")), \
+             patch.object(harness.relay.enrichment_bank, "feature", side_effect=AssertionError("read past the gate")):
+            status, _, answer = harness.call("POST", self.PATH, self.SPANS)
+        self.assertEqual((status, answer["error"]["code"]), (403, "media_forbidden"))
+
+    def test_bad_spans_are_refused_before_world(self) -> None:
+        harness = self.configured()
+        with patch.object(harness.relay, "media_gate", side_effect=AssertionError("malformed input reached World")):
+            for body in ({}, {"spans": []}, {"spans": [{"start": 2, "end": 1}]}, {"spans": [{"start": -1, "end": 1}]},
+                         {"spans": [{"start": 0, "end": True}]}, {"spans": [{"start": 0}]}):
+                with self.subTest(body=body):
+                    status, _, answer = harness.call("POST", self.PATH, body)
+                    self.assertEqual((status, answer["error"]["code"]), (400, "request_malformed"))
+
+    def test_an_extractor_that_describes_nothing_is_refused_at_startup(self) -> None:
+        other = {"mood": {"soulful": 0.1}, "groove": {"rock": 0.1}}
+        for changed in ({"extractor": "frames"}, {"extractor": "no-such-extractor"}, {"averages": other}, {"averages": {}}):
+            with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, "invalid enrichment_config"):
+                self.configured({"feel": {**self.CHOICE, **changed}})
 
 
 class ConfigChecks(unittest.TestCase):
