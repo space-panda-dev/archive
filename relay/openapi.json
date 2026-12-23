@@ -1180,6 +1180,66 @@
           }
         }
       },
+      "TalkResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "talk"
+        ],
+        "properties": {
+          "status": {
+            "enum": [
+              "ready",
+              "not_made",
+              "not_configured"
+            ]
+          },
+          "talk": {
+            "type": "array",
+            "description": "In order; empty unless status is ready.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "start",
+                "end"
+              ],
+              "description": "Seconds from the recording's start.",
+              "properties": {
+                "start": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "end": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              }
+            }
+          }
+        }
+      },
+      "TalkAnswer": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ok",
+          "archive",
+          "result"
+        ],
+        "properties": {
+          "ok": {
+            "const": true
+          },
+          "archive": {
+            "$ref": "#/components/schemas/Archive"
+          },
+          "result": {
+            "$ref": "#/components/schemas/TalkResult"
+          }
+        }
+      },
       "PracticeRequest": {
         "type": "object",
         "additionalProperties": false,
@@ -4593,6 +4653,121 @@
           },
           "504": {
             "description": "query_timeout, from World's media lookup.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/media/{digest}/talk": {
+      "get": {
+        "summary": "Where a recording sounds like people talking (ADR 0134)",
+        "description": "Stretches of half a minute or more whose sound is nearer to talk than to a band playing. A suggestion, never a claim: some quiet playing is taken for talk. Same gate as the listening copies. status is not_configured where the operator configured no enrichment, and not_made until the backfill has measured the recording.",
+        "security": [
+          {
+            "tailnet": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "digest",
+            "in": "path",
+            "required": true,
+            "description": "The content digest, as World projects it.",
+            "schema": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A standard answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TalkAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "request_malformed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden_identity, forbidden_origin, or media_forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found, media_unknown_digest, or projection_not_served.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "method_not_allowed; Allow names the method.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "query_too_many_rows.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "world_unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "query_timeout: World took too long.",
             "content": {
               "application/json": {
                 "schema": {

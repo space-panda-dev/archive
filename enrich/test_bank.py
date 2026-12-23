@@ -134,6 +134,9 @@ SHIPPED = {
     "songs": {"version": "1",
               "code": "sha256:7f697e81989c9b9c916b7650edef38c36a54e59dca34e336bcb98caff2982dee",
               "outside": {}},
+    "talk-vibe": {"version": "1",
+                  "code": "sha256:a11c9c77ad9b6d4296174fcdcb71bff22a4ba3c0cea6af6609dec8deb790b821",
+                  "outside": {}},
     "loudness-r128": {"version": "1",
                       "code": "sha256:37384ca259e5a38d61a4f09891b496bfeba339e5a10791aea2dc6b401aed0898",
                       "outside": {}},
@@ -890,8 +893,8 @@ class Manifests(unittest.TestCase):
         self.assertIn("loudness-r128", catalog.extractors)
         programs = {name: sys.executable for name in ("python", "demucs-python", "stems-6s-python",
                                                       "basic-pitch-python", "f0-python", "beatthis-python",
-                                                      "jiang-python", "chordino-python")}
-        programs.update({"sh": "/bin/sh", "beatthis-checkpoint": "/model.ckpt", "jiang-repo": "/jiang",
+                                                      "jiang-python", "chordino-python", "vibe-python")}
+        programs.update({"vibe-model": "/vibe.onnx", "sh": "/bin/sh", "beatthis-checkpoint": "/model.ckpt", "jiang-repo": "/jiang",
                          "whisper-cli": "/whisper-cli", "whisper-model": "/ggml-base.en.bin"})
         for extractor in catalog.extractors.values():
             command = extract.resolve_command(extractor, programs)

@@ -59,6 +59,8 @@ from refusals import DOOR_STATUSES, RELAY_CODES, Refused, coded  # noqa: E402,F4
 from served import FileAnswer, Served  # noqa: E402
 
 MAX_BODY = 1024 * 1024
+# The feature that says where people talk in a recording (ADR 0134).
+TALK = "talk-vibe/talk"
 # A staged document is at most 64 MiB, sent as base64 in a JSON body.
 MAX_STAGE_BODY = 4 * ((document_rules.MAX_DOCUMENT_BYTES + 2) // 3) + 64 * 1024
 DOOR_TIMEOUT_SECONDS = 600.0
@@ -79,6 +81,7 @@ TEMPLATE_ROUTES = {
     "/media/{digest}/bank/{extractor}/{output}": "GET",
     "/media/{digest}/bank/{extractor}/{output}/{key}": "GET",
     "/media/{digest}/practice": "POST",
+    "/media/{digest}/talk": "GET",
     "/media/{digest}/practice/{key}": "GET",
     "/documents/{digest}": "GET",
     "/exports/{key}": "GET",
@@ -907,6 +910,23 @@ class Relay(Served):
         except ValueError as exc:
             raise Refused("request_malformed", str(exc)) from None
 
+    def talk(self, digest: str, caller: Caller) -> dict[str, Any]:
+        """Where a recording sounds like people talking (ADR 0134), from the
+        feature the backfill made; never a model run, a request, or a claim."""
+        if not derived.is_digest(digest):
+            raise Refused("request_malformed", "content is named by its digest: sha256: and 64 hex digits")
+        self.media_gate(digest, caller)
+        if self.enrichment_bank is None:
+            return {"status": "not_configured", "talk": []}
+        try:
+            found = self.enrichment_bank.feature(digest, TALK)
+            if found is None:
+                return {"status": "not_made", "talk": []}
+            entry, output = found
+            return {"status": "ready", "talk": [{"start": x["start"], "end": x["end"]} for x in entry.items(output)]}
+        except (bank.BankError, OSError, ValueError, KeyError) as exc:
+            raise Refused("internal_error", f"the talk feature could not be read: {exc}") from None
+
     def health(self) -> tuple[HTTPStatus, dict[str, Any]]:
         door = "reachable"
         try:
@@ -1205,6 +1225,8 @@ def make_handler(relay: Relay) -> type[BaseHTTPRequestHandler]:
                     self._send_file(relay.bank_file_keyed(named["digest"], named["extractor"], named["output"],
                                                           named["key"], caller))
                     return
+                elif route == "/media/{digest}/talk":
+                    result = relay.talk(named["digest"], caller)
                 elif route == "/media/{digest}/practice":
                     result = relay.practice(named["digest"], self._body(), caller)
                 elif route == "/media/{digest}/practice/{key}":
