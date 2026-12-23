@@ -273,6 +273,16 @@ def regions_of(hits: list[Alignment], works_of: dict[str, Sequence[str]], keep: 
 
 # -- 3. snapping ------------------------------------------------------------------
 
+def spans_met(hit: tuple[int, int], recording: Recording, spans: Sequence[cover.Span], claimed: set[int],
+              search: dict[str, Any]) -> list[int]:
+    """The unclaimed spans of the search's classes, measured to their end,
+    that these samples overlap."""
+    lo, hi = recording.covered
+    return [i for i, s in enumerate(spans) if s.kind in search["span_classes"] and s.start_sample >= lo
+            and s.end_sample <= hi + HOP * recording.rate // AR and i not in claimed
+            and overlap(hit, (s.start_sample, s.end_sample)) > 0]
+
+
 def snap(frames: tuple[int, int], recording: Recording, spans: Sequence[cover.Span], claimed: set[int],
          search: dict[str, Any] | None = None) -> tuple[int, int] | None:
     """A region's window of whole spans: of the unclaimed spans of the
@@ -285,11 +295,8 @@ def snap(frames: tuple[int, int], recording: Recording, spans: Sequence[cover.Sp
     (ADR 0072, amendment of 2026-12-22). None when there is no such span, or
     the window is too short for the quarter-rate distance (`comparable`)."""
     search = cover.SEARCH if search is None else search
-    lo, hi = recording.covered
     hit = (recording.sample_of(frames[0]), recording.sample_of(frames[1] - 1))
-    touched = [i for i, s in enumerate(spans) if s.kind in search["span_classes"] and s.start_sample >= lo
-               and s.end_sample <= hi + HOP * recording.rate // AR and i not in claimed
-               and overlap(hit, (s.start_sample, s.end_sample)) > 0]
+    touched = spans_met(hit, recording, spans, claimed, search)
     groups: list[list[int]] = []
     for i in touched:
         if groups and not any(c in claimed for c in range(groups[-1][-1] + 1, i)):
@@ -307,6 +314,15 @@ def snap(frames: tuple[int, int], recording: Recording, spans: Sequence[cover.Sp
         held = [max(group, key=lambda i: (amount(i), -i))]
     window = (spans[held[0]].start_sample, spans[held[-1]].end_sample)
     return window if comparable(recording, window, search["quarter_rate_frames"]) else None
+
+
+def each_song(frames: tuple[int, int], recording: Recording, spans: Sequence[cover.Span],
+              search: dict[str, Any]) -> list[tuple[int, int]]:
+    """A region's windows where every span is a whole song (`song_search`):
+    each span it touches, by itself, that is long enough to compare."""
+    hit = (recording.sample_of(frames[0]), recording.sample_of(frames[1] - 1))
+    found = [(spans[i].start_sample, spans[i].end_sample) for i in spans_met(hit, recording, spans, set(), search)]
+    return [w for w in found if comparable(recording, w, search["quarter_rate_frames"])]
 
 
 def comparable(recording: Recording, window: tuple[int, int], group: int) -> bool:
@@ -327,6 +343,14 @@ class Window:
     works: set[str] = field(default_factory=set)
     distances: dict[str, float] | None = None
     closest: tuple[float, str] | None = None
+
+
+def song_search() -> dict[str, Any]:
+    """The search for suggestions whose every span is a whole song, as the
+    `songs` extractor's are (ADR 0133): a window is one span, never several
+    (ADR 0072, amendment of 2026-12-23). The run records it, so the
+    detector's suggestions keep their parameters and their runs."""
+    return {**cover.SEARCH, "spans_are_songs": True}
 
 
 def allowed_of(works: set[str], corpus: Sequence[str], works_of: dict[str, Sequence[str]]) -> list[str]:
@@ -368,6 +392,12 @@ def claim_rounds(regions: list[Region], recording: Recording, spans: Sequence[co
             entry.distances = quarter.distances(cover.quarter_rate(recording.window(*w), group), keys)
             finite = [(v, k) for k, v in entry.distances.items() if v != math.inf]
             entry.closest = min(finite) if finite else None
+
+    if search.get("spans_are_songs"):  # no window can take another's span, so there is nothing to claim
+        for r, region in enumerate(regions):
+            for w in each_song(region.frames, recording, spans, search):
+                register(r, w)
+        return sorted(windows), windows
 
     window_of: dict[int, tuple[int, int]] = {}  # each pending region's window
     for r, region in enumerate(regions):

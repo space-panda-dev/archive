@@ -2,7 +2,8 @@
 
 Status: accepted; amended 2026-10-18, accepted the same day (a
 whole-recording search replaces the growing windows); amendment of 2026-12-22
-proposed (a match no longer takes in a span it only runs into)
+proposed (a match no longer takes in a span it only runs into); amendment of
+2026-12-23 proposed (a song finder's stretches are named one by one)
 
 A fresh recording reaches World as an Artifact with suggested spans
 (ADR 0066). A version 2 `work_match` (ADR 0067) compares a song occurrence or
@@ -413,3 +414,39 @@ too short to compare, talk between spans, and the claim rounds are unchanged.
 - **Take in a touched span only when it is short.** It keeps version 1's
   answers for short spans, but it needs a length to call short, and nothing
   measured says which.
+
+## Amendment, 2026-12-23: a song finder's stretches are named one by one
+
+Status: proposed; built with this amendment. It adds to the amendments of
+2026-10-18 and 2026-12-22 and changes nothing for the detector's suggestions.
+
+**What was wrong.** A window joins spans because the detector chops a song
+into pieces. The `songs` extractor
+([ADR 0133](0133-one-song-finder-per-recording.md)) gives a whole song in each
+span. A match that covers half of two of them still joined them, and undid a
+cut the finder had made correctly. In a check on accepted songs, that was why
+most of the names lost by changing finder were lost.
+
+**The rule.** When the run that made the suggestions is a song finder's, the
+shipped one or one on trial, each span a region touches is a window by itself.
+Every such window is compared with the whole corpus under the same limits.
+Windows cannot overlap, so there are no claim rounds. The run records the rule
+as the parameter `search.spans_are_songs`. The method's version stays 2: the
+detector's suggestions give the same windows, parameters and runs as before.
+
+**Consequences:**
+
+- Two songs the finder cut apart are named apart, or not at all.
+- A song the finder cut in two is no longer put back together. Each part is
+  compared by itself, and a part can be too far from the whole song to be
+  named, as in the synthetic test. This is the price of the rule.
+- A stretch that holds two songs still gets one name at most.
+- The limits were fitted on joined windows of the detector's spans and have
+  not been measured again for these.
+
+**Alternatives considered:**
+
+- **Never join, whoever made the spans.** The detector's pieces of a song
+  would each be named or missed alone.
+- **An option on the command.** The run that made the suggestions already says
+  what its spans are, so a person cannot choose wrongly.
