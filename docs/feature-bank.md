@@ -559,9 +559,10 @@ parameters are in the manifest's descriptions and in the
 | `stems` | 1 | none | series `levels`; scalars `vocals_rms_db`, `vocals_peak_db`, `vocals_clamped`, `drums_rms_db`, `drums_peak_db`, `drums_clamped`, `bass_rms_db`, `bass_peak_db`, `bass_clamped`, `other_rms_db`, `other_peak_db`, `other_clamped`, `mix_rms_db`, `samples`, `seconds`; files `vocals`, `drums`, `bass`, `other` |
 | `stems-6s` | 1 | none | series `levels`; scalars `vocals_rms_db`, `vocals_peak_db`, `vocals_clamped`, `drums_rms_db`, `drums_peak_db`, `drums_clamped`, `bass_rms_db`, `bass_peak_db`, `bass_clamped`, `guitar_rms_db`, `guitar_peak_db`, `guitar_clamped`, `piano_rms_db`, `piano_peak_db`, `piano_clamped`, `other_rms_db`, `other_peak_db`, `other_clamped`, `mix_rms_db`, `samples`, `seconds`; files `vocals`, `drums`, `bass`, `guitar`, `piano`, `other` |
 | `structure` | 2 | `frames`: hpcp, rms_db, mfcc, seconds; `rhythm`: onsets, beats | series `novelty`; scalars `floor_db`, `floor`, `reference_db`, `threshold_db`; spans `playing`, `tuning`, `count_ins`, `false_starts`, `endings`, `sections`, `loops` |
+| `talk-vibe` | 1 | none | series `playing`; spans `talk` |
 | `vocal-contour` | 1 | none | series `pitch`, `confidence`, `voiced`, `held`; scalars `voiced_fraction`; events `attacks`; spans `notes`; files `provenance` |
 
-Nine of them run a model in an environment of the operator's, never the
+Ten of them run a model in an environment of the operator's, never the
 archive's, each under a program name the operator configures, so `run all`
 skips any that is not configured: `stems` (`${demucs-python}`), `stems-6s`
 (`${stems-6s-python}`, which can be the same interpreter, so that a second
@@ -569,7 +570,8 @@ separation is made only where it is asked for), `notes-basic-pitch`
 (`${basic-pitch-python}`), `f0-pesto` and `f0-torchcrepe`
 (`${f0-python}`), `beats-beatthis` (`${beatthis-python}` with
 `${beatthis-checkpoint}`), `chords-jiang` (`${jiang-python}` with
-`${jiang-repo}`), `chords-chordino` (`${chordino-python}`), and
+`${jiang-repo}`), `chords-chordino` (`${chordino-python}`),
+`talk-vibe` (`${vibe-python}` with `${vibe-model}`), and
 `asr-whisper` (`${whisper-cli}` with `${whisper-model}`). Each checks
 its model files against the digests in its parameters before loading them.
 

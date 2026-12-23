@@ -1,0 +1,53 @@
+{
+ "contract": "archive-extractor/1",
+ "id": "talk-vibe",
+ "version": "1",
+ "description": "Where people talk, by the sound alone: how much more each ten seconds sounds like a band playing than like people talking, by vibe-embed's audio model, and the stretches of half a minute or more that sound like talk (ADR 0134). A suggestion: it takes some quiet playing for talk. Runs under the operator's vibe-python with the model file configured as vibe-model, on this machine; nothing is sent anywhere.",
+ "command": [
+  "${vibe-python}",
+  "talk_vibe.py",
+  "${vibe-model}"
+ ],
+ "accepts": [
+  "audio/*",
+  "video/*"
+ ],
+ "requires": [
+  "ffmpeg",
+  "onnxruntime 1.32.0",
+  "numpy",
+  "mn20_as/audio_encoder_int8.onnx of Divi19/vibe-embed at the revision and digest of the parameters (Apache-2.0)"
+ ],
+ "needs": [],
+ "parameters": {
+  "model": {
+   "name": "Divi19/vibe-embed",
+   "revision": "8732fc14f199cd3a55b373ea3891b98fc177522e",
+   "file": "mn20_as/audio_encoder_int8.onnx",
+   "weights": "sha256:8ab03373ced4e37538e43f7a757ee030e62eaa21801bef793e8256fe1496f697"
+  },
+  "direction": "sha256:87de940722817457a4467005fe722e06881ded9fa2c36c447ea0ec2f9e1f1ecd",
+  "window_seconds": 10,
+  "windows_per_gain": 2,
+  "peak_dbfs": -1,
+  "batch": 8,
+  "cutoff": "0.049309272",
+  "beside": 1,
+  "shortest_windows": 3,
+  "threads": 2
+ },
+ "outputs": {
+  "playing": {
+   "kind": "series",
+   "dtype": "f32",
+   "columns": 1,
+   "grid": "windows",
+   "description": "for each whole ten seconds, its likeness to sentences about a band playing less its likeness to sentences about people talking; low is talk"
+  },
+  "talk": {
+   "kind": "spans",
+   "unit": "s",
+   "description": "stretches of at least 30 s whose scores, each averaged with the ones beside it, are at or under the cutoff"
+  }
+ }
+}

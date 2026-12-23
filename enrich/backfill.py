@@ -181,6 +181,9 @@ SETTINGS: dict[str, dict[str, Any]] = {
     # delays a recording's chords. In no default: which recordings are
     # transcribed is the operator's to say (ADR 0104).
     "asr-whisper": {"cores": 2, "cost": 0.028, "memory_gb": 1.0, "tier": "background"},
+    # 0.16 CPU-seconds a ten-second window on the laptop, 2026-12-23. In no
+    # default, as asr-whisper is not (ADR 0134).
+    "talk-vibe": {"threads": 2, "cores": 2, "cost": 0.017, "memory_gb": 1.0, "tier": "background"},
 }
 # `memory_gb_per_hour`: what a copy holds beyond `memory_gb` per hour of the
 # audio it measures (the recording, or its region), reserved per job.

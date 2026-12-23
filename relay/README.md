@@ -98,6 +98,10 @@ The backfill admits notes and refreshes World. Only then can the response name
 an exact ready notes pin. `queued` is an outstanding request, not proof that a
 worker is running. Missing policy or scheduler stays explicit.
 
+`GET /media/{digest}/talk` reads the `talk-vibe` feature from the same bank
+([ADR 0134](../docs/decisions/0134-talk-by-sound.md)). The backfill makes it only
+where its own `features` or `units` list that extractor.
+
 A viewer may ask automatically when one concrete recording opens and poll
 that scope while it remains open. It must retain the existing chart and
 manual reading choices until the exact prepared revision is indexed.
@@ -146,6 +150,7 @@ versions served.
 | `GET /media/{digest}/listen-small` | | the small listening copy, `audio/mp4` (ADR 0130) |
 | `GET /media/{digest}/bank` | | `{content, features, missing, queued?}`: the configured features made for this content; with a scheduler, `queued` names each one not made with the key its entry will have |
 | `GET /media/{digest}/bank/{extractor}/{output}` | | one configured feature's file, such as a stem; with a scheduler, `feature_queued` (202) while it is not made |
+| `GET /media/{digest}/talk` | | `{status, talk}`: the stretches that sound like people talking, `{start, end}` in seconds; `status` is `ready`, `not_made`, or `not_configured` (ADR 0134) |
 | `POST /media/{digest}/practice` | a practice request | `{key, status, media_type, bytes?, speed, semitones}`; `status` is `ready`, `rendering`, or `queued` (the stems are asked for) |
 | `GET /media/{digest}/practice/{key}` | | a ready practice render, `audio/flac` |
 | `POST /documents/stage` | `{"media_type", "content", "filename"?}`, bytes as base64 | `{digest, size, annex_key, staging_remote, media_type, artifacts}` |

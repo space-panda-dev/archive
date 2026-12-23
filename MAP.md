@@ -304,6 +304,7 @@ bank. Doc: [enrich/README.md](enrich/README.md) (one section per command,
 | `enrich/extractors/stems/stems.py` | `separate`; `cpu-inductor` (`compile_network`, `htdemucs_core`); a region run separates the source over a window on the whole run's grid (`aligned`, `context_of`, `trimmed`) so its stems are the whole's; tests `enrich/test_stems.py` |
 | `enrich/support.py` | test support: synthetic audio, scratch archives |
 | `enrich/extractors/asr-whisper/asr.py` | `lines_of`, `words_of`: whisper.cpp's segments as a transcript and its timing (ADR 0104); tests `enrich/test_asr.py`, whose `asr_programs` stands in for whisper |
+| `enrich/extractors/talk-vibe/talk_vibe.py` | `scores_of`, `talk_in`: where people talk, by the sound (ADR 0134; the relay's `GET /media/{digest}/talk`); tests `enrich/test_talk.py`, whose `talk_programs` stands in for the model |
 | `enrich/extractors/<id>/` | `extractor.json` + program; the longest are below |
 
 Proposed internal separation and workflow gates:

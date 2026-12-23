@@ -30,6 +30,7 @@ import uuid
 from contextlib import redirect_stderr
 from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import jsonschema
@@ -76,7 +77,7 @@ def fake_archive(path: Path) -> Path:
 
 def described(path: str, method: str, status: int) -> dict:
     """The schema relay/openapi.json gives this answer, resolvable on its own."""
-    operation = OPENAPI["paths"].get(path, {}).get(method.lower())
+    operation = OPENAPI["paths"].get(relay.route_of(path)[0], {}).get(method.lower())
     if operation is None:
         # An unknown route or method is still answered with a described failure.
         operation = next(op for item in OPENAPI["paths"].values() for op in item.values())
@@ -567,6 +568,46 @@ class EnrichmentRouteChecks(Fixture):
              patch.object(relay.enrichment_requests, "request", side_effect=relay.proposers.ProposerError("bad contour")):
             status, _, answer = harness.call("POST", "/enrich/request", self.body)
             self.assertEqual((status, answer["error"]["code"]), (500, "internal_error"))
+
+
+class TalkRouteChecks(Fixture):
+    """Where people talk, read from the made feature (ADR 0134)."""
+    DIGEST = "sha256:" + "3" * 64
+    PATH = f"/media/{DIGEST}/talk"
+
+    def configured(self) -> RelayHarness:
+        path = self.tmp / "enrichment.json"
+        path.write_text("{}")
+        return self.harness(bank_root=self.tmp / "bank", enrichment_config=path)
+
+    def test_a_measured_recording_answers_its_stretches(self) -> None:
+        harness = self.configured()
+        entry = SimpleNamespace(items=lambda output: [{"start": 60, "end": 110}])
+        with patch.object(harness.relay, "media_gate"), \
+             patch.object(harness.relay.enrichment_bank, "feature", return_value=(entry, "talk")) as asked:
+            status, _, answer = harness.call("GET", self.PATH)
+        asked.assert_called_once_with(self.DIGEST, "talk-vibe/talk")
+        self.assertEqual((status, answer["result"]), (200, {"status": "ready", "talk": [{"start": 60, "end": 110}]}))
+
+    def test_what_is_not_measured_or_not_configured_says_so(self) -> None:
+        for harness, expected in ((self.configured(), "not_made"), (self.harness(), "not_configured")):
+            with patch.object(harness.relay, "media_gate"):
+                status, _, answer = harness.call("GET", self.PATH)
+            self.assertEqual((status, answer["result"]), (200, {"status": expected, "talk": []}))
+
+    def test_a_caller_who_may_not_hear_it_learns_nothing(self) -> None:
+        harness = self.configured()
+        with patch.object(harness.relay, "media_gate", side_effect=relay.Refused("media_forbidden", "no")), \
+             patch.object(harness.relay.enrichment_bank, "feature", side_effect=AssertionError("read past the gate")):
+            status, _, answer = harness.call("GET", self.PATH)
+        self.assertEqual((status, answer["error"]["code"]), (403, "media_forbidden"))
+
+    def test_a_damaged_bank_is_a_failure_and_not_no_talk(self) -> None:
+        harness = self.configured()
+        with patch.object(harness.relay, "media_gate"), \
+             patch.object(harness.relay.enrichment_bank, "feature", side_effect=relay.bank.BankError("damaged")):
+            status, _, answer = harness.call("GET", self.PATH)
+        self.assertEqual((status, answer["error"]["code"]), (500, "internal_error"))
 
 
 class ConfigChecks(unittest.TestCase):
