@@ -40,6 +40,7 @@ SOFTWARE = ("archive-enrich-suggest", "0.1.0")
 SPANS_CONTRACT = ("archive.claim/span_suggestions", "1")
 MAX_SPANS = 10000
 SONGS = "songs"  # the shipped finder's extractor, and its spans output
+SONGS_METHOD, TRIAL_METHOD = f"archive-enrich/{SONGS}", "trial/"  # their runs' methods; a trial's ends with its id
 SCRATCH_PROTOCOL = "archive-scratch/1"  # shadow/scratch.py's, in the file beside each copy
 
 
@@ -83,7 +84,7 @@ class Finder:
             spans = [name for name, output in manifest["outputs"].items() if output["kind"] == "spans"]
             if len(spans) != 1:
                 raise FinderError(f"{self.folder}: a song finder has one spans output, its songs, not {len(spans)}")
-            self.output, self.method = spans[0], f"trial/{self.name}"
+            self.output, self.method = spans[0], TRIAL_METHOD + self.name
             self.catalog = bank.Catalog([*shipped.extractors.values(), bank.Extractor(
                 self.folder, {**manifest, "version": self.version})])
             self.catalog.check_overrides(self.config.get("parameters", {}), f"configuration {config}")
@@ -125,7 +126,7 @@ class Shipped(Finder):
                                              or [bank.EXTRACTORS])
             self.catalog.check_overrides(self.config.get("parameters", {}), f"configuration {config}")
             self.name = self.output = SONGS
-            self.version, self.method = self.catalog[SONGS].version, f"archive-enrich/{SONGS}"
+            self.version, self.method = self.catalog[SONGS].version, SONGS_METHOD
         except (OSError, ValueError, bank.BankError, extract.RunError) as exc:
             raise FinderError(f"the song finder cannot be used: {exc}") from exc
         self.measurements = self.catalog.order([self.name])[:-1]

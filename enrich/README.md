@@ -469,6 +469,11 @@ The capture import runs it last.
   is left out, because it may be the next song. The window is dropped when the
   quarter-rate distance cannot compare it: when its profiles make 10 or fewer quarter-rate frames, under 44 frames or about
   3.9 seconds. Each window's edges are span edges, which Door checks.
+- **A song finder's stretches are named one by one.** Suggestions whose run is
+  the `songs` extractor's or a trial's (`trial/...`) hold a whole song in each
+  span, so each span a region touches is a window by itself, and none are
+  joined. The run's parameters say so (`search.spans_are_songs`), and there
+  are no claim rounds.
 - **Claim rounds.** Windows are compared with the occurrences of their
   candidate Works, which are the region's Works and up to 8 Works hit inside
   the window. The closest window is kept and claims its spans, and the other

@@ -473,6 +473,19 @@ def run_match(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
     return 0, {**answer, **admission.as_json()}
 
 
+def search_for(reader: adapter.ArchiveReader, suggestions: dict[str, Any]) -> dict[str, Any]:
+    """The window search these suggestions want: a song finder's spans, the
+    shipped one's or a trial's, are whole songs (ADR 0133), so each is named
+    by itself; any other's are pieces to put together (ADR 0072)."""
+    import cover
+    import finder
+    import windows
+    [run] = [pinned(reader, ref) for ref in suggestions["refs"] if ref["role"] == "run"]
+    method = run["payload"]["method"]["id"]
+    whole = method == finder.SONGS_METHOD or method.startswith(finder.TRIAL_METHOD)
+    return windows.song_search() if whole else cover.SEARCH
+
+
 def run_match_windows(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
     import cover  # Essentia and numpy are needed by this command only
     import profile_cache
@@ -523,7 +536,8 @@ def run_match_windows(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
                  for r in sorted(read.values(), key=lambda r: (r["object_id"], r["revision_id"])))
     try:
         software = probe_tool.software(args.ffmpeg, args.ffprobe) + cover.software()
-        settings = cover.parameters()
+        search = search_for(reader, suggestions)
+        settings = {**cover.parameters(), "search": search}
     except cover.CoverError as exc:
         raise CommandError(str(exc)) from exc
     started = adapter.now()
@@ -575,7 +589,7 @@ def run_match_windows(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
 
             found = windows.search_recording(recording, spans, comparer.corpus,
                                              {key: sorted(value) for key, value in works_of.items()},
-                                             window_features, comparer.distances, args.jobs)
+                                             window_features, comparer.distances, args.jobs, search)
     except cover.CoverError as exc:
         raise CommandError(str(exc)) from exc
     for occurrence_id in found["too_short"]:

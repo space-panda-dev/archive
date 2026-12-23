@@ -81,6 +81,7 @@ import numpy  # noqa: E402
 
 import adapter  # noqa: E402
 import enrich  # noqa: E402
+import regions  # noqa: E402
 import windows  # noqa: E402
 from windows import overlap  # noqa: E402
 
@@ -89,20 +90,16 @@ RULES = ("lenient", "strict")
 
 
 def spans_of(reader: adapter.ArchiveReader, artifact: dict[str, Any], args: argparse.Namespace
-             ) -> tuple[int, int, list[cover.Span], str]:
+             ) -> tuple[int, int, list[cover.Span], str, dict[str, Any]]:
     """The recording's sample rate, sample count, and suggested spans, from
     the archive when it holds them, else from the probe and detector in
-    memory."""
-    claims = [record for record in reader.records
-              if record["shape"] == "claim" and reader.cites(record, enrich.SPANS_CONTRACT)
-              and reader.heads.get(record["object_id"]) is record
-              and any(ref["role"] == "source" and ref["revision_id"] == artifact["revision_id"]
-                      for ref in record["refs"])]
-    if claims:
-        payload = claims[-1]["payload"]
-        [stream_ref] = [ref for ref in claims[-1]["refs"] if ref["role"] == "stream"]
+    memory; and the search `match-windows` would make of them."""
+    suggestions = regions.newest_suggestions(reader, artifact["object_id"])
+    if suggestions is not None:
+        payload = suggestions["payload"]
+        [stream_ref] = [ref for ref in suggestions["refs"] if ref["role"] == "stream"]
         sample_count = enrich.pinned(reader, stream_ref)["payload"]["sample_count"]
-        origin = "archive"
+        origin, search = "archive", enrich.search_for(reader, suggestions)
     else:
         import detector
         import probe
@@ -113,9 +110,9 @@ def spans_of(reader: adapter.ArchiveReader, artifact: dict[str, Any], args: argp
         stream = detector.Stream.from_payload(probed.streams[0].payload())
         sample_count = probed.streams[0].sample_count
         payload = detector.detect(path, stream, detector.parameters("jam")["values"], args.ffmpeg).payload()
-        origin = "detected in memory"
+        origin, search = "detected in memory", cover.SEARCH
     spans = [cover.Span(s["start_sample"], s["end_sample"], s["class"]) for s in payload["spans"]]
-    return payload["sample_rate"], sample_count, spans, origin
+    return payload["sample_rate"], sample_count, spans, origin, search
 
 
 def digest_of(path: Path) -> str:
@@ -224,10 +221,11 @@ def plan(args: argparse.Namespace) -> tuple[adapter.ArchiveReader, dict[str, Any
     sources = []
     for source_id in (sorted(args.source) if args.source else sorted(accepted)):
         artifact = artifacts[source_id]
-        rate, sample_count, spans, origin = spans_of(reader, artifact, args)
+        rate, sample_count, spans, origin, search = spans_of(reader, artifact, args)
         session = enrich.session_artifacts(reader, source_id)
         sources.append({
             "artifact": source_id, "sample_rate": rate, "sample_count": sample_count, "spans_origin": origin,
+            **({} if search == cover.SEARCH else {"search": search}),
             "spans": [[s.start_sample, s.end_sample, s.kind] for s in spans],
             "excluded": sorted(key for key in occurrences
                                if enrich.occurrence_artifacts(reader, occurrences[key]) & session),
@@ -268,7 +266,7 @@ def search_source(manifest: dict[str, Any], index: int, everything: dict[str, co
     source = manifest["sources"][index]
     corpus = corpus_for(source, everything)
     found = windows.search_recording(windows.Recording(profiles, source["sample_rate"]), spans_from(source), corpus,
-                                     manifest["works_of"], window_features, exact, jobs)
+                                     manifest["works_of"], window_features, exact, jobs, source.get("search"))
     decisions = found.pop("decisions")
     return {"format": FORMAT, "artifact": source["artifact"], "source": index,
             "software": [list(s) for s in cover.software()],

@@ -120,7 +120,8 @@ class MatchWindowsCommand(unittest.TestCase):
         self.staging = self.tmp / "staging"
         self.suggestions = self.suggest(self.spans)
 
-    def suggest(self, spans: list[tuple[int, int, str]]) -> dict[str, str]:
+    def suggest(self, spans: list[tuple[int, int, str]], method: str = "archive-enrich/test-spans"
+                ) -> dict[str, str]:
         """A stream claim from the real probe, then span suggestions proposed
         through the real adapter, as the detector proposes them."""
         probed = subprocess.run(
@@ -134,7 +135,7 @@ class MatchWindowsCommand(unittest.TestCase):
         [stream] = enrich.stream_claims(reader, source)
         moment = adapter.now()
         run = adapter.RunResult(
-            agent=TEST_AGENT, method_id="archive-enrich/test-spans", method_version=str(len(spans)),
+            agent=TEST_AGENT, method_id=method, method_version=str(len(spans)),
             software=(("test", "1"),), started_at=moment, ended_at=moment,
             used=(adapter.Pin("used", source["object_id"], source["revision_id"]),
                   adapter.Pin("used", stream["object_id"], stream["revision_id"])),
@@ -410,6 +411,24 @@ class MatchWindowsClaims(MatchWindowsCommand):
         [p] = [w for w in answer["windows"] if w["window"]["start_sample"] < self.p[1]]
         self.assertEqual(p["window"], {"start_sample": self.p[0], "end_sample": self.p[1]})
         self.assertTrue(p["proposed"])
+
+    def test_a_song_finders_suggestions_are_named_one_by_one(self) -> None:
+        half = sum(self.p) // 2
+        spans = [(self.p[0], half, "music"), (half, self.p[1], "music"), (*self.q, "music")]
+        expected = {"archive-enrich/test-spans": [self.p, self.q],
+                    "archive-enrich/songs": [s[:2] for s in spans], "trial/mine": [s[:2] for s in spans]}
+        for method, windows_ in expected.items():
+            with self.subTest(method):
+                code, answer = self.enrich(suggestions=self.suggest(spans, method)["object_id"])
+                self.assertEqual((code, answer["status"]), (0, "committed"), answer)
+                self.assertEqual([(w["window"]["start_sample"], w["window"]["end_sample"]) for w in answer["windows"]], windows_)
+                self.assertTrue(answer["windows"][-1]["proposed"])
+        # Calibration searches the newest suggestions the same way.
+        workset = self.tmp / "workset"
+        done = self.calibrate("measure", *self.archive_arguments(), "--workset", str(workset))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        [source] = json.loads((workset / "manifest.json").read_text())["sources"]
+        self.assertTrue(source["search"]["spans_are_songs"])
 
     def test_no_music_spans_proposes_nothing(self) -> None:
         talkative = self.suggest([(s, e, "talk" if c in ("music", "unknown") else c) for s, e, c in self.spans])

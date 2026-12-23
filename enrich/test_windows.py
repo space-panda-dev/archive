@@ -477,6 +477,26 @@ class Search(unittest.TestCase):
                 self.assertLessEqual(closest(self.s.p[0], self.s.q[1]),
                                      min(closest(self.s.p[0], cut), closest(cut, self.s.q[1])))
 
+    def test_a_song_finders_stretches_are_each_named_by_themselves(self) -> None:
+        # The first song in two stretches, as a finder that cut it in two
+        # gives it, then the second song: pieces are joined, songs are not.
+        half = sum(self.s.p) // 2
+        spans = [cover.Span(self.s.p[0], half, "music"), cover.Span(half, self.s.p[1], "music"),
+                 cover.Span(self.s.q[0], self.s.q[1], "music")]
+        extents = [(s.start_sample, s.end_sample) for s in spans]
+        joined = self.s.search(spans=spans)
+        self.assertEqual([d.window for d in joined["decisions"]], [self.s.p, self.s.q])  # anchor
+        found = self.s.search(spans=spans, search=windows.song_search())
+        self.assertEqual([d.window for d in found["decisions"]], extents)
+        # Half a song is far from the whole one by the same limits, so it is not named.
+        self.assertEqual([d.work for d in found["decisions"]], [None, None, "work-y"])
+
+    def test_a_song_finders_stretch_too_short_to_compare_is_passed_over(self) -> None:
+        short = cover.Span(self.s.p[0], self.s.p[0] + 3 * RATE, "music")
+        rest = cover.Span(short.end_sample, self.s.p[1], "music")
+        found = self.s.search(spans=[short, rest], search=windows.song_search())
+        self.assertEqual([d.window for d in found["decisions"]], [(rest.start_sample, rest.end_sample)])
+
     def test_the_same_inputs_give_the_same_bits_with_any_number_of_processes(self) -> None:
         def plain(found: dict) -> str:
             return json.dumps({**found, "decisions": [asdict(d) for d in found["decisions"]]}, default=str)
