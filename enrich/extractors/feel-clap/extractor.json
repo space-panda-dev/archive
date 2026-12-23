@@ -1,0 +1,101 @@
+{
+ "contract": "archive-extractor/1",
+ "id": "feel-clap",
+ "version": "1",
+ "description": "How well plain words for mood and groove fit each part of a recording: a ten-second window every twenty seconds, its level, and its likeness to each phrase of the parameters, by CLAP (Wu et al., ICASSP 2023). It chooses no words; enrich/feel.py does, for any span (ADR 0134). Runs under the operator's clap-python with the model directory configured as clap-model, on this machine; nothing is sent anywhere.",
+ "command": [
+  "${clap-python}",
+  "feel_clap.py",
+  "${clap-model}"
+ ],
+ "accepts": [
+  "audio/*",
+  "video/*"
+ ],
+ "requires": [
+  "ffmpeg",
+  "torch==2.16.0",
+  "transformers==5.27.1",
+  "numpy==2.5.5",
+  "python==3.14.7",
+  "laion/larger_clap_music_and_speech at the revision and digests of the parameters (Apache-2.0)"
+ ],
+ "needs": [],
+ "parameters": {
+  "model": {
+   "name": "laion/larger_clap_music_and_speech",
+   "revision": "195c3a3e68faebb3e2088b9a79e79b43ddbda76b",
+   "files": {
+    "pytorch_model.bin": "sha256:b73c5e596fda5b29b522a1ab3f0842977fe2b147bf8b78c2ec5f7ae6267038a1",
+    "config.json": "sha256:04733de73869ed861b469b275a0f31d04a7004f578234bcc3d080fd38da6c4db",
+    "preprocessor_config.json": "sha256:9739f58296aa6f9ac18008fd0150fb2649bc554985fbde86d0a4041c882ac753",
+    "tokenizer.json": "sha256:dc239041d98de27ffc3975473a1a23e3db4c937b23c138c38bbc66588bd247e5",
+    "tokenizer_config.json": "sha256:e2eb445cfdbf4711de620cbdf10478b0423950799e85652d9f28da47066ab86d",
+    "special_tokens_map.json": "sha256:06e405a36dfe4b9604f484f6a1e619af1a7f7d09e34a8555eb0b77b66318067f",
+    "vocab.json": "sha256:ed19656ea1707df69134c4af35c8ceda2cc9860bf2c3495026153a133670ab5e",
+    "merges.txt": "sha256:1ce1664773c50f3e0cc8842619a93edc4624525b728b188a9e0be33b7726adc5"
+   }
+  },
+  "window_seconds": 10,
+  "every_seconds": 20,
+  "groove": {
+   "sentence": "This is {} music.",
+   "words": [
+    "blues shuffle",
+    "slow blues",
+    "jazz swing",
+    "minor swing",
+    "bossa nova",
+    "Latin groove",
+    "funk groove",
+    "soul groove",
+    "reggae",
+    "rock",
+    "hard rock",
+    "folk",
+    "country",
+    "bluegrass",
+    "ambient",
+    "disco",
+    "ballad",
+    "waltz",
+    "gospel",
+    "R&B",
+    "psychedelic jam",
+    "free improvisation"
+   ]
+  },
+  "mood": {
+   "sentence": "This music sounds {}.",
+   "words": [
+    "upbeat",
+    "mellow",
+    "soulful",
+    "dark",
+    "melancholy",
+    "dreamy",
+    "aggressive",
+    "laid-back",
+    "tense",
+    "joyful",
+    "driving",
+    "gentle"
+   ]
+  },
+  "device": "cpu",
+  "threads": 1
+ },
+ "outputs": {
+  "feel": {
+   "kind": "file",
+   "media_type": "application/json",
+   "suffix": ".json",
+   "description": "archive-feel/1: the phrases, and for each window its start in seconds, its RMS level in dBFS, and its cosine likeness to each phrase in order"
+  },
+  "window_count": {
+   "kind": "scalar",
+   "unit": "windows",
+   "description": "how many whole windows the recording holds; 0 when it is shorter than one"
+  }
+ }
+}
