@@ -45,3 +45,31 @@ The public interface and digest definitions are in
 the detached package command, prove read-only planning and stale refusal,
 exercise additive upgrade and quiet retry, and preserve truthful receipts
 when a committed response or later verification is lost.
+
+## Amendment (2026-12-24): the version decides whether to export
+
+Status: proposed for the operator's review, who asked for the rule: a check
+only when the version is newer.
+
+Fleet plans several times in one rollout, and almost every plan is a no-op.
+Each one exported the whole archive and asked Git whether the worktree was
+clean. On a synthetic archive of 30,000 records a no-op plan took 84 seconds.
+Most of that was `git status`: Door writes the index without file times, so
+Git passed every file through git-annex's clean filter.
+
+**A plan compares the committed specification first.** At another version it
+exports in full and asks Door, as before. At the target version there is
+nothing to migrate, so it exports nothing and still proves the operator, the
+clean worktree and the exact installed release, all at one commit. A search
+that could not read every record blocks the plan (INV-24).
+
+**The clean check asks without git-annex's filter first**, and with it only
+when that shows a difference. Bytes equal to the index are unchanged either
+way; an unlocked annexed file still needs the filter.
+
+What the version cannot see is damage to a record at the same version. That
+never needed a migration, but the full export happened to notice it and block
+a rollout. `archive doctor` finds it instead, as ADR
+[0052](0052-incremental-admission-verification.md) already decided for
+admissions. The repeated plans stay: they notice a commit, a configuration
+change or a changed worktree between review and activation.

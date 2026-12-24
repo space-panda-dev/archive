@@ -138,7 +138,7 @@ matters belong in [open-questions.md](../open-questions.md), not here.
 | [0123](0123-session-ensemble-association.md) | A session's ensemble is an explicit operator assertion, separate from selection billing |
 | [0124](0124-legacy-session-backfill.md) | Backfill missing sessions from legacy grouping and file order, preserving source provenance and reviewing ambiguity |
 | [0125](0125-admission-reference-heads.md) | An admission can require referenced objects’ heads to stay unchanged |
-| [0126](0126-fleet-specification-upgrade-boundary.md) | Fleet applies a pinned Archive upgrade plan |
+| [0126](0126-fleet-specification-upgrade-boundary.md) | Fleet applies a pinned Archive upgrade plan (amendment proposed 2026-12-24: an archive already at the target version is not exported) |
 | [0127](0127-ci-uses-native-parallel-runners-and-complete-shards.md) | CI uses native parallel runners and complete test shards |
 | [0129](0129-derived-media-for-every-recording.md) | Every admitted recording gets its derived media; a media backfill makes what is missing |
 | [0130](0130-small-listening-copies.md) | A small listening copy and a waveform overview, for a slow link (proposed) |

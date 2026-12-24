@@ -193,6 +193,79 @@ class UpgradePackage(unittest.TestCase):
         self.assertEqual(blocked['status'], 'blocked')
         self.assert_unchanged(before)
 
+    def test_noop_reads_no_export_and_binds_the_same_source(self):
+        # Revise the operator, so a plan must find the head, not the first revision.
+        full = adapter.ArchiveReader(self.root, self.archive, self.env)
+        first = full.head(self.operator)
+        draft = {key: value for key, value in first.items() if key not in ('revision_id', 'at')}
+        draft.update(payload={**first['payload'], 'label': 'Renamed synthetic operator'},
+                     supersedes=[{'role': 'supersedes', 'id': self.operator, 'revision_id': first['revision_id']}])
+        proposal = self.tmp / 'rename'; (proposal / 'records').mkdir(parents=True)
+        (proposal / 'records/operator.json').write_bytes(adapter.canonical(draft))
+        (proposal / 'manifest.json').write_bytes(adapter.canonical({
+            'protocol': 'archive-admission/1', 'records': ['records/operator.json'], 'identities': [],
+            'expected_heads': [{'object_id': self.operator, 'revision_id': first['revision_id']}], 'contents': []}))
+        subprocess.run([self.door, 'admit', '--proposal', str(proposal)], cwd=self.root, env=self.env,
+                       check=True, capture_output=True)
+        full = adapter.ArchiveReader(self.root, self.archive, self.env)
+        self.assertNotEqual(full.head(self.operator)['revision_id'], first['revision_id'])
+        code, plan = self.cli(env=dict(self.env, ARCHIVE_UPGRADE_ARCHIVE='/nonexistent/archive'))
+        self.assertEqual((code, plan['status']), (0, 'noop'), plan)
+        pins, digest = upgrade.release('0.0.12')
+        self.assertEqual(plan['sourceFingerprint'], upgrade.fingerprint(
+            full, full.snapshot, '0.0.12', upgrade.operator_pin(full, self.operator),
+            plan['semanticConfigDigest'], digest, pins))
+
+    def test_another_version_is_still_exported_in_full(self):
+        self.earlier()
+        code, plan = self.cli(env=dict(self.env, ARCHIVE_UPGRADE_ARCHIVE='/nonexistent/archive'))
+        self.assertEqual((code, plan['status']), (1, 'blocked'))
+        self.assertEqual({p['name']: p['status'] for p in plan['prerequisites']}['archive-export'], 'missing')
+
+    def test_noop_refuses_a_record_it_cannot_read(self):
+        blob = self.git_run('ls-tree', '-r', 'HEAD', 'records').splitlines()[0].split()[2]
+        path = self.root / '.git/objects' / blob[:2] / blob[2:]
+        self.assertTrue(path.is_file())
+        path.parent.chmod(0o755); path.unlink()
+        code, plan = self.cli()
+        self.assertEqual((code, plan['status']), (1, 'blocked'), plan)
+        self.assertEqual({p['name']: p['status'] for p in plan['prerequisites']}['archive-export'], 'missing')
+
+    def test_clean_worktree_skips_the_annex_filter_and_refuses_every_change(self):
+        # An index without file times, as Door writes it.
+        self.git_run('read-tree', 'HEAD')
+        ran = self.tmp / 'filter-ran'
+        # Git prefers a process filter, and takes an empty one as no filter at all.
+        self.git_run('config', '--unset', 'filter.annex.process')
+        self.git_run('config', 'filter.annex.clean', f'touch {ran}; cat')
+        self.assertEqual(self.cli()[1]['status'], 'noop')
+        self.assertFalse(ran.exists())
+        self.assertEqual(self.git_run('status', '--porcelain'), '')
+        self.assertTrue(ran.exists())  # Anchor: plain status does run it.
+        tracked = next(p for p in (self.root / 'records').rglob('*.json'))
+        original = tracked.read_bytes()
+        def blocked():
+            _, plan = self.cli()
+            self.assertEqual({p['name']: p['status'] for p in plan['prerequisites']}['clean-worktree'], 'missing')
+        tracked.chmod(0o644); tracked.write_bytes(original + b' '); blocked()
+        tracked.write_bytes(original)
+        self.assertEqual(self.cli()[1]['status'], 'noop')
+        stray = self.root / 'stray'; stray.write_text('untracked'); blocked()
+        self.git_run('add', 'stray'); blocked()
+
+    def test_an_unlocked_annexed_file_is_still_clean(self):
+        self.git_run('config', 'user.name', 'Archive tests')
+        self.git_run('config', 'user.email', 'tests@example.invalid')
+        (self.root / 'content').mkdir(exist_ok=True)
+        (self.root / 'content/unlocked').write_bytes(b'synthetic content')
+        for command in (['add', '-q', 'content/unlocked'], ['unlock', '-q', 'content/unlocked']):
+            subprocess.run([self.annex, *command], cwd=self.root, env=self.env, check=True, capture_output=True)
+        self.git_run('commit', '-q', '-m', 'Synthetic unlocked content')
+        self.git_run('read-tree', 'HEAD')
+        unfiltered = self.git_run('-c', 'filter.annex.process=', '-c', 'filter.annex.clean=', 'status', '--porcelain')
+        self.assertIn('content/unlocked', unfiltered)  # Anchor: only the filter shows it is unchanged.
+        self.assertEqual(upgrade.uncommitted(self.root), '')
+
     def test_unrelated_admission_between_final_check_and_door_is_atomically_refused(self):
         self.earlier()
         _, plan = self.cli()

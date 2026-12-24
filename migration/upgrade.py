@@ -18,6 +18,7 @@ from enrich import adapter
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTRACT = 'archive.transition/specification_upgrade'
+INITIALIZATION = ('archive.transition/operator_initialization', '1')
 BY = 'pkg:generic/archive-upgrade@1'
 HEX = re.compile('[0-9a-f]{64}')
 FIELDS = ('planDigest', 'sourceFingerprint', 'semanticConfigDigest', 'targetReleaseDigest', 'targetContracts', 'targetSpecification')
@@ -102,10 +103,60 @@ def git(root, *args):
     return run([os.environ.get('ARCHIVE_GIT_EXECUTABLE') or shutil.which('git') or 'git', *args], root).strip()
 
 
+def uncommitted(root):
+    """What `git status` reports. An index Door wrote holds no file times, so
+    Git compares every file's content, and git-annex's clean filter turns that
+    into most of a minute. Bytes equal to the index without the filter are
+    unchanged with it; any difference is asked again with the filter, which
+    decides, because an unlocked annexed file differs only without it."""
+    status = ('status', '--porcelain', '--untracked-files=normal')
+    unfiltered = [part for key in ('process', 'clean', 'smudge') for part in ('-c', f'filter.annex.{key}=')]
+    return git(root, *unfiltered, *status) and git(root, *status)
+
+
+def committed_manifest(root, head):
+    manifest = json.loads(git(root, 'show', head + ':archive.json'))
+    if not isinstance(manifest, dict) or not all(isinstance(manifest.get(key), str) for key in ('archive_id', 'spec')):
+        raise ValueError('committed archive manifest is malformed')
+    return manifest
+
+
+def current_reader(root, head, manifest, operator):
+    """What a no-op plan needs of an archive already at the target, without
+    exporting it: every revision of the operator, every initialization claim,
+    and the installed contracts, all at one commit.
+
+    It holds part of the archive, so it answers `operator_pin` and
+    `installed_release` and nothing else. Records are found by the exact
+    canonical bytes Door writes; a search that could not read every record is
+    refused, never taken as an absence (INV-24)."""
+    command = [os.environ.get('ARCHIVE_GIT_EXECUTABLE') or shutil.which('git') or 'git',
+               'grep', '--no-color', '--full-name', '-a', '-l', '-F',
+               '-e', f'"object_id":"{operator}"', '-e', f'"id":"{INITIALIZATION[0]}"', head, '--', 'records']
+    found = subprocess.run(command, cwd=root, env=dict(os.environ, GIT_OPTIONAL_LOCKS='0'), capture_output=True, text=True)
+    if found.returncode not in (0, 1) or found.stderr.strip():
+        raise ValueError('could not search every committed record: ' + (found.stderr.strip() or 'git grep failed'))
+    records = []
+    for name in found.stdout.splitlines():
+        record = json.loads(git(root, 'show', name))
+        if (adapter.revision_of(record) != record['revision_id']
+                or Path(name).stem != record['revision_id'].replace(':', '-')):
+            raise ValueError('committed record does not match its revision: ' + name)
+        records.append(record)
+    contracts = []
+    for name in git(root, 'ls-tree', '--name-only', head, 'contracts/').splitlines():
+        raw = (root / name).read_bytes()
+        if Path(name).name != f'sha256-{sha(raw)}.json':
+            raise ValueError('installed contract bytes do not match their digest: ' + name)
+        contracts.append(json.loads(raw))
+    return adapter.ArchiveReader.from_export(root, {
+        'snapshot': head, **manifest, 'records': records, 'contracts': contracts})
+
+
 def operator_pin(reader, operator):
     person = reader.head(operator)
     appointed = [r['id'] for record in reader.records
-                 if reader.cites(record, ('archive.transition/operator_initialization', '1'))
+                 if reader.cites(record, INITIALIZATION)
                  for r in record.get('refs', []) if r['role'] == 'appoints']
     if appointed != [operator] or person['shape'] != 'entity' or person['payload'].get('kind') != 'person':
         raise ValueError('configured operator is not the active initialized person')
@@ -173,7 +224,11 @@ def ready_checks(noop=False):
 
 
 def inspect(config_path, target, archive_command, door_command):
-    """Read evidence and ask Door; all temporary output is outside Archive."""
+    """Read evidence and ask Door; all temporary output is outside Archive.
+
+    Only a specification change needs a migration, so the committed version is
+    compared first. An archive already at the target is not exported; one at
+    another version is, in full, before Door is asked."""
     checks = [{'name': name, 'status': 'skipped', 'required': True, 'detail': 'not checked'} for name in CHECKS]
     semantic, release_digest, source, current, pins = '0' * 64, '0' * 64, '0' * 64, '', []
     state = {}
@@ -191,15 +246,23 @@ def inspect(config_path, target, archive_command, door_command):
         semantic = hashed(config)
         pins, release_digest = check('target-release', lambda: release(target))
         root = Path(config['archive'])
-        reader = check('archive-export', lambda: adapter.ArchiveReader(root, archive_command))
+        def read():
+            head = git(root, 'rev-parse', '--verify', 'HEAD^{commit}')
+            manifest = committed_manifest(root, head)
+            if manifest['spec'] == 'archive/' + target:
+                return current_reader(root, head, manifest, config['operator'])
+            return adapter.ArchiveReader(root, archive_command)
+        reader = check('archive-export', read)
+        if reader.spec == 'archive/' + target:
+            checks[CHECKS.index('archive-export')]['detail'] = 'specification already current; not exported'
         current = reader.spec.removeprefix('archive/')
         person = check('operator', lambda: operator_pin(reader, config['operator']))
         def clean():
-            if git(root, 'status', '--porcelain', '--untracked-files=normal'):
+            if uncommitted(root):
                 raise ValueError('archive worktree or index has uncommitted changes')
             head = git(root, 'rev-parse', 'HEAD')
             if reader.snapshot != head:
-                raise ValueError('archive HEAD changed during export')
+                raise ValueError('archive HEAD changed while it was read')
             return head
         head = check('clean-worktree', clean)
         source = fingerprint(reader, head, current, person, semantic, release_digest, pins)
@@ -274,6 +337,10 @@ def main(argv=None):
         if (plan['planDigest'], plan['sourceFingerprint']) != (args.plan_digest, args.source_fingerprint):
             if plan['status'] != 'noop':
                 raise ValueError('stale plan or source fingerprint; replan before applying')
+            # The retried transition's record is history a no-op plan did not read.
+            state['reader'] = adapter.ArchiveReader(state['root'], archive_command)
+            if state['reader'].snapshot != state['head']:
+                raise ValueError('archive HEAD changed after planning; refusing before mutation')
             original, manifest, draft = retry_original(plan, state, args.source_fingerprint, args.plan_digest)
             answer = door(door_command, state['root'], manifest, draft, True)
             if answer.get('retry') is not True:

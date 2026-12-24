@@ -59,6 +59,16 @@ installed bytes replace a new upgrade dry run. A blocked plan exits 1;
 ready and no-op exit 0. Failure placeholders in blocked plans are not usable
 pins: fleet must reject missing prerequisites and empty contract lists.
 
+The committed version is compared first, because only a change of
+specification needs a migration. At another version, `archive-export` is one
+complete export. At the target version nothing is exported: the plan reads,
+at one commit, the manifest, every revision of the configured operator, every
+operator initialization claim and the installed release, and
+`archive-export` is `ok` with a detail saying so. Such a no-op plan proves
+the operator, the clean worktree and the installed release bytes. It does not
+check the archive's other records; `archive doctor` and Door's full
+verification do.
+
 All exposed digests are 64 lowercase hexadecimal SHA-256 characters, without
 the `sha256:` prefix. Structured values use the adapter's RFC 8785 canonical
 JSON; file digests hash exact raw bytes. `targetContracts` sorts by `(id,
@@ -73,7 +83,8 @@ schemas, contexts and rules, not only their names.
 The source fingerprint hashes `{archiveId, head, currentSpecification,
 operator, semanticConfigDigest, targetReleaseDigest, targetContracts}`.
 `operator` is `{object_id, revision_id}` for the current active person's
-head. `head` is the exact Git commit observed by the complete archive export;
+head. `head` is the exact Git commit the plan read, by the complete export
+or, for a no-op, directly;
 the current version is bare. The normalized semantic configuration retains
 all three configuration fields. The plan digest covers every public field
 except itself, including prerequisite results.
