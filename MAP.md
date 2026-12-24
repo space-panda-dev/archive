@@ -540,6 +540,7 @@ operator and exact provenance target types before World projects its records.
 `migration/upgrade.py` exposes `archive-upgrade plan|apply` (ADR 0126), packaged
 by `flake.nix` as `.#upgrade` and linked from `.#tools`. It binds exact release
 bytes, source HEAD and operator, validates through Door and returns operational
-receipts. `migration/test_upgrade.py` exercises the detached package command
+receipts. A plan at the target version exports nothing (`current_reader`).
+`migration/test_upgrade.py` exercises the detached package command
 against synthetic real-Door archives; suite `migration`. Fleet owns services;
 this command never deploys or controls them. See [interface](docs/archive-upgrade.md).
