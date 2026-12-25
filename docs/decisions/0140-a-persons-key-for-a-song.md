@@ -102,7 +102,8 @@ batches, and keeping answers for use offline stay there.
    record, and only add fields to an answer.
 2. Part 1: a specification release with the contract, Door's checks, and
    World's; the vocabulary's entry for a key reading; and version 2 beside
-   version 1 wherever version 1 is listed.
+   version 1 in Door's and World's lists. A lead sheet still pins version 1
+   only, because that is part of its own contract.
 3. Review saves the claim through Door, as it does a title. Songbook reads it.
    Songbook has no way to write to an archive yet, and this does not add one.
 
