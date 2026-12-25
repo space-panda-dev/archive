@@ -1,0 +1,175 @@
+"""Find the bars a part keeps coming back to in a list of notes, and score a groove against a known one. Needs numpy.
+
+Notes are [onset, offset, midi] in seconds; beats and downbeats are seconds. A groove is
+{"bars": L, "div": sixteenths in a beat (3 for triplets), "m": beats in a bar, "notes": [[bar, place, length, midi, sureness]],
+ "at": [first bar of each repeat], "times": repeats, "cover": share of the song's sounding bars it explains, "agree": 0..1}.
+"""
+import json, sys
+from collections import Counter
+from math import gcd
+import numpy as np
+
+DIV = 4
+
+
+def bar_starts(beats, downs):
+    """Beat index of every full bar, and the beats in a bar."""
+    i = [int(np.argmin(np.abs(beats - t))) for t in downs]
+    gaps = np.diff(i); gaps = gaps[gaps > 0]
+    if not len(gaps): return [], 4
+    m = int(np.bincount(gaps).argmax())
+    return [a for a, z in zip(i, i[1:]) if z - a == m], m
+
+
+def on_grid(notes, beats, starts, m, div=DIV):
+    """Each bar's notes as (place, length, midi) in sixteenths. The part's usual lateness is removed first; an off
+    sixteenth may be swung as far as a triplet, so it is rounded from its own usual place."""
+    if not len(notes): return [[] for _ in starts], 0.0, .5
+    n = np.asarray(notes, float); x = np.interp(n[:, 0], beats, np.arange(len(beats))) * div
+    z = np.interp(n[:, 1], beats, np.arange(len(beats))) * div
+    even = np.abs((x + 1) % 2 - 1) < .4                      # near an eighth: these say how late the part sits
+    lag = float(np.median(((x + 1) % 2 - 1)[even])) if even.sum() > 8 else 0.
+    x -= lag; z -= lag
+    frac = x % 2; off = frac[(frac > .7) & (frac < 1.6)]
+    swing = float(np.median(off)) if len(off) > 8 else 1.
+    where = {}
+    for j, s in enumerate(starts):
+        for q in range(m): where[s + q] = (j, q)
+    bars = [[] for _ in starts]
+    for a, b, p in zip(x, z, n[:, 2]):
+        pair, f = divmod(a, 2)
+        q = int(pair) * 2 + (0 if f < swing / 2 else 1 if f < (swing + 2) / 2 else 2)
+        at = where.get(q // div)
+        if at: bars[at[0]].append((at[1] * div + q % div, max(1, int(round(b - q))), int(round(p))))
+    return bars, lag, swing / 2
+
+
+def alike(a, b):
+    """Two blocks' likeness: a shared place counts .5, the same note name there .35 more, the same octave the rest."""
+    if not a and not b: return 0.
+    pa, pb = {}, {}
+    for q, p in a: pa.setdefault(q, set()).add(p)
+    for q, p in b: pb.setdefault(q, set()).add(p)
+    same = sum(.5 + .35 * bool({p % 12 for p in pa[q]} & {p % 12 for p in pb[q]}) + .15 * bool(pa[q] & pb[q]) for q in pa if q in pb)
+    return 2 * same / (len(pa) + len(pb))
+
+
+def find(bars, m, div=DIV, near=.65, lengths=(1, 2, 4), least=4, keep=.5, prefer=.05):
+    """The block of 1, 2 or 4 bars with the most and closest repeats, voted note by note. None if nothing comes back."""
+    size = m * div; best = None; sounding = sum(bool(b) for b in bars)
+    for L in lengths:
+        flat = [[(k * size + q, p) for k in range(L) for q, _, p in bars[i + k]] for i in range(len(bars) - L + 1)]
+        for phase in range(L):
+            at = [i for i in range(phase, len(flat), L) if len(flat[i]) >= 2 * L and all(bars[i + k] for k in range(L))]
+            if len(at) < least: continue
+            S = np.array([[alike(flat[i], flat[j]) for j in at] for i in at]); np.fill_diagonal(S, 0)
+            near_by = S >= near; score = (S * near_by).sum(1)
+            s = int(score.argmax()); group = [s] + list(np.flatnonzero(near_by[s]))
+            if len(group) < least: continue
+            agree = float(S[s][near_by[s]].mean()); cover = len(group) * L / max(sounding, 1)
+            value = agree * cover ** .5 + prefer * (L > 1) + prefer * (L > 2) - .001 * phase
+            if best is None or value > best[0]: best = (value, L, [at[g] for g in group], agree, cover)
+    if best is None: return None
+    _, L, at, agree, cover = best; votes = Counter(); longs = {}; places = Counter()
+    for i in at:
+        seen = set()
+        for k in range(L):
+            for q, long, p in bars[i + k]:
+                if (k, q, p) not in seen: votes[k, q, p] += 1; longs.setdefault((k, q, p), []).append(long)
+                if (k, q) not in seen: places[k, q] += 1
+                seen |= {(k, q, p), (k, q)}
+    out = []
+    for (k, q), v in sorted(places.items()):
+        if v / len(at) < keep: continue
+        pitches = [(votes[key], key) for key in votes if key[:2] == (k, q)]; top = max(pitches)[0]
+        # A place is kept when half the repeats strike there; its pitch is the usual one, or several when several are usual.
+        for c, key in pitches:
+            if c == top and c == max(pitches)[0] or c / len(at) >= keep: out.append([k, q, int(np.median(longs[key])), key[2], round(c / len(at), 2)])
+    while L > 1:                 # four bars that say the same two bars twice are two bars
+        half = [[(k % (L // 2) * size + q, p) for k, q, _, p, _ in out if k // (L // 2) == h] for h in (0, 1)]
+        if alike(*half) < .95: break
+        L //= 2; out = [x for x in out if x[0] < L]; at = [a for i in at for a in (i, i + L)]
+    return {"bars": L, "div": div, "m": m, "notes": sorted(out), "at": sorted(at), "times": len(at), "cover": round(cover, 2), "agree": round(agree, 2)}
+
+
+def from_strength(g, onset, beats, starts, lag, swing, low=21, fps=100, keep=.25, single=True):
+    """The groove's notes read again from a reader's onset strength (frames x keys), averaged over every repeat first,
+    so that a note too faint in any one bar can still show. `lag` and `swing` are what on_grid gave."""
+    div, m, L = g["div"], g["m"], g["bars"]; idx = np.arange(len(beats)); V = np.zeros((L, m * div, onset.shape[1])); n = 0
+    for i in g["at"]:
+        if i + L > len(starts): continue
+        n += 1
+        for k in range(L):
+            q = np.arange(m * div); x = starts[i + k] * div + q + lag + np.where(q % 2, swing * 2 - 1, 0)
+            c = np.round(np.interp(x / div, idx, beats) * fps).astype(int); w = max(2, int(fps * np.median(np.diff(beats)) / div / 3))
+            for d in range(-w, w + 1): W = onset[np.clip(c + d, 0, len(onset) - 1)]; best = W if d == -w else np.maximum(best, W)
+            V[k] += best
+    V /= max(n, 1); out = []
+    for k in range(L):
+        for q in range(m * div):
+            v = V[k, q]; top = int(v.argmax())
+            for p in ([top] if single else np.flatnonzero((v >= .6 * v.max()) & (v >= np.r_[0, v[:-1]]) & (v >= np.r_[v[1:], 0]))):
+                if v[p] >= keep: out.append([k, q, 1, int(p) + low, round(float(v[p]), 2)])
+    places = sorted({(k, q) for k, q, *_ in out}); flat = [k * m * div + q for k, q in places] + [L * m * div]
+    until = {pq: flat[i + 1] - flat[i] for i, pq in enumerate(places)}
+    return {**g, "notes": [[k, q, until[k, q], p, v] for k, q, _, p, v in out]}
+
+
+def score(found, true, near=0):
+    """Right place, right note, nothing extra: F-measures of `found` against `true`, at the best bar rotation.
+    `true` notes are [bar, place, length, midi or None]. Muted hits count for place only."""
+    if not found or not found["notes"]: return {"place": 0., "note": 0., "octave": 0., "turn": 0}
+    size = true["m"] * true["div"]; A, B = found["bars"], true["bars"]; L = A * B // gcd(A, B); best = None
+    want = [(k * size + q + t * B * size, p) for t in range(L // B) for k, q, _, p, *_ in true["notes"]]
+    for turn in range(A):
+        have = [(((k + turn) % A) * size + q + t * A * size, p) for t in range(L // A) for k, q, _, p, *_ in found["notes"]]
+        def f(ok, w, h):
+            used, hit = set(), 0
+            for x in w:
+                j = next((j for j, y in enumerate(h) if j not in used and abs(x[0] - y[0]) <= near and ok(x[1], y[1])), None)
+                if j is not None: used.add(j); hit += 1
+            return round(2 * hit / max(len(w) + len(h), 1), 3)
+        places = lambda s: sorted({(q, 0) for q, _ in s})
+        r = {"place": f(lambda a, b: True, places(want), places(have)), "note": f(lambda a, b: a is not None and a % 12 == b % 12, want, have),
+             "octave": f(lambda a, b: a == b, want, have), "turn": turn}
+        if best is None or (r["note"], r["place"]) > (best["note"], best["place"]): best = r
+    return best
+
+
+NAMES = "C Db D Eb E F Gb G Ab A Bb B".split()
+
+
+def show(g):
+    if not g: return ["nothing comes back"]
+    rows = []
+    for k in range(g["bars"]):
+        cells = {}
+        for b, q, _, p, *_ in g["notes"]:
+            if b == k: cells.setdefault(q, []).append("x" if p is None else f"{NAMES[p % 12]}{p // 12 - 1}")
+        rows.append(" | ".join(" ".join("+".join(cells.get(q, ["."])).ljust(3) for q in range(s, s + g["div"])) for s in range(0, g["m"] * g["div"], g["div"])))
+    return rows
+
+
+def guess(true, key_root):
+    """The simple guess to beat: the key's home note on every eighth."""
+    return {"bars": 1, "m": true["m"], "div": true["div"], "notes": [[0, q, 2, key_root] for q in range(0, true["m"] * true["div"], 2)]}
+
+
+if __name__ == "__main__":     # groove.py SEED KNOWN.json: a made-up player; does the finder give back what was played?
+    rng = np.random.default_rng(int(sys.argv[1]) if len(sys.argv) > 1 else 0)
+    for true in json.loads(open(sys.argv[2]).read())["grooves"].values():
+        name = true["title"]
+        for miss, extra, wrong in ((0, 0, 0), (.15, .1, .1), (.3, .2, .2)):
+            beats = np.cumsum(np.r_[1, 60 / 100 * (1 + rng.normal(0, .01, 260))]); downs = beats[::4]; notes = []
+            for i in range(0, 60):
+                for k, q, long, p in true["notes"]:
+                    if k != i % 2 or p is None or rng.random() < miss: continue
+                    if 24 <= i < 36: p += 5                                   # a middle part somewhere else
+                    if rng.random() < wrong: p += int(rng.integers(1, 12))
+                    t = i * 4 + q / 4 + (.06 if q % 2 else 0) + .03
+                    a, z = np.interp([t, t + long / 4 * .9], np.arange(len(beats)), beats); notes.append([a + rng.normal(0, .012), z, p])
+                for _ in range(rng.poisson(extra * 8)):
+                    a = np.interp(i * 4 + rng.random() * 4, np.arange(len(beats)), beats); notes.append([a, a + .1, int(rng.integers(28, 52))])
+            starts, m = bar_starts(beats, downs); bars, lag, swing = on_grid(sorted(notes), beats, starts, m)
+            g = find(bars, m); print(name, (miss, extra, wrong), score(g, true), "guess", score(guess(true, 27), true), g and (g["bars"], g["times"], g["cover"], g["agree"]), round(lag, 2), round(swing, 2))
+            if miss == .15: print("\n".join(show(g)))
