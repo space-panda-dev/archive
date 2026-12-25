@@ -44,7 +44,7 @@ for k, r, b, d, a, z, name in items:
     else:
         folder, reader = SOURCE.split(":"); f = Path(folder) / f"{k}.{reader}.json"
         if not f.exists(): continue
-        notes = json.loads(f.read_text()); z = f.with_suffix(".npz"); strength = np.load(z)["onset"].astype("f4") if z.exists() else None
+        notes = json.loads(f.read_text()); saved = f.with_suffix(".npz"); strength = np.load(saved)["onset"].astype("f4") if saved.exists() else None
     if isinstance(notes, dict): notes = notes.get("notes") or []
     notes = [n for n in notes if a <= n[0] < z]
     if not notes: continue
