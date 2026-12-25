@@ -37,8 +37,9 @@ about recordings not disclosed to them ([ADR 0088](0088-bandmates.md)).
 - **The distance is no probability.** It orders the places of one hum. A
   longer hum lies further from its own song than a short one does from
   anything, so no fixed value means a match.
-- **One search at a time, over lines held in memory.** A search over twenty
-  hours of singing and bass takes two to three seconds on two threads.
+- **One search at a time, over lines held in memory.** On the laptop,
+  with two threads, a search over about fourteen hours of singing and bass
+  takes two to eight seconds: longer for a longer hum, and as more is saved.
 
 ## What is not known
 
