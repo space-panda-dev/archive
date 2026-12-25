@@ -173,11 +173,14 @@ class ProbeCommand(unittest.TestCase):
         relative = Path("content") / "sha256" / hexdigest[:2] / hexdigest[2:4] / hexdigest
         local = self.root / relative
         self.assertTrue(local.is_file())
-        # Altered bytes: bit rot in this scratch archive's own annex object.
+        # Altered bytes: bit rot in this scratch archive's own annex object. The
+        # last byte is flipped, not set: the noise is random, so one file in 256
+        # already ends in any byte chosen here.
         target = local.resolve()
         os.chmod(target.parent, 0o700)
         os.chmod(target, 0o600)
-        target.write_bytes(target.read_bytes()[:-1] + b"\x00")
+        original = target.read_bytes()
+        target.write_bytes(original[:-1] + bytes([original[-1] ^ 0xFF]))
         code, answer = self.enrich("flac", "--staging", str(self.staging))
         self.assertEqual(code, 1)
         self.assertIn("does not match its record", answer["detail"])

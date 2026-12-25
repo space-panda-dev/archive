@@ -179,15 +179,7 @@ def run_probe(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
 def stream_claims(reader: adapter.ArchiveReader, artifact: dict[str, Any]) -> list[dict[str, Any]]:
     """The current revisions of the audio_stream claims about exactly this
     Artifact revision, in export order."""
-    found = []
-    for record in reader.records:
-        if record["shape"] != "claim" or not reader.cites(record, STREAM_CONTRACT) \
-                or reader.heads.get(record["object_id"]) is not record:
-            continue
-        if any(ref.get("role") == "artifact" and ref.get("id") == artifact["object_id"]
-               and ref.get("revision_id") == artifact["revision_id"] for ref in record.get("refs", [])):
-            found.append(record)
-    return found
+    return reader.claims_about(artifact, STREAM_CONTRACT)
 
 
 def choose_stream(reader: adapter.ArchiveReader, artifact: dict[str, Any], wanted: str | None) -> dict[str, Any]:

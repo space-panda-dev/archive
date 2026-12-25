@@ -402,6 +402,11 @@ class MatchWindowsClaims(MatchWindowsCommand):
         self.assertEqual(code, 1, answer)
         self.assertIn("is damaged", answer["detail"])
 
+
+class MatchWindowsInputs(MatchWindowsCommand):
+    """Other suggestions, corpora and refusals; apart from the class above so
+    that the runner, which hands out whole classes, can run both at once."""
+
     def test_a_window_crosses_a_talk_span_inside_a_song(self) -> None:
         a, b = self.p[0] + 10 * RATE, self.p[0] + 13 * RATE
         crossing = self.suggest([self.spans[0], (self.p[0], a, "music"), (a, b, "talk"), (b, self.p[1], "music"),

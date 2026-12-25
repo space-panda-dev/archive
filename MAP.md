@@ -268,7 +268,7 @@ speed), 0069 (media by digest), 0114 (local health), 0118 (metrics).
 |---|---|
 | `relay/relay.py` | 1542 |
 | `relay/openapi.json` | 7764 |
-| `relay/tests/test_relay.py` | 1974 |
+| `relay/tests/test_relay.py` | 1987 |
 <!-- /wf:gen -->
 
 <!-- wf:gen anchors relay/relay.py#DOOR_ROUTES relay/relay.py#MEDIA_ROUTES relay/relay.py#ROUTES relay/relay.py#Relay relay/relay.py#make_handler relay/relay.py#main -->
@@ -289,7 +289,7 @@ bank. Doc: [enrich/README.md](enrich/README.md) (one section per command,
 | File | What |
 |---|---|
 | `enrich/enrich.py` | `main`: `probe`, `detect`, `match`, `match-windows` (`run_probe`, `run_detect`, `run_match`, `run_match_windows`) |
-| `enrich/adapter.py` | `propose`: a tool result to a Door proposal (ADR 0064) |
+| `enrich/adapter.py` | `propose`: a tool result to a Door proposal (ADR 0064); `ArchiveReader`, an export read through a `RecordIndex` |
 | `enrich/propose.py`, `proposers.py` | `enrich propose` (per-region runs where the whole read lacks a feature; `Context.region`, `shift_of`); `PROPOSERS` (registry at the end): bank features as claims, the bass line and vocal bleed filter (`bass_line`, `read_bass_line`, `drop_bleed`), lines built from `f0-pesto` (`build_line`), forced alignment declared and refused `not_yet` (it runs through `enrich align-lyrics`); `propose_transcript` (ADR 0104), whose `Document` the adapter admits beside its claims (`Content`), checked by `check_planned` |
 | `enrich/align.py`, `align_command.py` | `enrich align` (ADR 0116 section 6): `chart_of` (World's played bars, `beats_of`), `machine_of`, `place` (DP over played bar and beat, twelve transpositions, `Refused` when unsure), `payloads` (timed meter, chord stacks, form spans); the command reads the archive and proposes one run; tests `enrich/tests/test_align.py` (suite `enrich-tests`) |
 | `enrich/lyrics_align.py`, `aligners/align-wav2vec2/` | `enrich align-lyrics` (ADR 0085, amendment of 2026-11-27): `load_aligner` (an `archive-extractor/1` manifest outside the catalog), `run_aligner` (the extractor request plus `document`, run and checked as an extractor, nothing banked), `timed_payload` (locators and samples on the stream), `carry` (carried-by rule, per voice); the aligner program `align_wav2vec2.py` (`tokens`, `syllables_of`, `assemble`; torch only in `Model`); tests `enrich/test_lyrics_align.py` (suite `enrich`) |
@@ -358,28 +358,28 @@ shipped extractors").
 <!-- wf:gen lines enrich/README.md enrich/enrich.py enrich/adapter.py enrich/proposers.py enrich/detector.py enrich/cover.py enrich/extract.py enrich/bank.py enrich/remote.py enrich/backfill.py enrich/backfill_queue.py enrich/extractors/stems/stems.py enrich/extractors/quality/quality.py enrich/extractors/tonal/tonal.py enrich/extractors/structure/structure.py enrich/extractors/rhythm/meter.py enrich/test_bank.py docs/feature-bank.md -->
 | file | lines |
 |---|---|
-| `enrich/README.md` | 1454 |
-| `enrich/enrich.py` | 773 |
-| `enrich/adapter.py` | 646 |
+| `enrich/README.md` | 1496 |
+| `enrich/enrich.py` | 795 |
+| `enrich/adapter.py` | 690 |
 | `enrich/proposers.py` | 1358 |
 | `enrich/detector.py` | 674 |
-| `enrich/cover.py` | 1073 |
+| `enrich/cover.py` | 1074 |
 | `enrich/extract.py` | 1109 |
 | `enrich/bank.py` | 1498 |
 | `enrich/remote.py` | 720 |
-| `enrich/backfill.py` | 1393 |
+| `enrich/backfill.py` | 1396 |
 | `enrich/backfill_queue.py` | 614 |
 | `enrich/extractors/stems/stems.py` | 755 |
 | `enrich/extractors/quality/quality.py` | 1317 |
 | `enrich/extractors/tonal/tonal.py` | 993 |
 | `enrich/extractors/structure/structure.py` | 871 |
 | `enrich/extractors/rhythm/meter.py` | 821 |
-| `enrich/test_bank.py` | 1341 |
-| `docs/feature-bank.md` | 663 |
+| `enrich/test_bank.py` | 1351 |
+| `docs/feature-bank.md` | 678 |
 <!-- /wf:gen -->
 
 <!-- wf:gen anchors enrich/enrich.py#main enrich/bank.py#Catalog enrich/bank.py#Bank enrich/bank.py#check_equivalence enrich/test_bank.py#SHIPPED -->
-- `enrich/enrich.py#main`: line 662
+- `enrich/enrich.py#main`: line 674
 - `enrich/bank.py#Catalog`: line 452
 - `enrich/bank.py#Bank`: line 1106
 - `enrich/bank.py#check_equivalence`: line 909
@@ -398,8 +398,8 @@ Rules: ADR 0070; capture proposes, Door commits (INV-2).
 <!-- wf:gen lines capture/capture.py capture/test_capture.py -->
 | file | lines |
 |---|---|
-| `capture/capture.py` | 810 |
-| `capture/test_capture.py` | 975 |
+| `capture/capture.py` | 841 |
+| `capture/test_capture.py` | 1026 |
 <!-- /wf:gen -->
 
 ## documents (Python)

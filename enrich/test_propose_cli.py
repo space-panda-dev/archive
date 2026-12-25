@@ -18,8 +18,9 @@ import bank
 import propose
 import support
 from support import needs_door
+from test_beats_chords import stand_in_programs
 from test_cover import needs_essentia
-from test_propose import fill_bank, music
+from test_propose import fill_bank, music, run_extract
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
@@ -195,6 +196,29 @@ class ProposeCommand(unittest.TestCase):
         self.assertEqual([(p["name"], p["status"]) for p in answer["proposers"]],
                          [("chords-chordino", "committed"), ("chords-jiang", "failed")])
         self.assertEqual(len(self.made_by(answer["proposers"][0]["run"])), 1)
+
+    def test_all_proposes_the_others_when_one_recording_fails(self) -> None:
+        # Whichever recording `--all` reads first is the damaged one.
+        order = [r["object_id"] for r in support.export(self.root)["records"] if r["shape"] == "artifact"]
+        bad, good = sorted(("mix", "quiet"), key=lambda key: order.index(self.objects[key]["object_id"]))
+        root = self.tmp / "bank"
+        shutil.copytree(self.bank, root)
+        with patch.dict(os.environ):
+            run_extract("chords-chordino", "--content", str(self.quiet), "--bank", str(root),
+                        *stand_in_programs(self.tmp))
+        digest = adapter.digest_of({"mix": self.wav, "quiet": self.quiet}[bad].read_bytes()).removeprefix("sha256:")
+        [entry] = (root / "sha256" / digest[:2] / digest[2:4] / digest).glob(f"bank/chords-chordino/*/{bank.ENTRY}")
+        entry.write_text("{")
+        for _ in range(2):  # the failure stays, and holds nothing up again
+            code, answer = self.propose("--all", "--proposers", "chords-chordino", bank_root=root)
+            self.assertEqual((code, answer["status"]), (1, "failed"), answer)
+            by_artifact = {a["artifact"]["id"]: a for a in answer["artifacts"]}
+            self.assertEqual(by_artifact[self.objects[bad]["object_id"]]["status"], "failed")
+            self.assertTrue(by_artifact[self.objects[bad]["object_id"]]["detail"])
+            self.assertIn("1 of 2 recordings failed", answer["detail"])
+            self.assertIn(self.objects[bad]["object_id"], answer["detail"])
+            self.assertIn(by_artifact[self.objects[good]["object_id"]]["status"], ("committed", "unchanged"))
+        self.assertEqual(by_artifact[self.objects[good]["object_id"]]["status"], "unchanged")
 
     def test_refusals(self) -> None:
         completed = subprocess.run(

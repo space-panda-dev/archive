@@ -33,6 +33,10 @@ A run equivalent to a recorded one (same method, parameters, and inputs)
 proposes nothing and answers `unchanged`: history stays quiet. A new
 extractor version or a stem made again with other bits is a new key or
 digest, so a new run, whose claims sit beside the old ones.
+
+Under `--all` a recording that fails does not stop the others: each is tried,
+and the command then fails, naming those that did. Only an archive that can no
+longer be read stops it, since every later answer would rest on an old read.
 """
 
 from __future__ import annotations
@@ -53,6 +57,7 @@ import proposers  # noqa: E402
 AGENT = "pkg:generic/archive-enrich-propose@0.1.0"
 SOFTWARE = ("archive-enrich-propose", "0.1.0")
 NOTHING_PROPOSED = 3
+FAILURES_NAMED = 3  # in `detail`; `artifacts` holds every one
 STRENGTH = ("nothing_proposed", "unchanged", "predicted", "committed")
 STREAM_CONTRACT = ("archive.claim/audio_stream", "1")
 
@@ -117,6 +122,11 @@ class ProposeError(Exception):
     def __init__(self, detail: str, answer: dict[str, Any] | None = None):
         super().__init__(detail)
         self.answer = answer or {}
+
+
+class ArchiveUnread(ProposeError):
+    """The archive could not be read again after a commit: no recording's
+    fault, and nothing more can be proposed from the reader."""
 
 
 def proposer_names(text: str) -> list[str]:
@@ -223,7 +233,10 @@ def propose_one(proposer: proposers.Proposer, context: proposers.Context, reader
         return {"name": proposer.id, **region, "status": "unchanged", "run": pin(previous)}
     admission = adapter.propose(reader, run, door=args.door, staging=staging, dry_run=args.dry_run, env=env)
     if not args.dry_run:
-        reader.refresh(args.archive_command, env)
+        try:
+            reader.refresh(args.archive_command, env)
+        except adapter.AdapterError as exc:
+            raise ArchiveUnread(str(exc)) from exc
     return {"name": proposer.id, **region, "status": admission.status,
             "run": {"id": admission.run["object_id"], "revision_id": admission.run["revision_id"]},
             "claims": len(admission.outputs)}
@@ -263,10 +276,11 @@ def propose_artifact(reader: adapter.ArchiveReader, artifact: dict[str, Any], st
                                              context.sample_rate, context.sample_count, region)
                     answer["proposers"].append(propose_one(proposers.PROPOSERS[name], over, reader, artifact, stream,
                                                            args, staging, env))
-        except (ProposeError, adapter.AdapterError) as exc:
+        except (ProposeError, adapter.AdapterError, bank.BankError, OSError, ValueError) as exc:
             answer["proposers"].append({"name": name, "status": "failed"})
             answer["status"] = "failed"
-            raise ProposeError(str(exc), answer) from exc
+            kind = ArchiveUnread if isinstance(exc, ArchiveUnread) else ProposeError
+            raise kind(str(exc), answer) from exc
     answer["status"] = strongest([item["status"] for item in answer["proposers"]])
     return answer
 
@@ -293,6 +307,7 @@ def run(args: argparse.Namespace, env: dict[str, str], reader: adapter.ArchiveRe
                  if record["shape"] == "artifact" and reader.heads.get(record["object_id"]) is record]
     unprobed: list[dict[str, Any]] = []
     unexamined = 0
+    failed: list[str] = []
     for artifact in artifacts:
         artifact = reader.head(artifact["object_id"])  # the reader may have been refreshed since
         claims = stream_claims(reader, artifact)
@@ -311,9 +326,15 @@ def run(args: argparse.Namespace, env: dict[str, str], reader: adapter.ArchiveRe
             first_stream(claims, claims[0])
             answers.append(propose_artifact(reader, artifact, claims[0], names, store, args, staging, env))
         except ProposeError as exc:
-            if exc.answer:
-                answers.append(exc.answer)
-            raise ProposeError(str(exc), {"artifacts": answers}) from exc
+            answers.append({**(exc.answer or {"artifact": pin(artifact), "status": "failed"}), "detail": str(exc)})
+            if isinstance(exc, ArchiveUnread):
+                raise ArchiveUnread(str(exc), {"artifacts": answers}) from exc
+            failed.append(f"{artifact['object_id']}: {exc}")
+    if failed:
+        raise ProposeError(f"{len(failed)} of {len(answers)} recordings failed; the others were proposed. "
+                           + "; ".join(failed[:FAILURES_NAMED])
+                           + (f"; and {len(failed) - FAILURES_NAMED} more" if len(failed) > FAILURES_NAMED else ""),
+                           {"artifacts": answers, **unprobed_report(unprobed, unexamined)})
     status = strongest([answer["status"] for answer in answers])
     answer = {"status": status, "artifacts": answers}
     answer.update(unprobed_report(unprobed, unexamined))
