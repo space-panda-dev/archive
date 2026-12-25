@@ -40,7 +40,7 @@ for k, r in index.items():
         notes = json.loads(f.read_text()); z = f.with_suffix(".npz"); strength = np.load(z)["onset"].astype("f4") if z.exists() else None
     if isinstance(notes, dict): notes = notes.get("notes") or []
     if not notes: continue
-    starts, m = bar_starts(b, d); bars, lag, swing = on_grid([n[:3] for n in notes], b, starts, m); g = find(bars, m)
+    starts, m = bar_starts(b, d); bars, lag, swing = on_grid([n[:3] for n in notes], b, starts, m); g = find(bars, m, single=PART == "bass")
     title = Path(str(r.get("path"))).stem.split(" - ")[-1][:30]; t = true.get(k)
     if t and k in HELD and not held: t = None
     row = {"key": k, "title": title, "groove": g, "lag": round(lag, 2), "swing": round(swing, 2)}
