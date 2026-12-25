@@ -1012,6 +1012,48 @@ class KeyChecks(Fixture):
         verse, chorus = (s["keys"][0]["degrees"]["seventh"] for s in found["sections"])
         self.assertEqual((verse, chorus), (1, 0))
 
+    def test_a_section_says_which_degrees_leave_the_rest(self) -> None:
+        verse, chorus = "C:maj7 F:maj G:7 C:maj7 " * 3, "C:7 F:maj C:7 F:maj C:7 Bb:maj C:7 C:7"
+        found = self.heard(verse + chorus, ((0, 24), (24, 40)))
+        self.assertEqual([s["keys"][0]["sides"]["seventh"] for s in found["sections"]], ["high", "low"])
+        self.assertEqual([s["keys"][0]["differs"] for s in found["sections"]], [[], ["seventh"]])
+        self.assertEqual(self.heard(verse, ((0, 24),))["sections"][0]["keys"][0]["differs"], [])
+
+    def test_a_degree_heard_both_ways_everywhere_has_nothing_to_differ_from(self) -> None:
+        both, high = "C:maj7 F:maj C:7 C:maj C:maj7 C:7 ", "C:maj7 F:maj G:7 C:maj7 "
+        found = self.heard(both * 2 + high, ((0, 24), (24, 32)))
+        self.assertEqual([s["keys"][0]["sides"]["seventh"] for s in found["sections"]], ["both", "high"])
+        self.assertEqual([s["keys"][0]["differs"] for s in found["sections"]], [[], []])
+
+    def test_a_change_of_key_is_not_a_change_of_degree(self) -> None:
+        loop, up = "Db:maj7 Eb:min7 Ab:7 Db:maj7 ", "D:maj7 E:min7 A:7 D:maj7 "
+        found = self.heard(loop * 4 + up * 4, ((0, 32), (32, 64)))
+        self.assertEqual([s["keys"][0]["differs"] for s in found["sections"]], [[], []])
+
+    def test_a_given_key_is_measured_and_changes_nothing_heard(self) -> None:
+        chords, sections = "B:min A:maj E:maj A:maj " * 6, ((0, 24), (24, 48))
+        heard = self.heard(chords, sections)
+        self.assertNotIn((11, True), self.names(heard["key"]["keys"]))
+        found = relay.home_key.read(self.played(chords), sections, 0, 10_000, (11, True))
+        given = found.pop("given")
+        self.assertEqual(found, heard)
+        self.assertEqual((given["key"]["tonic"], given["key"]["minor"], given["key"]["mode"]), (11, True, "dorian"))
+        self.assertEqual([(s["start"], s["key"]["sides"]["third"], s["key"]["differs"]) for s in given["sections"]],
+                         [(0, "low", []), (24, "low", [])])
+
+    def test_a_given_key_is_answered_for_its_own_stretch(self) -> None:
+        self.made(self.played("B:min A:maj E:maj A:maj " * 6), [(0, 48)])
+        harness = self.harness(bank_root=self.bank, enrichment_config=self.tmp / "enrichment.json")
+        spans = [{"start": 0, "end": 48, "given": {"tonic": 11, "minor": True}}, {"start": 0, "end": 48},
+                 {"start": 60, "end": 90, "given": {"tonic": 0, "minor": False}}]
+        with patch.object(harness.relay, "media_gate"):
+            status, _, answer = harness.call("POST", self.PATH, {"spans": spans})
+        self.assertEqual(status, 200, answer)
+        given, plain, silent = answer["result"]["spans"]
+        self.assertEqual(given["given"]["key"]["mode"], "dorian")
+        self.assertNotIn("given", plain)
+        self.assertEqual((silent["key"]["reading"], silent["given"]["key"]["mode"], silent["given"]["sections"]), (None, None, []))
+
     def test_too_close_to_call_gives_both_keys(self) -> None:
         key = self.heard("A:min F:maj C:maj G:maj " * 4)["key"]
         self.assertEqual(key["reading"], "close")
@@ -1034,7 +1076,10 @@ class KeyChecks(Fixture):
 
     def test_a_malformed_request_is_refused(self) -> None:
         harness = self.harness(bank_root=self.bank, enrichment_config=self.tmp / "enrichment.json")
-        for body in ({}, {"spans": []}, {"spans": [{"start": 2, "end": 1}]}):
+        whole = {"start": 0, "end": 9}
+        given = ({"tonic": 12, "minor": True}, {"tonic": 1}, {"tonic": True, "minor": True}, {"tonic": 1, "minor": 0}, None)
+        for body in ({}, [], {"spans": 3}, {"spans": []}, {"spans": [3]}, {"spans": [{"start": 2, "end": 1}]},
+                     {"spans": [whole], "given": given[0]}, *({"spans": [{**whole, "given": key}]} for key in given)):
             with self.subTest(body=body):
                 self.assertEqual(harness.call("POST", self.PATH, body)[0], 400)
 

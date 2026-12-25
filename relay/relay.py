@@ -786,6 +786,26 @@ def named_spans(body: Any) -> list[tuple[float, float]]:
     return [(span["start"], span["end"]) for span in spans]
 
 
+def named_key_spans(body: Any) -> list[home_key.Span]:
+    """The stretches a key request names, each with the key a person gave it, if any (ADR 0140)."""
+    given: list[tuple[int, bool] | None] = []
+
+    def plain(span: Any) -> Any:
+        if not isinstance(span, dict) or "given" not in span:
+            given.append(None)
+            return span
+        key = span["given"]
+        if not (isinstance(key, dict) and set(key) == {"tonic", "minor"} and type(key["tonic"]) is int
+                and 0 <= key["tonic"] <= 11 and type(key["minor"]) is bool):
+            raise Refused("request_malformed", "a given key is {tonic, minor}: 0 to 11, C = 0, and true or false")
+        given.append((key["tonic"], key["minor"]))
+        return {name: value for name, value in span.items() if name != "given"}
+
+    if isinstance(body, dict) and isinstance(body.get("spans"), list):
+        body = {**body, "spans": [plain(span) for span in body["spans"]]}
+    return [home_key.Span(*span, key) for span, key in zip(named_spans(body), given)]
+
+
 RANGE = re.compile(r"bytes=([0-9]*)-([0-9]*)", re.ASCII)
 
 
@@ -1011,10 +1031,11 @@ class Relay(Served):
 
     def key(self, digest: str, body: Any, caller: Caller) -> dict[str, Any]:
         """The key of each named stretch of a recording and where it changes
-        (ADR 0138), from the saved chords; never a run, a request, or a claim."""
+        (ADR 0138), from the saved chords, and the same measured against a key
+        the client gives (ADR 0140); never a run, a request, or a claim."""
         if not derived.is_digest(digest):
             raise Refused("request_malformed", "content is named by its digest: sha256: and 64 hex digits")
-        spans = named_spans(body)
+        spans = named_key_spans(body)
         self.media_gate(digest, caller)
         if self.enrichment_bank is None:
             return {"status": "not_configured", "spans": None}
