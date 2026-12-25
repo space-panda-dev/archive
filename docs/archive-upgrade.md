@@ -31,9 +31,9 @@ archival data is bundled with the public command.
 
 ```sh
 PINNED_PACKAGE/bin/archive-upgrade plan --config PRIVATE_CONFIG \
-  --target 0.0.12 --json
+  --target 0.0.13 --json
 PINNED_PACKAGE/bin/archive-upgrade apply --config PRIVATE_CONFIG \
-  --target 0.0.12 --plan-digest REVIEWED_PLAN_DIGEST \
+  --target 0.0.13 --plan-digest REVIEWED_PLAN_DIGEST \
   --source-fingerprint REVIEWED_SOURCE_FINGERPRINT --json
 ```
 
@@ -47,7 +47,7 @@ PINNED_PACKAGE/bin/archive-upgrade apply --config PRIVATE_CONFIG \
 | `semanticConfigDigest` | Digest of normalized configuration |
 | `targetReleaseDigest` | Digest of the complete packaged target release manifest |
 | `targetContracts` | Complete sorted `{id, version, digest}` target catalog |
-| `currentSpecification`, `targetSpecification` | Bare versions, such as `0.0.11`, `0.0.12` |
+| `currentSpecification`, `targetSpecification` | Bare versions, such as `0.0.12`, `0.0.13` |
 | `status` | `ready`, `noop`, or `blocked` |
 | `prerequisites` | `{name, status, required, detail}` rows |
 
@@ -73,7 +73,7 @@ All exposed digests are 64 lowercase hexadecimal SHA-256 characters, without
 the `sha256:` prefix. Structured values use the adapter's RFC 8785 canonical
 JSON; file digests hash exact raw bytes. `targetContracts` sorts by `(id,
 version)` and removes only the catalog digest prefix. The release manifest
-is `{specification: "archive/0.0.12", files: [{path, sha256}]}` with files
+is `{specification: "archive/0.0.13", files: [{path, sha256}]}` with files
 sorted by repository-relative path. It contains the target `VERSION`,
 `archive-spec.md`, `context.jsonld`, `contracts.json` and every target contract
 bundle under `spec/contracts/`; each bundle's raw bytes and identity are

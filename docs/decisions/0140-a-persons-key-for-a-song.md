@@ -1,8 +1,8 @@
 # ADR 0140: A person's key for a song is a claim, and the key reader measures against it
 
-Status: proposed, 2026-12-25; parts 2 and 3 are built with this record, part 1
-is not. Merging it accepts all three. It amends ADRs [0080](0080-key-and-tuning.md) and
-[0138](0138-key-from-saved-chords.md).
+Status: accepted (operator, 2026-12-25). Parts 2 and 3 were built with this
+record; part 1 is specification 0.0.13. It amends ADRs
+[0080](0080-key-and-tuning.md) and [0138](0138-key-from-saved-chords.md).
 
 The key reader (ADR 0138) says where a take is at home, and is sometimes
 wrong. All six covers it missed on the trial are takes of one song, which the
@@ -107,7 +107,7 @@ batches, and keeping answers for use offline stay there.
 3. Review saves the claim through Door, as it does a title. Songbook reads it.
    Songbook has no way to write to an archive yet, and this does not add one.
 
-Until step 2 is released, Door refuses version 2, and no client may put a key
+Until an archive is upgraded to 0.0.13, its Door refuses version 2, and no client may put a key
 in `text` instead to get past it.
 
 ## Consequences

@@ -174,11 +174,11 @@ run by `planTransition` on today's UTC date, never on replay; pure checks in
 
 ## Spec: what every archive must satisfy, copied into each
 
-- `spec/VERSION` (current `0.0.12`); `spec/archive-spec.md`
-  is a byte copy of `spec/0.0.12/archive-spec.md`. Navigate by
+- `spec/VERSION` (current `0.0.13`); `spec/archive-spec.md`
+  is a byte copy of `spec/0.0.13/archive-spec.md`. Navigate by
   heading: `rg -n '^##' spec/archive-spec.md` (section 6, "Reading
   commands", is most of it; D-18 holds 0.0.10's contracts, D-19 0.0.11's).
-  Release notes: [0.0.12](docs/releases/0.0.12.md), [docs/releases/0.0.11.md](docs/releases/0.0.11.md),
+  Release notes: [0.0.13](docs/releases/0.0.13.md), [0.0.12](docs/releases/0.0.12.md), [docs/releases/0.0.11.md](docs/releases/0.0.11.md),
   [docs/releases/0.0.10.md](docs/releases/0.0.10.md).
 - `spec/<version>/contracts.json` lists
   `{id, version, digest}`; each digest names `spec/contracts/sha256-<hex>.json`.
@@ -187,7 +187,7 @@ run by `planTransition` on today's UTC date, never on replay; pure checks in
 <!-- wf:gen lines spec/archive-spec.md -->
 | file | lines |
 |---|---|
-| `spec/archive-spec.md` | 2862 |
+| `spec/archive-spec.md` | 2883 |
 <!-- /wf:gen -->
 
 Rules: never delete a version or a bundle an archive may cite; supersede it
@@ -229,7 +229,7 @@ full rebuild (ADR 0055).
 | `world/contributions.py` | 810 |
 | `world/documents.py` | 1285 |
 | `world/notes.py` | 1860 |
-| `world/circle.py` | 770 |
+| `world/circle.py` | 771 |
 | `world/tests/test_world.py` | 1010 |
 <!-- /wf:gen -->
 
@@ -462,7 +462,7 @@ catalog except the specification upgrade, so a new contract needs a plan step.
 <!-- wf:gen lines fixture/plan.json -->
 | file | lines |
 |---|---|
-| `fixture/plan.json` | 740 |
+| `fixture/plan.json` | 750 |
 <!-- /wf:gen -->
 
 ## Do not read

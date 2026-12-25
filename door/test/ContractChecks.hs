@@ -118,7 +118,7 @@ reviewContractProfileChecks check = do
     (either (const False) (isLeft . validateCoreContextForSpecification "archive/0.0.5") priorContext)
     ExitSuccess "" ""
   (kindCode, kindOutput, kindErrors) <- dryRun
-    (replace "archive/0.0.12" "archive/0.0.4"
+    (replace "archive/0.0.13" "archive/0.0.4"
       (replace "{\"kind\":\"person\"" "{\"kind\":\"recording_session\"" (entityDraft entity)))
   check "specification 0.0.4 refuses the later recording_session kind"
     (kindCode /= ExitSuccess && "entity kind is not defined by the core context" `contains` kindErrors)
@@ -501,7 +501,7 @@ musicAndCreditProfileChecks check = do
       && isLeft (validateCoreContextForSpecification "archive/0.0.8" context))
     ExitSuccess "" ""
   refuses "specification 0.0.8 refuses the later release kind"
-    (replace "archive/0.0.12" "archive/0.0.8" (replace "{\"kind\":\"person\"" "{\"kind\":\"release\"" (entityDraft entity)))
+    (replace "archive/0.0.13" "archive/0.0.8" (replace "{\"kind\":\"person\"" "{\"kind\":\"release\"" (entityDraft entity)))
     "entity kind is not defined by the core context"
   succeeds "specification 0.0.11 keeps the recording kind of 0.0.9"
     (replace "{\"kind\":\"person\"" "{\"kind\":\"recording\"" (entityDraft entity))
@@ -601,6 +601,7 @@ tests = fmap (testGroup "contracts") $ sequence
   , releaseOf "specification011Checks" specification011Checks
   , releaseOf "rules011Checks" rules011Checks
   , rowsOf "captureStartChecks" captureStartChecks
+  , rowsOf "tonicAndThirdChecks" tonicAndThirdChecks
   , rowsOf "contractCatalogChecks" contractCatalogChecks
   ]
 
@@ -619,3 +620,26 @@ captureStartChecks check = do
   judge "capture start refuses a zoned value labelled local" False (clock "2001-01-01T12:34:56Z" "local")
   judge "capture start refuses a local value labelled zoned" False (clock "2001-01-01T12:34:56" "zoned")
   judge "capture start refuses an unpaired clock" False (instanceOf (basis <> ["clock" .= ("local" :: Text.Text)]))
+
+-- | A key by its tonic and third alone (D-23, ADR 0140) is version 2's.
+tonicAndThirdChecks :: Recorder -> IO ()
+tonicAndThirdChecks check = do
+  first <- installedSchema "spec/contracts/sha256-2857b82a1dfe48685375035137d6f0d8cb225e821719828acedf41022bd8b352.json"
+  second <- installedSchema "spec/contracts/sha256-196441c20d7f2449a458498489c0d389e5fd9bd9f9240e4fe393d40aaadc3d7b.json"
+  let refs = [Aeson.object ["role" .= ("work" :: Text.Text), "id" .= Text.pack entity, "revision_id" .= Text.pack zeroDigest]]
+      instanceOf reading = Aeson.object
+        [ "payload" .= Aeson.object ["regions" .= [Aeson.object ["readings" .= [Aeson.object reading]]]], "refs" .= refs ]
+      judge label expected schema reading =
+        let found = validateContractInstance schema (instanceOf reading)
+        in check label ((found == Right ()) == expected) ExitSuccess (show found) ""
+      tonic = "tonic" .= (11 :: Int)
+      minor = "third" .= ("minor" :: Text.Text)
+      dorian = [tonic, "mode" .= ("dorian" :: Text.Text), "collection" .= [1, 2, 4, 6, 8, 9, 11 :: Int]]
+  judge "version 2 admits a tonic and its third" True second [tonic, minor]
+  judge "version 2 admits their source text" True second [tonic, minor, "text" .= ("Bm" :: Text.Text)]
+  judge "version 2 keeps version 1's key" True second dorian
+  judge "version 1 refuses a tonic and its third" False first [tonic, minor]
+  judge "version 2 refuses a third without a tonic" False second [minor]
+  judge "version 2 refuses a tonic alone" False second [tonic]
+  judge "version 2 refuses a third that is a mode" False second [tonic, "third" .= ("dorian" :: Text.Text)]
+  judge "version 2 refuses a third beside a mode and notes" False second (minor : dorian)

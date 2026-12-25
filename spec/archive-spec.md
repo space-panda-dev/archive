@@ -1,6 +1,6 @@
 # Archive Specification
 
-Version: 0.0.12
+Version: 0.0.13
 Status: draft
 
 This is the contract an archive is governed by. It is copied into every archive
@@ -2860,3 +2860,24 @@ source snapshot. A translating operator asserts the translation, not human
 authorship of the source grouping. Conflicting memberships, unsupported
 revision histories and missing source evidence are reported for review.
 Dates and ensemble associations are not inferred from sidecars or labels.
+
+### D-23. A key by its tonic and third (0.0.13, ADR 0140)
+
+Specification 0.0.13 adds `archive.claim/key_sequence` version 2 beside every
+0.0.12 contract with its exact bytes. The core context and layout are
+unchanged; adoption is additive under D-15. Version 1 keeps its meaning, and
+an asserter that needs none of version 2's additions MAY write either.
+
+Version 2 is version 1 (D-18) with one more form of key reading. A
+**tonic and third** is `tonic`, a pitch class, and `third`, `major` or
+`minor`, both required. It MAY carry `text` and the weight rule, as every form does, and MUST NOT carry
+`collection`, `mode`, or `spelling`: it states where the music is at home and
+which third it has, and nothing about its other notes. A reader MUST NOT read
+a collection or a mode out of it. Its `corrects` pins key sequence version 1
+or 2 Claim revisions, and `derived_from` MAY also pin version 2.
+
+A person's key for a whole song pins the `work`, has one region with one
+reading, and pins no anchor, `document`, or `run`. World projects `third` as
+`arch:key_third`. No projection chooses between two people's keys, or between
+a person's and what a machine heard. The member contracts of D-18 include
+version 2. A lead sheet's `key` still pins version 1 of either contract.

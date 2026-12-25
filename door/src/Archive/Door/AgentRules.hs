@@ -145,7 +145,7 @@ memberContracts =
   , ("archive.claim/chord_stacks", "1"), ("archive.claim/chord_stacks", "2")
   , ("archive.claim/chord_sequence", "1"), ("archive.claim/chord_sequence", "2")
   , ("archive.claim/meter_layers", "1"), ("archive.claim/meter_layers", "2")
-  , ("archive.claim/key_regions", "1"), ("archive.claim/key_sequence", "1"), ("archive.claim/tuning", "1")
+  , ("archive.claim/key_regions", "1"), ("archive.claim/key_sequence", "1"), ("archive.claim/key_sequence", "2"), ("archive.claim/tuning", "1")
   , ("archive.claim/form", "1"), ("archive.claim/form_spans", "1"), ("archive.claim/lead_sheet", "1")
   , ("archive.claim/timed_lyrics", "1"), ("archive.claim/notes", "1"), ("archive.claim/melody", "1")
   , ("archive.claim/melody_spans", "1")

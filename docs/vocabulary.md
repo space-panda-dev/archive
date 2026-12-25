@@ -350,13 +350,15 @@ reads bank entries and proposes claims from them.
 ([ADR 0079](decisions/0079-machine-harmony-claims.md))
 
 **Key reading**: a **pitch collection** (the notes a passage draws on), with
-an optional **tonic** and **mode**; or no key; or a source's text. A **key
+an optional **tonic** and **mode**; or a tonic and its **third** alone, major or
+minor; or no key; or a source's text. A **key
 sequence** holds keys over a Work's entries or sections, **key regions**
 over a recording's samples. **Tuning**: where the twelve-tone **grid** lies
 on a recording, as a reference offset in cents and **drift spans** where it
 lies elsewhere; pitch classes name the nearest step of the grid in force.
 **Spelling**: the letter names a key gives the twelve pitch classes; a view.
-([ADR 0080](decisions/0080-key-and-tuning.md))
+([ADRs 0080](decisions/0080-key-and-tuning.md) and
+[0140](decisions/0140-a-persons-key-for-a-song.md))
 
 **Form**: a Work's or document's **sections** in written order, each with
 its source's label and an optional **section kind**, with repeats, **endings**

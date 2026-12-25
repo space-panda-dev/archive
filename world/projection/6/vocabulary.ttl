@@ -392,3 +392,6 @@ arch:session_ensemble a rdf:Property ; rdfs:comment "session_ensemble 1: one org
 
 arch:translated_session a rdf:Property ; rdfs:comment "session_translation 1: the recording_session Entity revision produced from the source snapshot." .
 arch:translated_parts a rdf:Property ; rdfs:comment "session_translation 1: each produced session_parts Claim revision." .
+
+# A key by its tonic and third (ADR 0140, specification 0.0.13)
+arch:key_third a rdf:Property ; rdfs:comment "key_sequence 2: major or minor, the third of a reading that names no other notes (revision 10)." .

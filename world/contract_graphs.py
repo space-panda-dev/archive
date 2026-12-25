@@ -199,12 +199,12 @@ def _judgment(record: dict[str, Any], lookups: Lookups) -> None:
     judgments.check_judgment(view, judged_view, stream)
 
 
-def _key_sequence(record: dict[str, Any], lookups: Lookups) -> None:
+def _key_sequence(record: dict[str, Any], lookups: Lookups, version: str = "1") -> None:
     pinned_form = _one(record, "form", lookups)
     sections = None
     if pinned_form is not None and isinstance(pinned_form["payload"], dict):
         sections = len(pinned_form["payload"].get("sections", []))
-    tonality.check_key_sequence(record_view(record), _one(record, "chord_sequence", lookups), sections)
+    tonality.check_key_sequence(record_view(record), _one(record, "chord_sequence", lookups), sections, version)
 
 
 def _span_annotation(record: dict[str, Any], lookups: Lookups) -> None:
@@ -264,7 +264,7 @@ def _with_operator(check: Callable[..., Any], contract: tuple[str, str]) -> Call
                                          _operator(lookups, contract))
 
 
-# Every contract specification 0.0.10 or 0.0.11 adds, and how World re-checks it. The
+# Every contract specification 0.0.10, 0.0.11 or 0.0.13 adds, and how World re-checks it. The
 # conformance tests enumerate the catalogs against this table, so a contract
 # a release adds cannot be projected unchecked.
 RECHECKS: dict[tuple[str, str], Callable[[dict[str, Any], Lookups], Any]] = {
@@ -277,6 +277,7 @@ RECHECKS: dict[tuple[str, str], Callable[[dict[str, Any], Lookups], Any]] = {
     ("archive.claim/form_spans", "1"): lambda r, l: form.check_form_spans(
         record_view(r), _stream(r, l, ("archive.claim/form_spans", "1")), _one(r, "form", l)),
     ("archive.claim/key_sequence", "1"): _key_sequence,
+    ("archive.claim/key_sequence", "2"): lambda r, l: _key_sequence(r, l, "2"),
     ("archive.claim/key_regions", "1"): lambda r, l: tonality.check_key_regions(
         record_view(r), _stream(r, l, ("archive.claim/key_regions", "1")), _one(r, "sequence", l),
         _one(r, "tuning", l)),
@@ -553,8 +554,8 @@ INDEXES: dict[tuple[tuple[str, str], str], tuple[tuple[str | None, str], ...]] =
     (FORM_SPANS_2, "spans.*.section"): (("form", "section"),),
     (UNDERLAY, "passes.repeat"): (("form", "repeat"),),
     (("archive.claim/key_regions", "1"), "regions.*.region"): (("sequence", "region"),),
-    (("archive.claim/key_sequence", "1"), "regions.*.first"): (("chord_sequence", "entry"), ("form", "section")),
-    (("archive.claim/key_sequence", "1"), "regions.*.last"): (("chord_sequence", "entry"), ("form", "section")),
+    **{(("archive.claim/key_sequence", version), f"regions.*.{end}"): (("chord_sequence", "entry"), ("form", "section"))
+       for version in ("1", "2") for end in ("first", "last")},
     **{(version, path): ((None, "section"),) for version in (("archive.claim/form", "1"), FORM_2) for path in (
         "repeats.*.first", "repeats.*.last", "repeats.*.endings.*.first", "repeats.*.endings.*.last",
         "jumps.*.after", "jumps.*.to", "jumps.*.coda", "jumps.*.coda_from", "jumps.*.fine")},
