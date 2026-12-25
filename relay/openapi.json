@@ -1601,6 +1601,120 @@
           }
         }
       },
+      "SwingRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "spans"
+        ],
+        "properties": {
+          "spans": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "start",
+                "end"
+              ],
+              "description": "Seconds from the recording's start; end is after start.",
+              "properties": {
+                "start": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "end": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              }
+            }
+          }
+        }
+      },
+      "SwingResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "spans"
+        ],
+        "properties": {
+          "status": {
+            "enum": [
+              "ready",
+              "not_made",
+              "not_configured"
+            ]
+          },
+          "spans": {
+            "description": "One reading for each stretch asked, in the order asked; null when the rhythm is not measured.",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "start",
+                "end",
+                "reading",
+                "offbeat"
+              ],
+              "properties": {
+                "start": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "end": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "reading": {
+                  "description": "null when the beats do not say clearly, which is not the same as straight.",
+                  "enum": [
+                    "swung",
+                    "straight",
+                    null
+                  ]
+                },
+                "offbeat": {
+                  "description": "Where between two beats the offbeat falls: 0.5 is half way (straight), 0.667 a full shuffle; null when no place is clear.",
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 1
+                }
+              }
+            }
+          }
+        }
+      },
+      "SwingAnswer": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ok",
+          "archive",
+          "result"
+        ],
+        "properties": {
+          "ok": {
+            "const": true
+          },
+          "archive": {
+            "$ref": "#/components/schemas/Archive"
+          },
+          "result": {
+            "$ref": "#/components/schemas/SwingResult"
+          }
+        }
+      },
       "PracticeRequest": {
         "type": "object",
         "additionalProperties": false,
@@ -5436,6 +5550,161 @@
           },
           "405": {
             "description": "method_not_allowed; Allow names the method.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "query_too_many_rows.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "world_unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "query_timeout: World took too long.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/media/{digest}/swing": {
+      "post": {
+        "summary": "Whether stretches of a recording swing (ADR 0136)",
+        "description": "Read from the feature bank's rhythm; nothing is run, asked for, or claimed. Same gate as the listening copies. The client names the stretches, such as its takes, because no rule here chooses which are current. status is not_configured where the operator configured no enrichment and not_made when the rhythm is not measured; spans is null in both.",
+        "security": [
+          {
+            "tailnet": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "digest",
+            "in": "path",
+            "required": true,
+            "description": "The recording's content digest.",
+            "schema": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwingRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "A standard answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SwingAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "request_malformed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden_identity, forbidden_origin, or media_forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found, media_unknown_digest, or projection_not_served.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "method_not_allowed; Allow names the method.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "411": {
+            "description": "length_required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "body_too_large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "unsupported_media_type.",
             "content": {
               "application/json": {
                 "schema": {
