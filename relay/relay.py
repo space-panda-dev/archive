@@ -53,6 +53,7 @@ from world import views as view_rules  # noqa: E402
 
 import access  # noqa: E402
 import facts  # noqa: E402
+import humming  # noqa: E402
 import metrics  # noqa: E402
 import practice  # noqa: E402
 import swing  # noqa: E402
@@ -95,7 +96,8 @@ TEMPLATE_ROUTES = {
     "/exports/{key}": "GET",
 }
 ROUTES = {"/health": "GET", "/metrics": "GET", "/world/query": "POST", **{path: "POST" for path in DOOR_ROUTES},
-          "/world/views": "GET", "/world/view": "POST", "/enrich/request": "POST", "/documents/stage": "POST", "/exports": "POST",
+          "/world/views": "GET", "/world/view": "POST", "/enrich/request": "POST", "/hum": "POST",
+          "/documents/stage": "POST", "/exports": "POST",
           **TEMPLATE_ROUTES}
 TEMPLATES = [(template, re.compile(re.sub(r"\\\{([a-z]+)\\\}", "([^/?#]*)", re.escape(template))),
               re.findall(r"\{([a-z]+)\}", template)) for template in TEMPLATE_ROUTES]
@@ -741,6 +743,10 @@ class MediaIndex:
         through one either (ADR 0024)."""
         return digest in self.artifacts and digest not in self.destroyed
 
+    def served(self) -> frozenset[str]:
+        """Every content `serves` answers for."""
+        return self.artifacts - self.destroyed
+
     def operator(self) -> str | None:
         """The active operator's person. Succession is unsupported (D-7), so
         it is the one person an initialization appoints; anything else is
@@ -849,6 +855,8 @@ class Relay(Served):
                 raise ValueError("bank_parameters and enrichment_config parameters differ")
             self.enrichment_policy = policy
             self.enrichment_bank = bank.Bank(config.bank_root, catalog, parameters)
+        self.humming = None if self.enrichment_bank is None else humming.Humming(
+            self.enrichment_bank, lambda: self.media_index().served())
         self.archive_id, _ = read_archive_manifest(config.archive_root)
         self.commit, self.build = served_build()
         # The operator is the one caller who is not a member (ADR 0088).
@@ -956,6 +964,18 @@ class Relay(Served):
             return {"status": "ready", "talk": [{"start": x["start"], "end": x["end"]} for x in entry.items(output)]}
         except (bank.BankError, OSError, ValueError, KeyError) as exc:
             raise Refused("internal_error", f"the talk feature could not be read: {exc}") from None
+
+    def hum(self, body: Any, caller: Caller) -> dict[str, Any]:
+        """Where a hummed line was sung or played (ADR 0137), from the pitch
+        lines the backfill made; never a model run, a request, or a claim."""
+        if caller.capacity != "operator":
+            raise Refused("operator_only", "a hum is searched for the operator only (ADR 0137)")
+        if self.media_index().operator() != caller.agent:
+            raise Refused("media_forbidden", "World names no single active operator, so media are served to no one")
+        if self.humming is None:
+            humming.samples_of(body)
+            return {"status": "not_configured", "hum": None, "recordings": {"asked": 0, "searched": 0}, "places": []}
+        return self.humming.answer(body)
 
     def facts(self, digest: str, caller: Caller) -> dict[str, Any]:
         """What was measured of a recording (ADR 0135), from the features the
@@ -1271,6 +1291,8 @@ def make_handler(relay: Relay) -> type[BaseHTTPRequestHandler]:
                     return
                 elif route == "/enrich/request":
                     result = relay.enrichment_request(self._body(), caller)
+                elif route == "/hum":
+                    result = relay.hum(self._body(humming.MAX_BODY), caller)
                 elif route == "/world/views":
                     result = {"views": view_rules.catalogue()}
                 elif route in MEDIA_ROUTES:

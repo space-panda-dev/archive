@@ -614,6 +614,107 @@ class TalkRouteChecks(Fixture):
         self.assertEqual((status, answer["error"]["code"]), (500, "internal_error"))
 
 
+class HumRouteChecks(Fixture):
+    """Where a hum was sung or played (ADR 0137), over lines given in place of the bank's."""
+    SONG = "sha256:" + "5" * 64
+    OTHER_SONG = "sha256:" + "6" * 64
+    NOTES = [57, 60, 62, 64, 62, 60, 55, 57, 67, 64]
+
+    def setUp(self) -> None:
+        super().setUp()
+        path = self.tmp / "enrichment.json"
+        path.write_text("{}")
+        self.hums = self.harness(bank_root=self.tmp / "bank", enrichment_config=path)
+        line = lambda notes: relay.humming.hum.bins_of(np.repeat(np.array(notes, dtype=float), 5))
+        self.lines = {(self.SONG, "vocals"): line([50] * 20 + self.NOTES + [50] * 20),
+                      (self.OTHER_SONG, "bass"): line([40, 43, 41, 46] * 10)}
+        self.contents = frozenset({self.SONG, self.OTHER_SONG, "sha256:" + "7" * 64})
+
+    def hum(self, transposed: float = 3, seconds: float = 0.5) -> str:
+        t = np.arange(int(16000 * seconds)) / 16000
+        parts = [np.sin(2 * np.pi * 440 * 2 ** ((n + transposed - 69) / 12) * t) for n in self.NOTES]
+        return base64.b64encode(np.rint(np.concatenate(parts) * 9000).astype("<i2").tobytes()).decode()
+
+    def ask(self, ready: bool = True, **body: object) -> tuple[int, dict]:
+        operator = SimpleNamespace(operator=lambda: AGENT, served=lambda: self.contents)
+        lines = {key: (Path("entry"), line) for key, line in self.lines.items()}
+        self.hums.relay.humming.lines = lines if ready else None
+        with patch.object(self.hums.relay, "media_index", return_value=operator), \
+             patch.object(self.hums.relay.humming, "refresh_soon"):
+            status, _, answer = self.hums.call("POST", "/hum", {"audio": self.hum(), "sample_rate": 16000, **body})
+        return status, answer
+
+    def test_a_hum_in_another_key_finds_its_place(self) -> None:
+        status, answer = self.ask()
+        result = answer["result"]
+        self.assertEqual((status, result["status"], result["recordings"]), (200, "ready", {"asked": 3, "searched": 2}))
+        first = result["places"][0]
+        self.assertEqual((first["content"], first["part"]), (self.SONG, "vocals"))
+        self.assertAlmostEqual(first["start"], 10, delta=0.3)
+        self.assertAlmostEqual(first["end"], 15, delta=0.3)
+        self.assertLess(first["distance"], 0.1)
+
+    def test_only_the_recordings_asked_for_and_still_served_are_searched(self) -> None:
+        _, answer = self.ask(contents=[self.OTHER_SONG])
+        self.assertEqual({p["content"] for p in answer["result"]["places"]}, {self.OTHER_SONG})
+        self.contents = frozenset({self.OTHER_SONG})  # the song's content was destroyed since its line was read
+        _, answer = self.ask()
+        self.assertEqual({p["content"] for p in answer["result"]["places"]}, {self.OTHER_SONG})
+
+    def test_before_the_lines_are_read_and_without_a_pitch_it_says_so(self) -> None:
+        _, answer = self.ask(ready=False)
+        self.assertEqual((answer["result"]["status"], answer["result"]["places"]), ("preparing", []))
+        _, answer = self.ask(audio=base64.b64encode(bytes(64000)).decode())
+        self.assertEqual((answer["result"]["status"], answer["result"]["hum"]),
+                         ("no_pitch", {"seconds": 2.0, "pitched_seconds": 0}))
+
+    def test_lines_are_read_once_and_a_damaged_one_ends_nothing_else(self) -> None:
+        humming, made = self.hums.relay.humming, {}
+        entry_of = lambda store, content, part: made.get((content, part))
+        made[self.SONG, "vocals"] = SimpleNamespace(path=Path("one"))
+        made[self.OTHER_SONG, "bass"] = SimpleNamespace(path=Path("damaged"))
+        humming.contents = lambda: self.contents
+
+        def line_of(entry: SimpleNamespace) -> object:
+            if entry.path == Path("damaged"):
+                raise relay.bank.BankError("damaged")
+            return self.lines[self.SONG, "vocals"]
+        with patch.object(relay.humming.hum, "entry_of", entry_of), redirect_stderr(io.StringIO()) as said, \
+             patch.object(relay.humming.hum, "line_of", side_effect=line_of) as read:
+            humming.refresh()
+            self.assertEqual(set(humming.lines), {(self.SONG, "vocals")})
+            self.assertIn("damaged", said.getvalue())
+            read.reset_mock()
+            del made[self.OTHER_SONG, "bass"]
+            humming.refresh()
+            read.assert_not_called()
+            made[self.SONG, "vocals"].path = Path("measured again")
+            humming.refresh()
+            read.assert_called_once()
+            self.contents = frozenset()
+            humming.refresh()
+            self.assertEqual(humming.lines, {})
+
+    def test_what_is_no_hum_is_refused(self) -> None:
+        for wrong in ({"audio": "?"}, {"audio": self.hum(seconds=0.1)}, {"audio": self.hum(seconds=4.6)},
+                      {"sample_rate": 44100}, {"limit": 0}, {"contents": []}, {"contents": ["song"]}, {"keep": True}):
+            with self.subTest(wrong={k: str(v)[:20] for k, v in wrong.items()}):
+                status, answer = self.ask(**wrong)
+                self.assertEqual((status, answer["error"]["code"]), (400, "request_malformed"))
+
+    def test_a_relay_without_enrichment_says_so(self) -> None:
+        harness = self.harness()
+        with patch.object(harness.relay, "media_index", return_value=SimpleNamespace(operator=lambda: AGENT)):
+            status, _, answer = harness.call("POST", "/hum", {"audio": self.hum(), "sample_rate": 16000})
+        self.assertEqual((status, answer["result"]["status"]), (200, "not_configured"))
+
+    def test_a_member_is_refused(self) -> None:
+        with patch.object(self.hums.relay, "caller", return_value=relay.Caller(OTHER, "member")), \
+             patch.object(self.hums.relay.humming, "answer", side_effect=AssertionError("searched for a member")):
+            status, _, answer = self.hums.call("POST", "/hum", {"audio": self.hum(), "sample_rate": 16000})
+        self.assertEqual((status, answer["error"]["code"]), (403, "operator_only"))
+
+
 def bank_entry(root: Path, content: str, extractor_id: str, files: dict[str, bytes] | None = None,
                scalars: dict[str, object] | None = None, rows: list[list[float]] | None = None) -> str:
     """A whole entry as the runner leaves one, under the key the installed

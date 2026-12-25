@@ -102,6 +102,11 @@ worker is running. Missing policy or scheduler stays explicit.
 ([ADR 0134](../docs/decisions/0134-talk-by-sound.md)). The backfill makes it only
 where its own `features` or `units` list that extractor.
 
+`POST /hum` compares a hum with the vocal and bass pitch lines in the same bank
+([`humming.py`](humming.py), [ADR 0137](../docs/decisions/0137-hum-to-find.md)).
+The relay reads the lines into memory at the first hum (`preparing` until
+then) and looks for new ones every ten minutes. The hum itself is not kept.
+
 `GET /media/{digest}/facts` reads the stems' `levels`, `structure`, and
 `quality` from the same bank ([`facts.py`](facts.py),
 [ADR 0135](../docs/decisions/0135-track-copies-and-recording-facts.md)). A
@@ -150,6 +155,7 @@ versions served.
 | Route | Body | Result |
 | --- | --- | --- |
 | `POST /enrich/request` | Exact `{source, stream, region}` | Configured melody preparation status and, when ready, an exact notes pin; operator only |
+| `POST /hum` | `{audio, sample_rate, contents?, limit?}`: 1.5 to 45 seconds of 16-bit mono samples at 16 kHz, as base64 | `{status, hum, recordings, places}`: where the hum was sung or played, closest first, each `{content, part, start, end, distance}`; `status` is `ready`, `preparing`, `no_pitch`, or `not_configured`; operator only (ADR 0137) |
 | `GET /health` | | `{healthy, writes, door, world, commit, build}`; 503 unless Door and World both answer |
 | `GET /metrics` | | the Prometheus text format, operator or local probe only ([ADR 0118](../docs/decisions/0118-relay-metrics.md)) |
 | `POST /world/query` | `{"query": sparql, "projection": n}` | `{snapshot, projection, media_type, data}`: SPARQL Results JSON or N-Triples |

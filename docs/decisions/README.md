@@ -148,3 +148,4 @@ matters belong in [open-questions.md](../open-questions.md), not here.
 | [0134](0134-talk-by-sound.md) | Where people talk is suggested by the sound, from a regenerable feature, and never claimed (proposed) |
 | [0135](0135-track-copies-and-recording-facts.md) | Separated tracks and practice renders have small copies, and a route answers what was measured of a recording (proposed) |
 | [0136](0136-swing-from-saved-beats.md) | Whether a take swings is read from its saved beats, for the stretches a client names, and never claimed (proposed) |
+| [0137](0137-hum-to-find.md) | A hum finds where a line was sung or played, from the saved pitch lines, and is not kept (proposed) |
