@@ -623,7 +623,9 @@ what each changed:
 - `vocal-contour` 2 turns each quiet 30-second context up in the same way
   before its models hear it, and runs RMVPE and RWBD only on the 20-second
   targets where PESTO's voicing leaves them something to change; each window
-  of its provenance says which ran.
+  of its provenance says which ran. RMVPE runs once for both uses, on the
+  context that begins 5 seconds before the target, so moving pitch differs
+  slightly from version 1 even where the audio is loud.
 - `quality` 2 scaled the detectors' frames with the sample rate and
   dropped quantisation-level bursts; 3 reports
   clipping only at full scale or as long flat runs at the recording's own

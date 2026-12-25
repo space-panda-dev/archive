@@ -34,8 +34,8 @@ class Models:
     def __init__(self, config): pass
     def pitch(self, audio, rows):
         return np.full(rows,440.),np.full(rows,.9)
-    def moving_pitch(self, audio): return np.full(len(audio)//160+1,440.)
-    def boundaries(self, audio): return [1., 2., 6., 12.]
+    def moving_pitch(self, audio): return np.full(len(audio)//240+1,440.)
+    def boundaries(self, audio, f0): return [1., 2., 6., 12.]
 p.Models = Models
 # Only external provisioning checks are bypassed; real decode/window/core/write.
 p.settings = lambda values: values
@@ -113,9 +113,9 @@ class VocalExtractor(unittest.TestCase):
                 return numpy.full(rows, 220.), numpy.full(rows, .9)
 
             def moving_pitch(self, given):
-                return numpy.full(len(given) // 160 + 1, 220.)
+                return numpy.full(len(given) // 240 + 1, 220.)
 
-            def boundaries(self, given):
+            def boundaries(self, given, f0):
                 heard.append(given)
                 return []
 
@@ -152,9 +152,9 @@ class VocalExtractor(unittest.TestCase):
 
             def moving_pitch(self, given):
                 self.ran.append((self.target, 'rmvpe'))
-                return numpy.full(len(given) // 160 + 1, 333.)
+                return numpy.full(len(given) // 240 + 1, 333.)
 
-            def boundaries(self, given):
+            def boundaries(self, given, f0):
                 self.ran.append((self.target, 'rwbd'))
                 return numpy.arange(0, 30, .33).tolist()
 
@@ -163,17 +163,41 @@ class VocalExtractor(unittest.TestCase):
         with patch.object(program.core, 'needs', lambda gesture: (True, True)):
             whole = program.measure(str(audio), always)
         self.assertEqual(len(always.ran), 10)
-        self.assertEqual(chosen.ran, [(1, 'rwbd'), (2, 'rmvpe'), (3, 'rmvpe'), (3, 'rwbd'), (4, 'rmvpe'), (4, 'rwbd')])
+        self.assertEqual(chosen.ran, [(1, 'rmvpe'), (1, 'rwbd'), (2, 'rmvpe'), (3, 'rmvpe'), (3, 'rwbd'), (4, 'rmvpe'), (4, 'rwbd')])
         for name in ('new_render_midi', 'voiced', 'held', 'confidence'):
             numpy.testing.assert_array_equal(got['frames'][name], whole['frames'][name], err_msg=name)
         self.assertEqual((got['notes'], got['attacks']), (whole['notes'], whole['attacks']))
         self.assertTrue(got['notes'] and got['attacks'])
         windows = got['windows']
-        self.assertEqual([w['rmvpe'] == program.RUN for w in windows], [False, False, True, True, True])
+        self.assertEqual([w['rmvpe'] == program.RUN for w in windows], [False, True, True, True, True])
         self.assertEqual([w['rwbd'] == program.RUN for w in windows], [False, True, False, True, True])
         self.assertEqual(windows[0]['rmvpe'], program.NOT_NEEDED)
         # The context of a model that did not run is not claimed to have been heard.
-        self.assertEqual(['boundary_context' in w for w in windows], [False, True, False, True, True])
+        self.assertEqual(['boundary_context' in w for w in windows], [False, True, True, True, True])
+
+    def test_the_second_pitch_is_read_from_the_target_not_from_the_start_of_its_context(self):
+        import numpy
+        directory = Path(tempfile.mkdtemp(prefix='bank-vocal-'))
+        self.addCleanup(shutil.rmtree, directory, True)
+        audio = support.sine_wav(directory / 'tone.wav', 16000, '45')
+
+        class Models:
+            """PESTO hears a glide everywhere; RMVPE's row k of a context is 200 + k / 10 Hz."""
+            def pitch(self, given, rows):
+                return 220 * 2 ** (numpy.arange(rows) / 200 % 1), numpy.full(rows, .9)
+
+            def moving_pitch(self, given):
+                return 200 + numpy.arange(len(given) // 240 + 1) / 10
+
+            def boundaries(self, given, f0):
+                self.given = f0
+                return []
+
+        frames = program.measure(str(audio), Models())['frames']
+        for start, before in ((0, 0), (20, 5), (40, 5)):
+            rows = numpy.flatnonzero(frames['replacement'][start * 100:(start + 20) * 100])
+            self.assertTrue(len(rows))
+            numpy.testing.assert_allclose(frames['rmvpe_f0_hz'][start * 100 + rows], 200 + (rows + before * 100) / 10)
 
     def test_import_preserves_matcher_thread_policy_and_does_not_load_numpy(self):
         # Start without NumPy or cover imported: adapter discovery must not

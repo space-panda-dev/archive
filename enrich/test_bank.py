@@ -114,9 +114,9 @@ SPOOL_CAPABILITY = r"[A-Za-z0-9._-]+@[A-Za-z0-9.]+"
 # digest here. Nothing else catches an edit that keeps the key.
 SHIPPED = {
     # vocal-contour version 2: a quiet context is turned up before the models hear it, and a
-    # model that cannot change a target is not run on it.
+    # model that cannot change a target is not run on it; RMVPE runs once a target, not twice.
     "vocal-contour": {"version": "2",
-                      "code": "sha256:46ed992bbb1e15b9b959621d37de1beffae4d847ee5530e67227432a2c08c52d",
+                      "code": "sha256:3e59ff99df10b25f817ec24ea9907eac9ffbdf0c7dfe4abb8fb6f57bffc8c3c7",
                       "outside": {"pesto_fast.py": "sha256:e885a45eda85c76403e14c983cc96d33f244c1aa31c81739b1b976261d202dac",
                                   "vocal_contour.py": "sha256:0b9adff6e7e0ea3c902719e6b1d495c51a57b49c04ccc35c299ff30156dc7774"}},
     "frames": {"version": "1",

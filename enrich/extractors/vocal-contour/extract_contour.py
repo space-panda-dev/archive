@@ -3,7 +3,8 @@
 
 External model trees and weights are operator provisioned, checked before import,
 and never downloaded. Each 20s target gets its own forward 30s pitch context
-and a separate RWBD context beginning 5s before the target (clamped at zero).
+for PESTO, and a separate context for RMVPE and RWBD beginning 5s before the
+target (clamped at zero).
 Tail model contexts are zero padded to30s; only actual target samples produce
 rows or note events (the last partial10ms target row is zero padded). Regions have their own declared window origin, not whole-run
 context equivalence. Audio is decoded again because frames lacks waveform.
@@ -24,6 +25,12 @@ held, confidence, notes and attacks are what they would be with it. Its window
 in the provenance says so under `rmvpe` and `rwbd`; what is lost is the list of
 boundaries that would have been proposed and rejected there. PESTO itself is
 computed by pesto_fast.
+
+RWBD needs RMVPE's pitch of its own context, so version 2 takes the moving
+pitch from that same run. Version 1 ran RMVPE again on the pitch context, for
+twice the work; the boundaries proposed are the same, and moving pitch differs
+slightly because RMVPE hears its whole context (here 5s on either side of the
+target, where the pitch context has 10s after it and nothing before).
 """
 from __future__ import annotations
 import hashlib
@@ -175,20 +182,22 @@ class Models:
         """PESTO's pitch in Hz and confidence, of the context's first rows."""
         return self.pesto(audio, rows)
 
-    def moving_pitch(self, audio: np.ndarray) -> np.ndarray:
-        with self.torch.inference_mode():
-            return np.asarray(self.rmvpe.infer_from_audio(audio, thred=.03))
-
-    def boundaries(self, audio24k: np.ndarray) -> list[float]:
+    def moving_pitch(self, audio24k: np.ndarray) -> np.ndarray:
+        """RMVPE's pitch in Hz, one row per 10 ms, 0 where it hears none."""
         import librosa
+        with self.torch.inference_mode():
+            heard = librosa.resample(audio24k, orig_sr=24000, target_sr=16000)
+            return np.asarray(self.rmvpe.infer_from_audio(heard, thred=.03))
+
+    def boundaries(self, audio24k: np.ndarray, f0: np.ndarray) -> list[float]:
+        """RWBD's word boundaries in seconds, given the audio's `moving_pitch`."""
         torch, hp, wh, pu = self.torch, self.hp, self.wh, self.pu
         with torch.inference_mode():
-            f0 = self.rmvpe.infer_from_audio(librosa.resample(audio24k, orig_sr=24000, target_sr=16000), thred=.03)
             mel = self.melnet(torch.tensor(audio24k).unsqueeze(0))
             real = mel.shape[1]
             rows = int(np.ceil(real / hp['frames_multiple']) * hp['frames_multiple'])
             mel = torch.nn.functional.pad(mel, (0, 0, 0, rows - real))
-            f = pu.resample_align_curve(np.asarray(f0), .01, hp['hop_size'] / hp['audio_sample_rate'], align_length=rows)
+            f = pu.resample_align_curve(f0, .01, hp['hop_size'] / hp['audio_sample_rate'], align_length=rows)
             norm, uv = pu.norm_interp_f0(f)
             nf, uvt = torch.tensor(norm).unsqueeze(0), torch.tensor(uv).long().unsqueeze(0)
             coarse = pu.f0_to_coarse(pu.denorm_f0(nf, uvt))
@@ -228,20 +237,26 @@ def aligned(x: np.ndarray, n: int) -> np.ndarray:
     return out
 
 
-def boundaries_of(path: str, start: int, samples: int, models: Models) -> tuple[list[float], dict[str, Any]]:
-    """The word boundaries inside the target of `samples` (at 16 kHz) from
-    `start`, in seconds from its start, and the provenance of their context."""
+def second_reading(path: str, start: int, samples: int, joined: bool,
+                   models: Models) -> tuple[np.ndarray, list[float], dict[str, Any]]:
+    """RMVPE's pitch from the target's start, the word boundaries inside the
+    target of `samples` (at 16 kHz) in seconds from its start when `joined`
+    asks for them, and the provenance of the context both were read from."""
     context_start = max(0, start - 5)
+    before = start - context_start
     decoded = decode(path, context_start, 30, 24000)
     gain = gain_of(decoded, 24000)
     audio = turned_up(np.pad(decoded, (0, 30 * 24000 - len(decoded))), gain)
-    word = [t + context_start - start for t in models.boundaries(audio)
-            if 0 <= t + context_start - start < samples / 16000]
-    return word, dict(rwbd=RUN, boundary_context=[context_start, context_start + len(decoded) / 24000],
-                      boundary_context_decoded_samples=len(decoded),
-                      boundary_decoded_pcm_sha256=hashlib.sha256(decoded.tobytes()).hexdigest(),
-                      boundary_padded_samples=len(audio), boundary_gain_db=gain,
-                      boundary_pcm_sha256=hashlib.sha256(audio.tobytes()).hexdigest())
+    pitch = models.moving_pitch(audio)
+    word = [t - before for t in models.boundaries(audio, pitch)
+            if 0 <= t - before < samples / 16000] if joined else []
+    return pitch[before * 100:], word, dict(
+        rmvpe=RUN, rwbd=RUN if joined else NOT_NEEDED,
+        boundary_context=[context_start, context_start + len(decoded) / 24000],
+        boundary_context_decoded_samples=len(decoded),
+        boundary_decoded_pcm_sha256=hashlib.sha256(decoded.tobytes()).hexdigest(),
+        boundary_padded_samples=len(audio), boundary_gain_db=gain,
+        boundary_pcm_sha256=hashlib.sha256(audio.tobytes()).hexdigest())
 
 
 def measure(path: str, models: Models) -> dict[str, Any]:
@@ -262,9 +277,10 @@ def measure(path: str, models: Models) -> dict[str, Any]:
         padded = np.pad(target, (0, n * 160 - len(target)))
         gesture = core.segment(aligned(f, n), aligned(c, n), levels(audio, n), padded)
         moving, joined = core.needs(gesture)
-        r = aligned(models.moving_pitch(heard), n) if moving else np.zeros(n)
-        word, boundary = boundaries_of(path, start, len(target), models) if joined else ([], {'rwbd': NOT_NEEDED})
-        result = core.read(gesture, r, word)
+        r, word, second = np.zeros(n), [], {'rmvpe': NOT_NEEDED, 'rwbd': NOT_NEEDED}
+        if moving or joined:
+            r, word, second = second_reading(path, start, len(target), joined, models)
+        result = core.read(gesture, aligned(r, n), word)
         result['frames']['confidence'] = result['gesture']['confidence']
         frame_parts.append(result['frames'])
         for event in result['attacks']['proposals']:
@@ -278,7 +294,7 @@ def measure(path: str, models: Models) -> dict[str, Any]:
                             pitch_decoded_pcm_sha256=hashlib.sha256(decoded_audio.tobytes()).hexdigest(),
                             pitch_padded_samples=len(audio), pitch_gain_db=pitch_gain,
                             pitch_pcm_sha256=hashlib.sha256(heard.tobytes()).hexdigest(),
-                            rmvpe=RUN if moving else NOT_NEEDED, **boundary,
+                            **second,
                             gesture=result.get('gesture'), note_reading=result['note_reading'], attacks=result['attacks']))
         start += 20
         if len(target) < 20 * 16000:

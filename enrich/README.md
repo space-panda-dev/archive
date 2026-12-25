@@ -753,13 +753,14 @@ instrument bleed; neither its label nor a boundary proposal proves lead-voice
 identity or a correct note.
 
 The extractor runs fixed 20-second targets, pitch context from each target's
-start for up to 30 seconds, and separate 30-second boundary context beginning
-five seconds earlier (clamped at the recording start). Tail model contexts are zero-padded to 30 seconds; their decoded and padded
+start for up to 30 seconds for PESTO, and a separate 30-second context beginning
+five seconds earlier (clamped at the recording start) for RMVPE and RWBD, which
+share one run of RMVPE. Tail model contexts are zero-padded to 30 seconds; their decoded and padded
 lengths and PCM digests are both recorded. A quiet context is turned up before
 the models hear it, as [`f0-pesto` does](../docs/feature-bank.md), and its gain
-is recorded. PESTO alone decides what is voiced and held, so RMVPE runs only on
-a target with a voiced row that is not held, and RWBD only on one with a voiced
-run of at least seven rows; elsewhere neither could change the reading, and the
+is recorded. PESTO alone decides what is voiced and held, so RWBD runs only on
+a target with a voiced run of at least seven rows, and RMVPE only on one of those
+or one with a voiced row that is not held; elsewhere neither could change the reading, and the
 window's `rmvpe` and `rwbd` say it was not run. Only actual target audio contributes
 notes. Region windows start relative to the supplied region, so a
 region is not declared equivalent to a whole-recording run. Window edges and
