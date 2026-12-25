@@ -51,7 +51,7 @@ for k, r in index.items():
     rows.append(row)
 out = Path(f"run-{PART}-{SOURCE.split(':')[-1]}.json"); out.write_text(json.dumps(rows))
 for w in sorted(rows, key=lambda w: -(w["groove"] or {"cover": 0})["cover"]):
-    g = w["groove"]; print(w["key"][:6], w["title"].ljust(31), f"{g['bars']} bars x{g['times']} cover {g['cover']:.0%} agree {g['agree']:.2f} swing {w['swing']}" if g else "nothing comes back")
+    g = w["groove"]; print(w["key"][:6], w["title"].ljust(31), f"{g['bars']} bars x{g['times']} cover {g['cover']:.0%} agree {g['agree']:.2f} swing {w['swing']} moves {len(set(g['moved'])) - 1}" if g else "nothing comes back")
     if "score" in w:
         for n, s in w["score"].items(): print("      ", n, s)
         print("       guess", w["guess"]); [print("         ", x) for x in show(g)]
