@@ -68,11 +68,12 @@ def closest(a, b, moves):
     return best, by
 
 
-def vote(bars, m, L, group, div=DIV, keep=.5, single=False):
+def vote(bars, m, L, group, div=DIV, keep=.5, single=False, settle=True):
     """The notes most of the repeats share. `group` holds [first bar, half steps to move it]."""
     votes = Counter(); longs = {}; places = Counter()
     usual = Counter(d % 12 for _, d in group).most_common(1)[0][0]       # write it where it is played most often
     home = Counter(d for _, d in group if d % 12 == usual).most_common(1)[0][0]
+    if not settle: home = 0
     group = sorted((i, d - home) for i, d in group); at = [i for i, _ in group]
     for i, d in group:
         seen = set()
@@ -126,7 +127,7 @@ def halves(bars, m, g, div=DIV, single=False):
     that makes the same mistake every time also scores well here."""
     group = list(zip(g["at"], g.get("moved") or [0] * len(g["at"])))
     if len(group) < 6: return None
-    a, b = ({"bars": g["bars"], "m": m, "div": div, "notes": vote(bars, m, g["bars"], [(i, -d) for i, d in x], div, single=single)[0]} for x in (group[::2], group[1::2]))
+    a, b = ({"bars": g["bars"], "m": m, "div": div, "notes": vote(bars, m, g["bars"], [(i, -d) for i, d in x], div, single=single, settle=False)[0]} for x in (group[::2], group[1::2]))
     return score(a, b)["note"] if a["notes"] and b["notes"] else 0.
 
 
