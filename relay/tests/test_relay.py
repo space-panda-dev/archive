@@ -935,6 +935,116 @@ class SwingChecks(Fixture):
         self.assertEqual((status, answer["error"]["code"]), (500, "internal_error"))
 
 
+class KeyChecks(Fixture):
+    """What key a stretch is in and where it changes, from the bank's chords (ADR 0138)."""
+    DIGEST = "sha256:" + "7" * 64
+    PATH = f"/media/{DIGEST}/key"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.bank = self.tmp / "bank"
+        (self.tmp / "enrichment.json").write_text("{}")
+
+    @staticmethod
+    def played(chords: str, each: float = 2.0, start: float = 0.0) -> list[tuple[float, float, str]]:
+        return [(start + i * each, start + (i + 1) * each, label) for i, label in enumerate(chords.split())]
+
+    def heard(self, chords: str, sections: tuple = (), each: float = 2.0) -> dict:
+        return relay.home_key.read(self.played(chords, each), sections, 0, 10_000)
+
+    def names(self, keys: list[dict]) -> list[tuple[int, bool]]:
+        return [(key["tonic"], key["minor"]) for key in keys]
+
+    def ask(self, *spans: tuple[float, float], **options) -> dict:
+        options = options or {"bank_root": self.bank, "enrichment_config": self.tmp / "enrichment.json"}
+        harness = self.harness(**options)
+        with patch.object(harness.relay, "media_gate"):
+            status, _, answer = harness.call("POST", self.PATH, {"spans": [{"start": a, "end": b} for a, b in spans]})
+        self.assertEqual(status, 200, answer)
+        return answer["result"]
+
+    def made(self, chords: list[tuple[float, float, str]], sections: list[tuple[float, float]] | None = None) -> None:
+        def spans(items: list[dict]) -> bytes:
+            return json.dumps(items).encode()
+        bank_entry(self.bank, self.DIGEST, "chords-jiang",
+                   {"chords": spans([{"start": a, "end": b, "label": label, "value": 1} for a, b, label in chords])})
+        if sections is not None:
+            bank_entry(self.bank, self.DIGEST, "structure",
+                       {"sections": spans([{"start": a, "end": b, "label": "A", "value": 1} for a, b in sections])})
+
+    def test_each_stretch_is_read_by_itself_and_in_the_order_asked(self) -> None:
+        minor, major = "A:min D:min7 E:7 A:min " * 4, "C:maj F:maj G:7 C:maj " * 4
+        self.made(self.played(minor) + self.played(major, start=100), [(0, 32), (100, 132)])
+        found = self.ask((100, 132), (0, 32))
+        self.assertEqual(found["status"], "ready")
+        self.assertEqual([(s["start"], s["key"]["reading"], self.names(s["key"]["keys"])) for s in found["spans"]],
+                         [(100, "clear", [(0, False)]), (0, "clear", [(9, True)])])
+        self.assertEqual([(s["start"], s["end"]) for s in found["spans"][1]["sections"]], [(0, 32)])
+
+    def test_a_minor_song_is_not_its_relative_major(self) -> None:
+        for chords, tonic, mode in (("A:min D:min7 E:7 A:min " * 4, 9, "harmonic minor"),
+                                    ("D:min C:maj D:min G:maj " * 4 + "D:min", 2, "dorian")):
+            with self.subTest(chords[:20]):
+                key = self.heard(chords)["key"]
+                self.assertEqual(self.names(key["keys"]), [(tonic, True)])
+                self.assertEqual(key["keys"][0]["mode"], mode)
+
+    def test_a_dominant_seventh_can_be_home(self) -> None:
+        key = self.heard("C:7 C:7 Bb:maj F:maj C:7 C:7 G:min7 F:maj C:7 " * 3, each=4)["key"]
+        self.assertEqual(self.names(key["keys"]), [(0, False)])
+        self.assertEqual(key["keys"][0]["mode"], "mixolydian")
+        self.assertEqual(key["keys"][0]["degrees"]["seventh"], 0)
+
+    def test_a_dominant_seventh_that_resolves_is_not_home(self) -> None:
+        self.assertEqual(self.names(self.heard("F:maj Bb:maj C:7 F:maj " * 4)["key"]["keys"]), [(5, False)])
+
+    def test_a_change_of_key_is_found_where_it_happens(self) -> None:
+        loop, up = "Db:maj7 Eb:min7 Ab:7 Db:maj7 ", "D:maj7 E:min7 A:7 D:maj7 "
+        regions = self.heard(loop * 4 + up * 4)["regions"]
+        self.assertEqual([(r["start"], self.names(r["keys"])) for r in regions], [(0, [(1, False)]), (32, [(2, False)])])
+
+    def test_a_borrowed_chord_is_no_change_of_key(self) -> None:
+        self.assertEqual(len(self.heard("C:maj F:maj F:min C:maj D:7 G:7 C:maj Bb:maj C:maj " * 3)["regions"]), 1)
+
+    def test_the_seventh_is_read_section_by_section(self) -> None:
+        found = self.heard("C:maj7 F:maj G:7 C:maj7 " * 3 + "C:7 F:maj C:7 F:maj C:7 Bb:maj C:7 C:7", ((0, 24), (24, 40)))
+        self.assertEqual(self.names(found["key"]["keys"]), [(0, False)])
+        verse, chorus = (s["keys"][0]["degrees"]["seventh"] for s in found["sections"])
+        self.assertEqual((verse, chorus), (1, 0))
+
+    def test_too_close_to_call_gives_both_keys(self) -> None:
+        key = self.heard("A:min F:maj C:maj G:maj " * 4)["key"]
+        self.assertEqual(key["reading"], "close")
+        self.assertEqual(set(self.names(key["keys"])), {(0, False), (9, True)})
+
+    def test_too_few_chords_is_null(self) -> None:
+        for chords in ("", "N N N N N N", "C:maj G:7 C:maj", "C:maj C:maj C:maj C:maj C:maj"):
+            with self.subTest(chords):
+                self.assertEqual(self.heard(chords), {"key": {"reading": None, "keys": []}, "regions": [], "sections": []})
+
+    def test_without_sections_the_chords_still_answer(self) -> None:
+        self.made(self.played("C:maj F:maj G:7 C:maj " * 4))
+        [found] = self.ask((0, 32))["spans"]
+        self.assertEqual((found["key"]["reading"], found["sections"]), ("clear", []))
+
+    def test_chords_not_measured_is_null(self) -> None:
+        self.assertEqual(self.ask((0, 60)), {"status": "not_made", "spans": None})
+        self.assertFalse((self.bank / relay.bank.REQUESTS).exists())
+        self.assertEqual(self.ask((0, 60), bank_root=None), {"status": "not_configured", "spans": None})
+
+    def test_a_malformed_request_is_refused(self) -> None:
+        harness = self.harness(bank_root=self.bank, enrichment_config=self.tmp / "enrichment.json")
+        for body in ({}, {"spans": []}, {"spans": [{"start": 2, "end": 1}]}):
+            with self.subTest(body=body):
+                self.assertEqual(harness.call("POST", self.PATH, body)[0], 400)
+
+    def test_nothing_is_read_before_the_gate(self) -> None:
+        harness = self.harness(bank_root=self.bank, enrichment_config=self.tmp / "enrichment.json")
+        with patch.object(harness.relay, "media_gate", side_effect=relay.Refused("media_forbidden", "no")), \
+             patch.object(relay.home_key, "of", side_effect=AssertionError("read past the gate")):
+            self.assertEqual(harness.call("POST", self.PATH, {"spans": [{"start": 0, "end": 1}]})[0], 403)
+
+
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "ffmpeg makes the copies")
 class SmallCopyChecks(Fixture):
     """The small copies of tracks and practice renders (ADR 0135)."""

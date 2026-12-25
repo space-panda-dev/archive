@@ -256,6 +256,8 @@ against `door/service.schema.json`.
 `HumRouteChecks` in `test_relay.py`; ADR 0137).
 `relay/swing.py` reads whether a stretch swings from the saved `rhythm`, for `POST /media/{digest}/swing`
 (`SwingChecks` in `test_relay.py`; ADR 0136).
+`relay/home_key.py` reads a stretch's key, its changes, and its degrees from the saved chords, for
+`POST /media/{digest}/key` (`KeyChecks` in `test_relay.py`; ADR 0138).
 `relay/practice.py` serves stems and runs renderers; `relay/practice_rubberband.py`
 is the renderer `practice-rubberband` (ADR 0089; tests `relay/tests/test_practice_rubberband.py`).
 Rules: ADR 0054 (Door service), 0056, 0060 (interface and role), 0063 (read
@@ -264,18 +266,18 @@ speed), 0069 (media by digest), 0114 (local health), 0118 (metrics).
 <!-- wf:gen lines relay/relay.py relay/openapi.json relay/tests/test_relay.py -->
 | file | lines |
 |---|---|
-| `relay/relay.py` | 1502 |
-| `relay/openapi.json` | 7168 |
-| `relay/tests/test_relay.py` | 1819 |
+| `relay/relay.py` | 1521 |
+| `relay/openapi.json` | 7605 |
+| `relay/tests/test_relay.py` | 1929 |
 <!-- /wf:gen -->
 
 <!-- wf:gen anchors relay/relay.py#DOOR_ROUTES relay/relay.py#MEDIA_ROUTES relay/relay.py#ROUTES relay/relay.py#Relay relay/relay.py#make_handler relay/relay.py#main -->
-- `relay/relay.py#DOOR_ROUTES`: line 74
-- `relay/relay.py#MEDIA_ROUTES`: line 81
-- `relay/relay.py#ROUTES`: line 98
-- `relay/relay.py#Relay`: line 836
-- `relay/relay.py#make_handler`: line 1164
-- `relay/relay.py#main`: line 1488
+- `relay/relay.py#DOOR_ROUTES`: line 75
+- `relay/relay.py#MEDIA_ROUTES`: line 82
+- `relay/relay.py#ROUTES`: line 100
+- `relay/relay.py#Relay`: line 838
+- `relay/relay.py#make_handler`: line 1181
+- `relay/relay.py#main`: line 1507
 <!-- /wf:gen -->
 
 ## enrich (Python)

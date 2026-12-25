@@ -117,6 +117,14 @@ from the saved `rhythm` ([`swing.py`](swing.py),
 [ADR 0136](../docs/decisions/0136-swing-from-saved-beats.md)). A `reading` of
 null means the beats do not say clearly, not that they are straight.
 
+`POST /media/{digest}/key` says what key each stretch it is given is in, where
+the key changes, and which 3rd, 7th, and other degrees each section uses, from
+the saved chords ([`home_key.py`](home_key.py),
+[ADR 0138](../docs/decisions/0138-key-from-saved-chords.md)). A `reading` of
+`close` is too close to call and gives two keys: show both or neither. In
+`degrees`, 1 is always the higher version (a major 3rd, a raised 7th), 0 always
+the lower, and null not heard enough to say.
+
 `practice_by_hand` lists extractors whose features are served where they are
 made and never asked for, such as `["stems-6s"]`.
 
@@ -173,6 +181,7 @@ versions served.
 | `GET /media/{digest}/bank/{extractor}/{output}/listen` | | the small copy of that feature, `audio/mp4`, where [`enrich/track_copies.py`](../enrich/track_copies.py) made one; the listing's `listen` names it (ADR 0135) |
 | `GET /media/{digest}/facts` | | `{status, levels, structure, quality}`: what was measured of the recording, each null where it was not (ADR 0135) |
 | `POST /media/{digest}/swing` | `{"spans": [{"start", "end"}, ...]}`, seconds, 1 to 200 | `{status, spans}`: each stretch with its `reading` (`swung`, `straight`, or null) and `offbeat` (ADR 0136) |
+| `POST /media/{digest}/key` | `{"spans": [{"start", "end"}, ...]}`, seconds, 1 to 200 | `{status, spans}`: each stretch with its `key` (`reading`: `clear`, `close`, or null; `keys`: each `tonic` (C = 0), `minor`, `mode`, `degrees`), and its `regions` and `sections` (ADR 0138) |
 | `POST /media/{digest}/practice` | a practice request | `{key, status, media_type, bytes?, listen?, speed, semitones}`; `status` is `ready`, `rendering`, or `queued` (the stems are asked for) |
 | `GET /media/{digest}/practice/{key}` | | a ready practice render, `audio/flac` |
 | `GET /media/{digest}/practice/{key}/listen` | | the render's small copy, `audio/mp4`, made with it (ADR 0135) |
