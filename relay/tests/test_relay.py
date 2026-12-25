@@ -18,6 +18,7 @@ import json
 import os
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -347,7 +348,8 @@ class CallerChecks(Fixture):
         harness = self.harness()
         with socket.create_connection(("127.0.0.1", harness.server.server_address[1]), timeout=30) as connection:
             connection.sendall(b"GARBAGE\r\n\r\n")
-            reply = connection.recv(65536)
+            # Headers and body are two writes, so one read may hold only the first.
+            reply = b"".join(iter(lambda: connection.recv(65536), b""))
         # A line with no HTTP version is answered as HTTP/0.9: the body alone.
         body = reply.split(b"\r\n\r\n", 1)[1] if reply.startswith(b"HTTP/") else reply
         self.assertEqual(json.loads(body)["error"]["code"], "request_malformed")
@@ -608,6 +610,216 @@ class TalkRouteChecks(Fixture):
              patch.object(harness.relay.enrichment_bank, "feature", side_effect=relay.bank.BankError("damaged")):
             status, _, answer = harness.call("GET", self.PATH)
         self.assertEqual((status, answer["error"]["code"]), (500, "internal_error"))
+
+
+def bank_entry(root: Path, content: str, extractor_id: str, files: dict[str, bytes] | None = None,
+               scalars: dict[str, object] | None = None, rows: list[list[float]] | None = None) -> str:
+    """A whole entry as the runner leaves one, under the key the installed
+    extractor gives it; what is not given is a stand-in."""
+    catalog = relay.bank.Catalog.load()
+    extractor = catalog[extractor_id]
+    key = catalog.keys(content, [extractor_id])[extractor_id]
+    directory = relay.bank.entry_directory(root, content, extractor_id, key)
+    directory.mkdir(parents=True)
+    files, outputs = dict(files or {}), {}
+    if rows is not None:
+        files["levels"] = b"".join(struct.pack(f"<{len(row)}f", *row) for row in rows)
+    for name, declared in extractor.outputs.items():
+        described = {k: v for k, v in declared.items() if k != "description"}
+        if declared["kind"] == "scalar":
+            described["value"] = (scalars or {}).get(name, 0)
+        else:
+            data = files.get(name, b"[]" if declared["kind"] in ("spans", "events") else b"-")
+            described["file"] = relay.bank.output_file(name, declared)
+            (directory / described["file"]).write_bytes(data)
+            described |= {"bytes": len(data), "sha256": relay.bank.digest_of(data)}
+            if declared["kind"] == "series":
+                described["shape"] = [len(rows or []), declared["columns"]]
+        outputs[name] = described
+    (directory / relay.bank.ENTRY).write_text(json.dumps({
+        "contract": relay.bank.ENTRY_CONTRACT, "key": key,
+        "extractor": {"id": extractor_id, "version": extractor.version},
+        "parameters": catalog.parameters(extractor_id), "content": content, "media_type": "audio/wav",
+        "needs": catalog_needs(catalog, content, extractor), "software": [],
+        "grids": {"stems": {"sample_rate": 44100, "hop": 4096, "frame": 8192, "first_centre": 0}}, "outputs": outputs,
+        "started_at": "2026-01-01T00:00:00Z", "ended_at": "2026-01-01T00:00:01Z", "runner": "relay-test"}))
+    return key
+
+
+def catalog_needs(catalog, content: str, extractor) -> dict[str, str]:
+    keys = catalog.keys(content, [need.split("/", 1)[0] for need in extractor.needs])
+    return {need: keys[need.split("/", 1)[0]] for need in extractor.needs}
+
+
+class FactsRouteChecks(Fixture):
+    """What was measured of a recording, from the bank's entries (ADR 0135)."""
+    DIGEST = "sha256:" + "4" * 64
+    PATH = f"/media/{DIGEST}/facts"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.bank = self.tmp / "bank"
+        (self.tmp / "enrichment.json").write_text("{}")
+
+    def result(self, **options) -> dict:
+        options = options or {"bank_root": self.bank, "enrichment_config": self.tmp / "enrichment.json"}
+        harness = self.harness(**options)
+        with patch.object(harness.relay, "media_gate"):
+            status, _, answer = harness.call("GET", self.PATH)
+        self.assertEqual(status, 200, answer)
+        return answer["result"]
+
+    def test_nothing_measured_is_null_and_never_an_empty_list(self) -> None:
+        nothing = {"levels": None, "structure": None, "quality": None}
+        self.assertEqual(self.result(), {"status": "not_made", **nothing})
+        self.assertFalse((self.bank / relay.bank.REQUESTS).exists())
+        self.assertEqual(self.result(bank_root=None), {"status": "not_configured", **nothing})
+
+    def test_levels_are_mean_power_a_step_and_the_six_stems_win(self) -> None:
+        seconds = 1.2
+        count = -(-round(seconds * 44100) // 4096) + 1
+        # Bass plays only in the first half second: rows 0 to 5 are centred in it.
+        rows = [[-120, -20, -10 if k % 2 else -120, -120] if k < 6 else [-120, -20, -120, -120] for k in range(count)]
+        bank_entry(self.bank, self.DIGEST, "stems", rows=rows, scalars={"seconds": seconds})
+        found = self.result()
+        self.assertEqual((found["status"], found["structure"], found["quality"]), ("ready", None, None))
+        self.assertEqual(found["levels"], {"extractor": "stems", "step": 0.5, "instruments": {
+            "vocals": [-120] * 3, "drums": [-20] * 3, "bass": [-13, -120, -120], "other": [-120] * 3}})
+        bank_entry(self.bank, self.DIGEST, "stems-6s", rows=[[-30] * 6] * count, scalars={"seconds": seconds})
+        found = self.result()["levels"]
+        self.assertEqual((found["extractor"], list(found["instruments"])),
+                         ("stems-6s", ["bass", "drums", "guitar", "other", "piano", "vocals"]))
+
+    def test_structure_names_how_it_ends_and_what_repeats(self) -> None:
+        spans = {"count_ins": [{"start": 1, "end": 3, "value": 0.9, "label": "clicks=4 interval=0.500"}],
+                 "endings": [{"start": 30.5, "end": 32, "value": 0.8, "label": "fade"}],
+                 "loops": [{"start": 4, "end": 20, "value": 0.7, "label": "period=2.000 repeats=8 beats=4"}]}
+        bank_entry(self.bank, self.DIGEST, "structure", {k: json.dumps(v).encode() for k, v in spans.items()},
+                   {"floor": True})
+        self.assertEqual(self.result()["structure"], {
+            "tuning": [], "count_ins": [{"start": 1, "end": 3, "confidence": 0.9}], "false_starts": [],
+            "endings": [{"start": 30.5, "end": 32, "confidence": 0.8, "how": "fade"}],
+            "loops": [{"start": 4, "end": 20, "confidence": 0.7, "period": 2.0, "repeats": 8}]})
+
+    def test_what_a_measure_did_not_look_for_is_null(self) -> None:
+        bank_entry(self.bank, self.DIGEST, "structure", scalars={"floor": False})
+        bank_entry(self.bank, self.DIGEST, "quality", scalars={"hum_examined": False})
+        found = self.result()
+        self.assertEqual(found["structure"], {"tuning": None, "count_ins": None, "false_starts": None,
+                                              "endings": [], "loops": []})
+        self.assertEqual(found["quality"], {"clipping": [], "dropouts": [], "hum": None})
+
+    def test_quality_joins_channels_and_clipping_heard_as_one(self) -> None:
+        spans = {"clipping": [{"start": 1, "end": 1.1, "label": "1"}, {"start": 1.05, "end": 1.2, "label": "2"},
+                              {"start": 1.6, "end": 1.7, "label": "1"}, {"start": 2.2, "end": 2.3, "label": "1"}],
+                 "gaps": [{"start": 5, "end": 6, "label": "1"}, {"start": 5, "end": 5.5, "label": "2"},
+                          {"start": 6.1, "end": 6.2, "label": "1"}]}
+        bank_entry(self.bank, self.DIGEST, "quality", {k: json.dumps(v).encode() for k, v in spans.items()},
+                   {"hum_examined": True})
+        self.assertEqual(self.result()["quality"], {
+            "clipping": [{"start": 1, "end": 1.7}, {"start": 2.2, "end": 2.3}],
+            "dropouts": [{"start": 5, "end": 6}, {"start": 6.1, "end": 6.2}], "hum": []})
+
+    def test_the_gate_comes_first_and_damage_is_a_failure(self) -> None:
+        harness = self.harness(bank_root=self.bank, enrichment_config=self.tmp / "enrichment.json")
+        with patch.object(harness.relay, "media_gate", side_effect=relay.Refused("media_forbidden", "no")), \
+             patch.object(relay.facts, "of", side_effect=AssertionError("read past the gate")):
+            status, _, answer = harness.call("GET", self.PATH)
+        self.assertEqual((status, answer["error"]["code"]), (403, "media_forbidden"))
+        key = bank_entry(self.bank, self.DIGEST, "structure")
+        (relay.bank.entry_directory(self.bank, self.DIGEST, "structure", key) / relay.bank.ENTRY).write_text("{")
+        with patch.object(harness.relay, "media_gate"):
+            status, _, answer = harness.call("GET", self.PATH)
+        self.assertEqual((status, answer["error"]["code"]), (500, "internal_error"))
+
+
+@unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "ffmpeg makes the copies")
+class SmallCopyChecks(Fixture):
+    """The small copies of tracks and practice renders (ADR 0135)."""
+    DIGEST = "sha256:" + "5" * 64
+    FEATURES = ("stems/bass", "stems/drums", "stems-6s/guitar")
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.root = private(self.tmp / "derived")
+        tone = self.tmp / "tone.flac"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=440:r=44100:d=2", "-ac", "2", str(tone)],
+                       check=True)
+        self.tone = tone.read_bytes()
+        self.key = bank_entry(self.root, self.DIGEST, "stems", {"bass": self.tone, "drums": self.tone})
+        # A renderer that answers with one of the tracks it is given.
+        renderer = self.tmp / "render.py"
+        renderer.write_text("import json, shutil, sys\ngiven = json.load(open(sys.argv[1]))\n"
+                            "shutil.copyfile(sorted(given['inputs'].values())[0], sys.argv[2])\n")
+        self.renderers = {"practice-test": {"version": "1", "command": [sys.executable, str(renderer)]}}
+
+    def relay_of(self, **options) -> RelayHarness:
+        harness = self.harness(media_root=self.root, bank_root=self.root, practice_features=self.FEATURES,
+                               renderers=self.renderers, **options)
+        gate = patch.object(harness.relay, "media_gate")
+        gate.start()
+        self.addCleanup(gate.stop)
+        return harness
+
+    def fetch(self, harness: RelayHarness, path: str, first: int, last: int) -> tuple[int, str, bytes]:
+        request = urllib.request.Request(harness.base + path, headers={
+            "Tailscale-User-Login": LOGIN, "Range": f"bytes={first}-{last}"})
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return response.status, response.headers["Content-Type"], response.read()
+
+    def test_a_track_offers_its_copy_only_where_one_is_made(self) -> None:
+        harness = self.relay_of()
+        route = f"/media/{self.DIGEST}/bank/stems/bass/listen"
+        _, _, answer = harness.call("GET", f"/media/{self.DIGEST}/bank")
+        self.assertEqual([("listen" in f) for f in answer["result"]["features"]], [False, False])
+        status, _, answer = harness.call("GET", route)
+        self.assertEqual((status, answer["error"]["code"]), (404, "media_not_derived"))
+        copy = relay.derived.track_copy(self.root, self.DIGEST, "stems", self.key, "bass")
+        relay.practice.media.small_copy(
+            relay.bank.entry_directory(self.root, self.DIGEST, "stems", self.key) / "bass.flac", copy)
+        _, _, answer = harness.call("GET", f"/media/{self.DIGEST}/bank")
+        self.assertEqual({f["name"]: f.get("listen") for f in answer["result"]["features"]},
+                         {"stems/bass": route, "stems/drums": None})
+        self.assertEqual(self.fetch(harness, route, 4, 7), (206, "audio/mp4", b"ftyp"))
+        status, _, answer = harness.call("GET", f"/media/{self.DIGEST}/bank/stems/vocals/listen")
+        self.assertEqual((status, answer["error"]["code"]), (404, "feature_not_served"))
+
+    def test_a_ready_render_has_its_copy(self) -> None:
+        harness = self.relay_of()
+        path = f"/media/{self.DIGEST}/practice"
+        body = {"content": self.DIGEST, "stems": {"extractor": "stems", "key": self.key},
+                "gains": {"bass": 100, "drums": 100}, "renderer": {"id": "practice-test", "version": "1"}}
+        _, _, answer = harness.call("POST", path, body)
+        self.assertEqual((answer["result"]["status"], "listen" in answer["result"]), ("rendering", False))
+        harness.relay.renderer.work.join()
+        _, _, answer = harness.call("POST", path, body)
+        self.assertEqual((answer["result"]["status"], answer["result"]["listen"]),
+                         ("ready", f"{path}/{answer['result']['key']}/listen"))
+        self.assertEqual(self.fetch(harness, answer["result"]["listen"], 4, 7), (206, "audio/mp4", b"ftyp"))
+
+    def test_a_render_whose_copy_fails_is_still_ready(self) -> None:
+        harness = self.relay_of()
+        path = f"/media/{self.DIGEST}/practice"
+        body = {"content": self.DIGEST, "stems": {"extractor": "stems", "key": self.key}, "gains": {"bass": 100},
+                "renderer": {"id": "practice-test", "version": "1"}}
+        with patch.object(relay.practice.media, "small_copy", side_effect=relay.practice.MediaError("no")), \
+             redirect_stderr(io.StringIO()):
+            harness.call("POST", path, body)
+            harness.relay.renderer.work.join()
+        _, _, answer = harness.call("POST", path, body)
+        self.assertEqual((answer["result"]["status"], "listen" in answer["result"]), ("ready", False))
+        status, _, answer = harness.call("GET", f"{path}/{answer['result']['key']}/listen")
+        self.assertEqual((status, answer["error"]["code"]), (404, "media_not_derived"))
+
+    def test_an_extractor_run_by_hand_is_served_and_never_asked_for(self) -> None:
+        harness = self.relay_of(bank_scheduler=True, practice_by_hand=("stems-6s",))
+        _, _, answer = harness.call("GET", f"/media/{self.DIGEST}/bank")
+        self.assertEqual((answer["result"]["missing"], answer["result"]["queued"]), (["stems-6s/guitar"], []))
+        status, _, answer = harness.call("GET", f"/media/{self.DIGEST}/bank/stems-6s/guitar")
+        self.assertEqual((status, answer["error"]["code"]), (404, "feature_not_made"))
+        self.assertFalse((self.root / relay.bank.REQUESTS).exists())
+        with self.assertRaisesRegex(ValueError, "practice_by_hand"):
+            relay.practice.Features(self.root, ("stems/bass",), None, by_hand=("stems-6s",))
 
 
 class ConfigChecks(unittest.TestCase):

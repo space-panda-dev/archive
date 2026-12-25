@@ -146,7 +146,8 @@ class PracticeRubberband(unittest.TestCase):
         path = exports.practice_path(self.root / "derived", checked)
         self.assertEqual((answer["status"], answer["bytes"]), ("ready", path.stat().st_size))
         self.assertEqual(path.read_bytes()[:4], b"fLaC")
-        self.assertEqual({p.name for p in path.parent.iterdir()}, {path.name, path.with_suffix(".json").name})
+        self.assertEqual({p.name for p in path.parent.iterdir()},
+                         {path.name, path.with_suffix(".json").name, practice.derived.render_copy(path).name})
 
     def test_a_render_that_cannot_be_made_says_why_and_leaves_nothing(self) -> None:
         stem = self.stem("bass", bursts(440, [1.0]))

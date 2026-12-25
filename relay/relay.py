@@ -52,6 +52,7 @@ from world import view_records  # noqa: E402
 from world import views as view_rules  # noqa: E402
 
 import access  # noqa: E402
+import facts  # noqa: E402
 import metrics  # noqa: E402
 import practice  # noqa: E402
 from access import Caller  # noqa: E402
@@ -79,10 +80,13 @@ TEMPLATE_ROUTES = {
     **{path: "GET" for path in MEDIA_ROUTES},
     "/media/{digest}/bank": "GET",
     "/media/{digest}/bank/{extractor}/{output}": "GET",
+    "/media/{digest}/bank/{extractor}/{output}/listen": "GET",  # before {key}, which would match it
     "/media/{digest}/bank/{extractor}/{output}/{key}": "GET",
     "/media/{digest}/practice": "POST",
     "/media/{digest}/talk": "GET",
+    "/media/{digest}/facts": "GET",
     "/media/{digest}/practice/{key}": "GET",
+    "/media/{digest}/practice/{key}/listen": "GET",
     "/documents/{digest}": "GET",
     "/exports/{key}": "GET",
 }
@@ -151,7 +155,7 @@ CONFIG_FIELDS = {
     "writes", "role", "origins", "callers", "query_timeout_seconds", "max_rows",
     "query_workers", "cache_bytes", "media_root", "circle", "bank_root", "bank_parameters",
     "practice_features", "renderers", "exporters", "render_timeout_seconds", "export_timeout_seconds",
-    "bank_scheduler", "enrichment_config",
+    "bank_scheduler", "enrichment_config", "practice_by_hand",
 }
 # Answers smaller than this go out uncompressed: gzip would not pay for itself.
 GZIP_MIN_BYTES = 1024
@@ -187,6 +191,9 @@ class Config:
     bank_root: Path | None = None
     bank_parameters: dict[str, Any] | None = None
     practice_features: tuple[str, ...] = ()
+    # Extractors whose features are served where they are made and never asked
+    # for: a person chooses which recordings they run on (ADR 0135).
+    practice_by_hand: tuple[str, ...] = ()
     # Whether a scheduler (`enrich backfill --follow`) makes the bank's
     # requests (ADR 0112): a feature not made is then asked for and answered
     # as queued; without one it stays not made.
@@ -231,6 +238,9 @@ def load_config(path: Path) -> Config:
     features = data.get("practice_features", [])
     if not isinstance(features, list) or not all(isinstance(name, str) for name in features):
         raise ValueError("practice_features must list feature names, <extractor>/<output>")
+    by_hand = data.get("practice_by_hand", [])
+    if not isinstance(by_hand, list) or not all(isinstance(name, str) for name in by_hand):
+        raise ValueError("practice_by_hand must list extractors")
     if "bank_parameters" in data and not isinstance(data["bank_parameters"], dict):
         raise ValueError("bank_parameters must map extractors to their parameters")
     if not isinstance(data.get("bank_scheduler", False), bool):
@@ -241,7 +251,7 @@ def load_config(path: Path) -> Config:
         if "bank_root" not in data or not Path(data["enrichment_config"]).is_absolute():
             raise ValueError("enrichment_config needs a bank_root and an absolute policy path")
     practice.Features(Path(data["bank_root"]) if "bank_root" in data else None, tuple(features),
-                      data.get("bank_parameters"))
+                      data.get("bank_parameters"), by_hand=tuple(by_hand))
     renderers = practice.check_renderers(data.get("renderers"), "renderers")
     exporters = practice.check_renderers(data.get("exporters"), "exporters")
     return Config(
@@ -265,6 +275,7 @@ def load_config(path: Path) -> Config:
         bank_root=Path(data["bank_root"]) if "bank_root" in data else None,
         bank_parameters=data.get("bank_parameters"),
         practice_features=tuple(features),
+        practice_by_hand=tuple(by_hand),
         bank_scheduler=data.get("bank_scheduler", False),
         enrichment_config=Path(data["enrichment_config"]) if "enrichment_config" in data else None,
         renderers=renderers,
@@ -927,6 +938,21 @@ class Relay(Served):
         except (bank.BankError, OSError, ValueError, KeyError) as exc:
             raise Refused("internal_error", f"the talk feature could not be read: {exc}") from None
 
+    def facts(self, digest: str, caller: Caller) -> dict[str, Any]:
+        """What was measured of a recording (ADR 0135), from the features the
+        backfill made; never a model run, a request, or a claim."""
+        if not derived.is_digest(digest):
+            raise Refused("request_malformed", "content is named by its digest: sha256: and 64 hex digits")
+        self.media_gate(digest, caller)
+        if self.enrichment_bank is None:
+            return {"status": "not_configured", **dict.fromkeys(facts.MEASURES)}
+        try:
+            found = facts.of(self.enrichment_bank, digest)
+        except (bank.BankError, OSError, ValueError, KeyError) as exc:
+            raise Refused("internal_error", f"the recording's measures could not be read: {exc}") from None
+        made = any(measure is not None for measure in found.values())
+        return {"status": "ready" if made else "not_made", **found}
+
     def health(self) -> tuple[HTTPStatus, dict[str, Any]]:
         door = "reachable"
         try:
@@ -1227,6 +1253,14 @@ def make_handler(relay: Relay) -> type[BaseHTTPRequestHandler]:
                     return
                 elif route == "/media/{digest}/talk":
                     result = relay.talk(named["digest"], caller)
+                elif route == "/media/{digest}/facts":
+                    result = relay.facts(named["digest"], caller)
+                elif route == "/media/{digest}/bank/{extractor}/{output}/listen":
+                    self._send_file(relay.bank_copy(named["digest"], named["extractor"], named["output"], caller))
+                    return
+                elif route == "/media/{digest}/practice/{key}/listen":
+                    self._send_file(relay.practice_copy(named["digest"], named["key"], caller))
+                    return
                 elif route == "/media/{digest}/practice":
                     result = relay.practice(named["digest"], self._body(), caller)
                 elif route == "/media/{digest}/practice/{key}":

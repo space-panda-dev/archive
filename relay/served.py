@@ -71,7 +71,7 @@ class Served:
     def setup_served(self) -> None:
         config = self.config
         self.features = practice.Features(config.bank_root, tuple(config.practice_features), config.bank_parameters,
-                                          config.bank_scheduler)
+                                          config.bank_scheduler, config.media_root, tuple(config.practice_by_hand))
         self.renderer = practice.Renderer(practice.check_renderers(config.renderers, "renderers"),
                                           config.media_root, config.render_timeout_seconds)
         self.exporters = exporting.Exporters(practice.check_renderers(config.exporters, "exporters"),
@@ -205,6 +205,22 @@ class Served:
         path, described, _ = found
         return FileAnswer(path, described["media_type"], f'"{key}/{output}"', f"{name} has not been made for this content")
 
+    def bank_copy(self, digest: str, extractor: str, output: str, caller: Caller) -> FileAnswer:
+        """The small copy of one configured feature (ADR 0135), of the entry
+        the feature itself is served from. It is never made or asked for here."""
+        _digest(digest)
+        name = f"{extractor}/{output}"
+        self.features.served(name)
+        self.media_gate(digest, caller)
+        found = self.features.find(digest, name)
+        if found is None:
+            raise Refused("feature_not_made", f"{name} has not been made for this content")
+        key, missing = found[2], f"no small copy of {name} has been made for this content"
+        path = self.features.copy(digest, name, key)
+        if path is None:
+            raise Refused("media_not_derived", missing)
+        return FileAnswer(path, derived.COPY_MEDIA_TYPE, f'"{key}/{output}/{derived.COPY}"', missing)
+
     def practice(self, digest: str, body: Any, caller: Caller) -> dict[str, Any]:
         _digest(digest)
         try:
@@ -242,6 +258,12 @@ class Served:
             self.features.served(f"{request['stems']['extractor']}/{output}")
         return FileAnswer(path, practice.RENDER_MEDIA_TYPE, f'"{key}"',
                           "no render with this key has been made for this recording")
+
+    def practice_copy(self, digest: str, key: str, caller: Caller) -> FileAnswer:
+        """The small copy of a render (ADR 0135), served as the render is."""
+        render = self.practice_file(digest, key, caller)
+        return FileAnswer(derived.render_copy(render.path), derived.COPY_MEDIA_TYPE, f'"{key}/{derived.COPY}"',
+                          "no small copy of this render has been made")
 
     # -- exports (ADR 0089) -----------------------------------------------
 
