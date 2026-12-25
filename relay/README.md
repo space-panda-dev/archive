@@ -106,6 +106,12 @@ where its own `features` or `units` list that extractor.
 `quality` from the same bank ([`facts.py`](facts.py),
 [ADR 0135](../docs/decisions/0135-track-copies-and-recording-facts.md)). A
 measure not made is null; an empty list means nothing was found.
+
+`POST /media/{digest}/swing` says whether each stretch it is given swings,
+from the saved `rhythm` ([`swing.py`](swing.py),
+[ADR 0136](../docs/decisions/0136-swing-from-saved-beats.md)). A `reading` of
+null means the beats do not say clearly, not that they are straight.
+
 `practice_by_hand` lists extractors whose features are served where they are
 made and never asked for, such as `["stems-6s"]`.
 
@@ -160,6 +166,7 @@ versions served.
 | `GET /media/{digest}/talk` | | `{status, talk}`: the stretches that sound like people talking, `{start, end}` in seconds; `status` is `ready`, `not_made`, or `not_configured` (ADR 0134) |
 | `GET /media/{digest}/bank/{extractor}/{output}/listen` | | the small copy of that feature, `audio/mp4`, where [`enrich/track_copies.py`](../enrich/track_copies.py) made one; the listing's `listen` names it (ADR 0135) |
 | `GET /media/{digest}/facts` | | `{status, levels, structure, quality}`: what was measured of the recording, each null where it was not (ADR 0135) |
+| `POST /media/{digest}/swing` | `{"spans": [{"start", "end"}, ...]}`, seconds, 1 to 200 | `{status, spans}`: each stretch with its `reading` (`swung`, `straight`, or null) and `offbeat` (ADR 0136) |
 | `POST /media/{digest}/practice` | a practice request | `{key, status, media_type, bytes?, listen?, speed, semitones}`; `status` is `ready`, `rendering`, or `queued` (the stems are asked for) |
 | `GET /media/{digest}/practice/{key}` | | a ready practice render, `audio/flac` |
 | `GET /media/{digest}/practice/{key}/listen` | | the render's small copy, `audio/mp4`, made with it (ADR 0135) |
