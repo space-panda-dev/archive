@@ -238,9 +238,11 @@ Shape = list[Fraction]          # how long each bar of a figure is
 
 
 def _shape(bars: list[Bar], start: int, count: int) -> Shape | None:
-    """The lengths of `count` bars, or None where a gap parts them."""
+    """The lengths of `count` bars, or None where a gap parts them: more than
+    a sixteenth of a bar, since edges may be rounded."""
     run = bars[start:start + count]
-    return [bar.length for bar in run] if all(a.end == b.start for a, b in zip(run, run[1:])) else None
+    whole = all(16 * (b.start - a.end) <= a.end - a.start for a, b in zip(run, run[1:]))
+    return [bar.length for bar in run] if whole else None
 
 
 def _figure(laid: list[dict[Key, Fraction]], start: int, bars: int) -> Figure:
