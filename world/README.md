@@ -59,7 +59,8 @@ standard library.
 | [`form.py`](form.py) | [ADR 0083](../docs/decisions/0083-form-and-work-meter.md) | form, form spans, meter layers version 2 (with ADR 0079's additions) |
 | [`lead_sheets.py`](lead_sheets.py) | [ADR 0084](../docs/decisions/0084-lead-sheets.md) | lead sheets, changes since, a render's export request |
 | [`documents.py`](documents.py) | [ADR 0085](../docs/decisions/0085-documents-lyrics-rights.md) | document sources, timed lyrics and their syllables, sensitivity, rights, reach (`Reacher`, read once per set of records), staging checks |
-| [`notes.py`](notes.py) | [ADR 0086](../docs/decisions/0086-notes-and-melody.md) | notes, melody, melody spans, articulation, the bass line, written lengths and written rhythm, instrument fields |
+| [`notes.py`](notes.py) | [ADR 0086](../docs/decisions/0086-notes-and-melody.md) | notes, melody, melody spans, articulation, the bass line, written lengths and written rhythm, instrument fields; notes version 2 and the groove claim ([ADR 0141](../docs/decisions/0141-grooves.md)) |
+| [`grooves.py`](grooves.py) | [ADR 0141](../docs/decisions/0141-grooves.md) | the `grooves` view: what each part plays round and round in each section |
 | [`catalogue.py`](catalogue.py) | [ADR 0087](../docs/decisions/0087-tracklists-and-correspondence.md) | tracklists, recording audio, catalogue correspondence, credits per track |
 | [`circle.py`](circle.py) | [ADR 0088](../docs/decisions/0088-bandmates.md) | the relay's circle, the readable set, work origin, sharing consent and gate, publication approval and withdrawal version 2, the check beyond the circle, `may_publish` |
 | [`exports.py`](exports.py) | [ADR 0089](../docs/decisions/0089-practice-audio-and-exports.md) | practice requests and keys, transposition, export requests, keys and claims, MusicXML `<harmony>` |
@@ -114,6 +115,7 @@ further passes, ADR 0113):
 | `chords_current` | `source` | `rule`, `segments` (`chosen`, `stack`, `names`, `held`, `bass_from`, or `conflict`; `why`, `others`; `spelling` with a key), `unresolved_runs` |
 | `lead_sheet_current` | `work`, optional `recording` | `by`, `chosen` or `conflict`, `others`, a band's `members` |
 | `folded_chart` | `form_spans` (a pin) | `view`, `precision`, `chart` (folded repeats with their passes, count, `difference`, bars, variants and endings; everything else written out with why), `rule` (ADR 0113) |
+| `grooves` | `source`, `meter` (a pin), optional `form_spans` (a pin) or `spans` | `stretches`, each with `bars` and `tracks`: per separated track a `state` (`read`, `silent`, `not_read`), what is `unread`, and `grooves` (`notes_claim`, `part`, `played_by`, `from`, `bars`, `loop`, `feel`, `returns`, `notes` of `bar`, `at`, `duration`, `pitch` or `muted` or `pitch_unread`, `name`, `line`, `share`); `arrangements_left_out` (ADR 0141) |
 | `standing` | `claim` (a pin) | `verdict`, `conflict`, `judgments`, `why` |
 | `reach` | `object` | `labelled`, `rights`, `furthest`, `why` |
 | `readable_set` | `circle` (`destination`, `members`, optional `band`) | `revisions`, `withheld`, `why`; with a `reader`, `readable` |
@@ -133,6 +135,9 @@ further passes, ADR 0113):
 whose chosen chord it shows, and optionally `meter`, a timed meter layers
 claim about the same recording, and its `layer`: with one, the chord at each
 bar's downbeat is compared across passes; without, each change of chord.
+
+`grooves` takes `key`, a key reading that spells its notes, and `layer`, the
+meter's layer of bars.
 
 `chord_names` and `chords_current` take `transpose` (ADR 0089) and `key`: a
 key reading for `chord_names`; for `chords_current`, `{"reading": …}` or

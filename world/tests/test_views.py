@@ -166,6 +166,7 @@ class Requests(unittest.TestCase):
             "chords_current": {"source": SOURCE},
             "lead_sheet_current": {"work": WORK},
             "folded_chart": {"form_spans": SOURCE},
+            "grooves": {"source": SOURCE, "meter": SOURCE},
             # world/record_views.py's views of 0.0.10's other records.
             "standing": {"claim": SOURCE},
             "reach": {"object": WORK},
