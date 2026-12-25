@@ -9,7 +9,7 @@
       linuxSystems = [ "aarch64-linux" "x86_64-linux" ];
       forAllSystems = nixpkgs.lib.genAttrs systems;
       forLinux = nixpkgs.lib.genAttrs linuxSystems;
-      enrichShards = [ 0 1 2 ];
+      enrichShards = [ 0 1 2 3 4 5 ];
       fleetArchive = builtins.fromJSON (builtins.readFile ./deployment/release.json) // { source = self.outPath; };
 
       gitIdentity = ''
@@ -381,7 +381,8 @@
               + "export CI_TEST_PHASE=serial\n"
               + "${enrichPython}/bin/python3 -m unittest discover -s scripts -p ci_tests.py");
             ci-discovery = suite "ci-discovery" (run python "module" "scripts");
-            capture = suite "capture" (requireEssentia + "\n" + run enrichPython "module" "capture");
+            # One class holds most of its tests, each with an archive of its own.
+            capture = suite "capture" (requireEssentia + "\n" + run enrichPython "test" "capture");
           } // builtins.listToAttrs (map (i: {
             name = "enrich-${toString i}";
             value = suite "enrich-${toString i}" (requireEssentia + "\n"

@@ -701,9 +701,12 @@ It prints one JSON object per command: for one Artifact, `status`,
 `status` and that object for each Artifact under `artifacts`. The status is
 the strongest of its parts'. It exits 0, or 3 when nothing was proposed, 1
 on any failure, and 2 when the arguments are not understood. A failed
-proposer fails the command once the proposers before it have finished: what
+proposer fails its recording once the proposers before it have finished: what
 they made is kept, and stderr's `{"status": "failed", "detail", ...}` lists
-them.
+them. Under `--all` the other recordings are still proposed, and the command
+then exits 1: `detail` says how many failed and names the first three, and
+each failed one's object under `artifacts` has its own `detail`. Only an
+archive that cannot be read again after a commit stops `--all` at once.
 
 ### Transcripts
 
