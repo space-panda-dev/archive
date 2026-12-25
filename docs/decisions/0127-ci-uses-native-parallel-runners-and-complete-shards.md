@@ -69,7 +69,10 @@ measurements before claiming the goal is met.
 
 In the 29 passing runs from 2026-12-22 to 2026-12-25, with three enrichment
 shards, the median was 302 seconds and 15 took longer than five minutes. An
-enrichment shard finished last in 24 of them, so there are now four.
+enrichment shard finished last in 24 of them. Four shards did not help: the
+digest gave one of them as much work as before (432 of 1,191 test seconds,
+against 431). Six leave at most 241 in one. Check that spread, not only the
+count, when changing it.
 
 A class or module fixture added to capture would run once for every test; group
 capture by class again if it gains one. A future module-level fixture in a class-grouped suite must be kept as one scheduling

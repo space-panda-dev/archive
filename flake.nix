@@ -9,7 +9,7 @@
       linuxSystems = [ "aarch64-linux" "x86_64-linux" ];
       forAllSystems = nixpkgs.lib.genAttrs systems;
       forLinux = nixpkgs.lib.genAttrs linuxSystems;
-      enrichShards = [ 0 1 2 3 ];
+      enrichShards = [ 0 1 2 3 4 5 ];
       fleetArchive = builtins.fromJSON (builtins.readFile ./deployment/release.json) // { source = self.outPath; };
 
       gitIdentity = ''
