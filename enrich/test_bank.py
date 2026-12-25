@@ -113,10 +113,12 @@ SPOOL_CAPABILITY = r"[A-Za-z0-9._-]+@[A-Za-z0-9.]+"
 # (a new key; old entries are never read again), or else record the new
 # digest here. Nothing else catches an edit that keeps the key.
 SHIPPED = {
-    # vocal-contour version 2: a quiet context is turned up before the models hear it.
+    # vocal-contour version 2: a quiet context is turned up before the models hear it, and a
+    # model that cannot change a target is not run on it.
     "vocal-contour": {"version": "2",
-                      "code": "sha256:32ac3a2bae17fbc32fe08c6b4e2b4b8416a17a781f7b3bbff38536f4cbd61535",
-                      "outside": {"vocal_contour.py": "sha256:0b178399254c7f0a41c0fedc3804e557e63f9b3848f026fb31eea957e7331cbf"}},
+                      "code": "sha256:46ed992bbb1e15b9b959621d37de1beffae4d847ee5530e67227432a2c08c52d",
+                      "outside": {"pesto_fast.py": "sha256:e885a45eda85c76403e14c983cc96d33f244c1aa31c81739b1b976261d202dac",
+                                  "vocal_contour.py": "sha256:0b9adff6e7e0ea3c902719e6b1d495c51a57b49c04ccc35c299ff30156dc7774"}},
     "frames": {"version": "1",
                "code": "sha256:8d05ebb444442eb4b08a516df7f2d03f403c4ab56aef7a74aff16446592a3282",
                "outside": {"cover.py": "sha256:b6862cebce374c7e39d4891dacd9e5c78d16b85d7100ec08228384180a8e8cf1"}},
@@ -203,8 +205,8 @@ SHIPPED = {
     # f0-pesto version 2: the level of the same audio on the same rows. Version 3:
     # a quiet minute is turned up before it is tracked.
     "f0-pesto": {"version": "3",
-                 "code": "sha256:111a58499a36c13651d4dd3b2f2bc2534822cf71dd58dcea2fb79ea333938bea",
-                 "outside": {}},
+                 "code": "sha256:335d45b2cf378726b2bb34b89cb8879ad72a28ecf39eb12abaaab58eab2c4566",
+                 "outside": {"pesto_fast.py": "sha256:e885a45eda85c76403e14c983cc96d33f244c1aa31c81739b1b976261d202dac"}},
     "f0-torchcrepe": {"version": "1",
                       "code": "sha256:3ea7b08895a262f9c175bcadb49fdf1ad59c6a8c69d6492aa5341e6abcafa4e7",
                       "outside": {}},

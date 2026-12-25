@@ -407,7 +407,25 @@ def analyze(audio: Any, pesto_f0: Any, confidence: Any, level_db: Any,
     Inputs are already aligned/cropped to one target; runtime owns decoding,
     model acquisition and context. Returned times are target-local seconds.
     """
-    gesture = segment(pesto_f0, confidence, level_db, audio)
+    return read(segment(pesto_f0, confidence, level_db, audio), rmvpe_f0, word_boundaries)
+
+
+def needs(gesture: dict[str, Any]) -> tuple[bool, bool]:
+    """Whether a second pitch, and whether word boundaries, can change what
+    `read` makes of a gesture beyond the rejected proposals it lists.
+
+    A second pitch is used only on voiced rows that are not held. A boundary
+    is selected only seven voiced rows deep (`qualify_attacks`), and only a
+    selected one splits a note.
+    """
+    _libraries()
+    voice = np.asarray(gesture["voiced"], dtype=bool)
+    held = replace_moving(gesture, np.zeros(len(voice)))["held"]
+    return bool((voice & ~held).any()), any(b - a >= 7 for a, b in _spans(voice))
+
+
+def read(gesture: dict[str, Any], rmvpe_f0: Any, word_boundaries: Iterable[float] = ()) -> dict[str, Any]:
+    """The rest of `analyze`, from its gesture."""
     frames = replace_moving(gesture, rmvpe_f0)
     attacks = qualify_attacks(word_boundaries, frames["new_render_midi"], frames["voiced"])
     reading = to_notes(gesture, frames["new_render_midi"], frames["voiced"], attacks["selected_times_s"])

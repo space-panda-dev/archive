@@ -757,7 +757,10 @@ start for up to 30 seconds, and separate 30-second boundary context beginning
 five seconds earlier (clamped at the recording start). Tail model contexts are zero-padded to 30 seconds; their decoded and padded
 lengths and PCM digests are both recorded. A quiet context is turned up before
 the models hear it, as [`f0-pesto` does](../docs/feature-bank.md), and its gain
-is recorded. Only actual target audio contributes
+is recorded. PESTO alone decides what is voiced and held, so RMVPE runs only on
+a target with a voiced row that is not held, and RWBD only on one with a voiced
+run of at least seven rows; elsewhere neither could change the reading, and the
+window's `rmvpe` and `rwbd` say it was not run. Only actual target audio contributes
 notes. Region windows start relative to the supplied region, so a
 region is not declared equivalent to a whole-recording run. Window edges and
 short runs remain limitations, recorded in `provenance`. The continuous

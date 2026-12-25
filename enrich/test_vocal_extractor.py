@@ -32,9 +32,9 @@ import numpy as np
 class Models:
     software = [dict(name='mock-acoustic-models',version='1')]
     def __init__(self, config): pass
-    def pitch(self, audio):
-        n = len(audio)//160+1
-        return np.full(n,440.),np.full(n,.9),np.full(n,440.)
+    def pitch(self, audio, rows):
+        return np.full(rows,440.),np.full(rows,.9)
+    def moving_pitch(self, audio): return np.full(len(audio)//160+1,440.)
     def boundaries(self, audio): return [1., 2., 6., 12.]
 p.Models = Models
 # Only external provisioning checks are bypassed; real decode/window/core/write.
@@ -108,10 +108,12 @@ class VocalExtractor(unittest.TestCase):
         heard = []
 
         class Models:
-            def pitch(self, given):
+            def pitch(self, given, rows):
                 heard.append(given)
-                n = len(given) // 160 + 1
-                return numpy.full(n, 220.), numpy.full(n, .9), numpy.full(n, 220.)
+                return numpy.full(rows, 220.), numpy.full(rows, .9)
+
+            def moving_pitch(self, given):
+                return numpy.full(len(given) // 160 + 1, 220.)
 
             def boundaries(self, given):
                 heard.append(given)
@@ -123,6 +125,55 @@ class VocalExtractor(unittest.TestCase):
             self.assertAlmostEqual(float(numpy.percentile(program.levels(given[:rate * 3], 300), 99)), -15, delta=.5)
         # The reading's own reference level is the audio's, not what the models heard.
         self.assertAlmostEqual(window['gesture']['reference_level_db'], -15 - window['pitch_gain_db'], delta=.5)
+
+    def test_a_model_that_cannot_change_a_target_is_not_run_and_the_reading_is_the_same(self):
+        import numpy
+        directory = Path(tempfile.mkdtemp(prefix='bank-vocal-'))
+        self.addCleanup(shutil.rmtree, directory, True)
+        audio = support.sine_wav(directory / 'tone.wav', 16000, '99.5')
+        # What PESTO hears in each 20 s target: nothing voiced; a pitch held
+        # over its whole run; six voiced rows; a voiced glide; vibrato.
+        rows = numpy.arange(2000)
+        glide = 220 * 2 ** (rows / 200)
+        vibrato = 220 * 2 ** (numpy.sin(rows / 3) / 12)
+        lines = [(numpy.full(2000, 220.), numpy.full(2000, .3)), (numpy.full(2000, 220.), numpy.where((rows >= 100) & (rows < 1900), .9, .1)),
+                 (numpy.full(2000, 220.), numpy.where((rows >= 500) & (rows < 506), .9, .1)),
+                 (numpy.minimum(glide, 900), numpy.where((rows >= 100) & (rows < 400), .9, .1)),
+                 (vibrato, numpy.where(rows % 300 < 200, .9, .1))]
+
+        class Models:
+            def __init__(self):
+                self.target, self.ran = -1, []
+
+            def pitch(self, given, count):
+                self.target += 1
+                pitch, confidence = lines[self.target]
+                return pitch[:count], confidence[:count]
+
+            def moving_pitch(self, given):
+                self.ran.append((self.target, 'rmvpe'))
+                return numpy.full(len(given) // 160 + 1, 333.)
+
+            def boundaries(self, given):
+                self.ran.append((self.target, 'rwbd'))
+                return numpy.arange(0, 30, .33).tolist()
+
+        chosen, always = Models(), Models()
+        got = program.measure(str(audio), chosen)
+        with patch.object(program.core, 'needs', lambda gesture: (True, True)):
+            whole = program.measure(str(audio), always)
+        self.assertEqual(len(always.ran), 10)
+        self.assertEqual(chosen.ran, [(1, 'rwbd'), (2, 'rmvpe'), (3, 'rmvpe'), (3, 'rwbd'), (4, 'rmvpe'), (4, 'rwbd')])
+        for name in ('new_render_midi', 'voiced', 'held', 'confidence'):
+            numpy.testing.assert_array_equal(got['frames'][name], whole['frames'][name], err_msg=name)
+        self.assertEqual((got['notes'], got['attacks']), (whole['notes'], whole['attacks']))
+        self.assertTrue(got['notes'] and got['attacks'])
+        windows = got['windows']
+        self.assertEqual([w['rmvpe'] == program.RUN for w in windows], [False, False, True, True, True])
+        self.assertEqual([w['rwbd'] == program.RUN for w in windows], [False, True, False, True, True])
+        self.assertEqual(windows[0]['rmvpe'], program.NOT_NEEDED)
+        # The context of a model that did not run is not claimed to have been heard.
+        self.assertEqual(['boundary_context' in w for w in windows], [False, True, False, True, True])
 
     def test_import_preserves_matcher_thread_policy_and_does_not_load_numpy(self):
         # Start without NumPy or cover imported: adapter discovery must not

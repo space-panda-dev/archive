@@ -617,9 +617,13 @@ what each changed:
   tracking it, because PESTO's confidence falls with the level of its input
   and quietly recorded singing was read as unvoiced. One gain a minute brings
   its loud level to -15 dBFS, never down and never up by more than 24 dB;
-  `level_db` and `loud_db` stay the audio's own.
+  `level_db` and `loud_db` stay the audio's own. It also computes PESTO's
+  encoder in less arithmetic (`enrich/pesto_fast.py`): the same confidence,
+  and the same pitch to float32 rounding.
 - `vocal-contour` 2 turns each quiet 30-second context up in the same way
-  before its models hear it.
+  before its models hear it, and runs RMVPE and RWBD only on the 20-second
+  targets where PESTO's voicing leaves them something to change; each window
+  of its provenance says which ran.
 - `quality` 2 scaled the detectors' frames with the sample rate and
   dropped quantisation-level bursts; 3 reports
   clipping only at full scale or as long flat runs at the recording's own

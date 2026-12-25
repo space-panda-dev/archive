@@ -50,6 +50,9 @@ audio's own rate too (a 10 ms step: song regions start on whole seconds,
 phase than the whole, and every row differs a little (measured: a start at
 12.3456 s gave f0 p99 33 cents against 0 at 15 s).
 
+Version 3 also computes PESTO's encoder in less arithmetic (`pesto_fast`):
+the confidence is PESTO's bit for bit, the pitch to float32 rounding.
+
 The checkpoint is a pickle that PESTO loads with `weights_only=False`, so
 its digest is checked before it is loaded, and the checked file is the one
 loaded.
@@ -69,6 +72,9 @@ from pathlib import Path
 from typing import Any, Protocol
 
 import numpy
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+import pesto_fast  # noqa: E402  (it imports PyTorch only when a model is given to it)
 
 RATE = 16000
 HOP = 160
@@ -137,9 +143,9 @@ class Pesto:
         actual = sha256_file(path)
         if actual != WEIGHTS:
             raise F0Error(f"the checkpoint {path.name} is {actual}, not the pinned {WEIGHTS}")
-        self.model = load_model(str(path), float(STEP_MS), sampling_rate=RATE)
-        self.model.reduction = "alwa"
-        self.torch = torch
+        model = load_model(str(path), float(STEP_MS), sampling_rate=RATE)
+        model.reduction = "alwa"
+        self.rows = pesto_fast.PestoRows(model)
         self.software = [{"name": "pesto-pitch", "version": version}, {"name": "torch", "version": torch.__version__}]
 
     def track(self, signal: numpy.ndarray, first: int | None = None) -> tuple[numpy.ndarray, numpy.ndarray]:
@@ -147,14 +153,11 @@ class Pesto:
         so every row stays on the grid of the whole signal; the first chunk
         `first` samples long when given (a region's, see `chunks`)."""
         pitches, confidences = [], []
-        with self.torch.inference_mode():
-            for start, end in chunks(len(signal), first):
-                chunk = self.torch.from_numpy(turned_up(signal[start:end]))
-                pitch, confidence, _volume, _activations = self.model(chunk, sr=RATE, convert_to_freq=True,
-                                                                      return_activations=True)
-                keep = (end - start) // HOP if end < len(signal) else None
-                pitches.append(pitch.reshape(-1).numpy()[:keep])
-                confidences.append(confidence.reshape(-1).numpy()[:keep])
+        for start, end in chunks(len(signal), first):
+            keep = (end - start) // HOP if end < len(signal) else None
+            pitch, confidence = self.rows(turned_up(signal[start:end]), keep)
+            pitches.append(pitch)
+            confidences.append(confidence)
         return numpy.concatenate(pitches), numpy.concatenate(confidences)
 
 

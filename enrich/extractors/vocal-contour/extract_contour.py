@@ -15,6 +15,15 @@ percentile of its rows' levels, as f0-pesto measures it) to GAIN_TARGET_DB:
 never down, so a context already that loud is read bit for bit as before, and
 never up by more than GAIN_LIMIT_DB, so near-silence stays silence. The
 gesture reading's own levels and attack cues stay those of the audio as it is.
+
+Version 2 also runs RMVPE and RWBD only on targets they can change. PESTO alone
+decides what is voiced and held; RMVPE replaces the pitch of voiced rows that
+are not held, and a boundary counts only inside a voiced run. So a target
+without such a row, or such a run, is read without that model: pitch, voiced,
+held, confidence, notes and attacks are what they would be with it. Its window
+in the provenance says so under `rmvpe` and `rwbd`; what is lost is the list of
+boundaries that would have been proposed and rejected there. PESTO itself is
+computed by pesto_fast.
 """
 from __future__ import annotations
 import hashlib
@@ -30,6 +39,7 @@ from typing import Any
 
 ENRICH = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ENRICH))
+import pesto_fast  # noqa: E402
 import vocal_contour as core  # noqa: E402
 
 PESTO_SHA = '16c32e06ddd950e3e4866dfa3c7f8a87c4988f8adf43e57977b189f031f26f3e'
@@ -40,6 +50,8 @@ RUNTIME = {'pesto-pitch': '2.0.1', 'torch': '2.14.1+cpu', 'numpy': '2.5.4',
 PYTHON = '3.12.15'
 GAIN_TARGET_DB = -15  # a context's loud level as the models hear it
 GAIN_LIMIT_DB = 24
+RUN = 'run'
+NOT_NEEDED = 'not run: it could not change this target'
 
 
 def _load_numpy() -> None:
@@ -124,8 +136,9 @@ class Models:
         checkpoint = Path(pesto.__file__).parent / 'weights/mir-1k_g7.ckpt'
         if digest(checkpoint) != PESTO_SHA:
             raise ValueError('PESTO checkpoint digest differs')
-        self.pesto = load_model(str(checkpoint), 10., sampling_rate=16000)
-        self.pesto.reduction = 'alwa'
+        pesto_model = load_model(str(checkpoint), 10., sampling_rate=16000)
+        pesto_model.reduction = 'alwa'
+        self.pesto = pesto_fast.PestoRows(pesto_model)
         sys.path.insert(0, config['rmvpe_source'])
         sys.path.insert(0, config['rosvot_source'])
         # The official numerical utility imports unused optional MIDI I/O.
@@ -141,6 +154,8 @@ class Models:
         from modules.rosvot.rosvot import WordbdExtractor
         from utils.audio.mel import MelNet
         self.rmvpe = rmvpe.RMVPE(config['rmvpe_weights'], False, device='cpu')
+        # The same weights in the memory order its 2-D convolutions run faster in.
+        self.rmvpe.model = self.rmvpe.model.to(memory_format=torch.channels_last)
         self.hp = yaml.safe_load((source / 'checkpoints/rosvot/config.yaml').read_text())
         self.wh = yaml.safe_load((source / 'checkpoints/rwbd/config.yaml').read_text())
         self.wh['word_bd_threshold'] = .5
@@ -156,11 +171,13 @@ class Models:
         version = ffmpeg.stdout.splitlines()[0].split()
         self.software.append({'name': 'ffmpeg', 'version': version[2]})
 
-    def pitch(self, audio: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    def pitch(self, audio: np.ndarray, rows: int) -> tuple[np.ndarray, np.ndarray]:
+        """PESTO's pitch in Hz and confidence, of the context's first rows."""
+        return self.pesto(audio, rows)
+
+    def moving_pitch(self, audio: np.ndarray) -> np.ndarray:
         with self.torch.inference_mode():
-            f, c, _, _ = self.pesto(self.torch.from_numpy(audio), sr=16000, convert_to_freq=True, return_activations=True)
-            other = self.rmvpe.infer_from_audio(audio, thred=.03)
-        return f.reshape(-1).numpy(), c.reshape(-1).numpy(), np.asarray(other)
+            return np.asarray(self.rmvpe.infer_from_audio(audio, thred=.03))
 
     def boundaries(self, audio24k: np.ndarray) -> list[float]:
         import librosa
@@ -211,6 +228,22 @@ def aligned(x: np.ndarray, n: int) -> np.ndarray:
     return out
 
 
+def boundaries_of(path: str, start: int, samples: int, models: Models) -> tuple[list[float], dict[str, Any]]:
+    """The word boundaries inside the target of `samples` (at 16 kHz) from
+    `start`, in seconds from its start, and the provenance of their context."""
+    context_start = max(0, start - 5)
+    decoded = decode(path, context_start, 30, 24000)
+    gain = gain_of(decoded, 24000)
+    audio = turned_up(np.pad(decoded, (0, 30 * 24000 - len(decoded))), gain)
+    word = [t + context_start - start for t in models.boundaries(audio)
+            if 0 <= t + context_start - start < samples / 16000]
+    return word, dict(rwbd=RUN, boundary_context=[context_start, context_start + len(decoded) / 24000],
+                      boundary_context_decoded_samples=len(decoded),
+                      boundary_decoded_pcm_sha256=hashlib.sha256(decoded.tobytes()).hexdigest(),
+                      boundary_padded_samples=len(audio), boundary_gain_db=gain,
+                      boundary_pcm_sha256=hashlib.sha256(audio.tobytes()).hexdigest())
+
+
 def measure(path: str, models: Models) -> dict[str, Any]:
     """No whole-recording tensor: contexts bounded at30s, outputs at10ms."""
     _load_numpy()
@@ -225,16 +258,13 @@ def measure(path: str, models: Models) -> dict[str, Any]:
         audio = np.pad(decoded_audio, (0, 30 * 16000 - len(decoded_audio)))
         pitch_gain = gain_of(decoded_audio, 16000)
         heard = turned_up(audio, pitch_gain)
-        f, c, r = models.pitch(heard)
-        boundary_start = max(0, start - 5)
-        decoded_boundary = decode(path, boundary_start, 30, 24000)
-        boundary_gain = gain_of(decoded_boundary, 24000)
-        boundary_audio = turned_up(np.pad(decoded_boundary, (0, 30 * 24000 - len(decoded_boundary))), boundary_gain)
-        word = [t + boundary_start - start for t in models.boundaries(boundary_audio)
-                if 0 <= t + boundary_start - start < len(target) / 16000]
-        f, c, r = aligned(f, n), aligned(c, n), aligned(r, n)
+        f, c = models.pitch(heard, n)
         padded = np.pad(target, (0, n * 160 - len(target)))
-        result = core.analyze(padded, f, c, levels(audio, n), r, word_boundaries=word)
+        gesture = core.segment(aligned(f, n), aligned(c, n), levels(audio, n), padded)
+        moving, joined = core.needs(gesture)
+        r = aligned(models.moving_pitch(heard), n) if moving else np.zeros(n)
+        word, boundary = boundaries_of(path, start, len(target), models) if joined else ([], {'rwbd': NOT_NEEDED})
+        result = core.read(gesture, r, word)
         result['frames']['confidence'] = result['gesture']['confidence']
         frame_parts.append(result['frames'])
         for event in result['attacks']['proposals']:
@@ -244,14 +274,11 @@ def measure(path: str, models: Models) -> dict[str, Any]:
             notes.append({'start': start + note['start'], 'end': min(start + note['end'], start + len(target) / 16000),
                           'value': note['pitch'] + note.get('cents', 0) / 100})
         windows.append(dict(start=start, samples=len(target), pitch_context=[start, start + len(decoded_audio) / 16000],
-                            boundary_context=[boundary_start, boundary_start + len(decoded_boundary) / 24000],
-                            pitch_context_decoded_samples=len(decoded_audio), boundary_context_decoded_samples=len(decoded_boundary),
+                            pitch_context_decoded_samples=len(decoded_audio),
                             pitch_decoded_pcm_sha256=hashlib.sha256(decoded_audio.tobytes()).hexdigest(),
-                            boundary_decoded_pcm_sha256=hashlib.sha256(decoded_boundary.tobytes()).hexdigest(),
-                            pitch_padded_samples=len(audio), boundary_padded_samples=len(boundary_audio),
-                            pitch_gain_db=pitch_gain, boundary_gain_db=boundary_gain,
+                            pitch_padded_samples=len(audio), pitch_gain_db=pitch_gain,
                             pitch_pcm_sha256=hashlib.sha256(heard.tobytes()).hexdigest(),
-                            boundary_pcm_sha256=hashlib.sha256(boundary_audio.tobytes()).hexdigest(),
+                            rmvpe=RUN if moving else NOT_NEEDED, **boundary,
                             gesture=result.get('gesture'), note_reading=result['note_reading'], attacks=result['attacks']))
         start += 20
         if len(target) < 20 * 16000:

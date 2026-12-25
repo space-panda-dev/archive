@@ -14,6 +14,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -416,6 +417,38 @@ class RealTrackers(unittest.TestCase):
                 self.assertEqual(run(directory, audio, extractor_id, program=Path(F0_PYTHON))[0], 0)
                 again = bank.Bank(directory / "bank").entry(bank.file_digest(audio), extractor_id)
                 self.assertEqual(again.output("f0")["sha256"], first)
+
+    def test_the_fast_encoder_is_pestos_own(self) -> None:
+        """pesto_fast against the model called as its authors do: the same
+        confidence bit for bit, and the pitch to float32 rounding, on a sung
+        glide, noise and silence, whole and for the first rows only."""
+        script = r"""
+import sys
+import numpy, torch
+sys.path[:0] = sys.argv[1:]
+import f0_pesto
+torch.set_num_threads(1)
+rows = f0_pesto.load_tracker().rows
+t = numpy.arange(8 * 16000) / 16000
+phase = 2 * numpy.pi * numpy.cumsum(110 * 2 ** (t / 4) * 2 ** (numpy.sin(2 * numpy.pi * 5.5 * t) / 24)) / 16000
+noise = numpy.random.default_rng(0).normal(size=len(t))
+audio = (0.1 * sum(numpy.sin(k * phase) / k for k in range(1, 6)) + 0.003 * noise).astype(numpy.float32)
+audio[80000:96000] = 0.05 * noise[80000:96000]
+audio[96000:112000] = 0
+with torch.inference_mode():
+    pitch, confidence, _, _ = rows.model(torch.from_numpy(audio), sr=16000, convert_to_freq=True, return_activations=True)
+pitch, confidence = pitch.numpy(), confidence.numpy()
+fast, sure = rows(audio)
+assert len(fast) == 801 and (sure == confidence).all(), "the confidence differs"
+apart = numpy.abs(1200 * numpy.log2(fast / pitch))[confidence >= 0.35]
+assert len(apart) > 400 and apart.max() < 0.5, (len(apart), apart.max())
+some, sure = rows(audio, 333)
+apart = numpy.abs(1200 * numpy.log2(some / pitch[:333]))[sure >= 0.35]
+assert len(some) == 333 and (sure == confidence[:333]).all() and apart.max() < 0.5, "the first rows differ"
+"""
+        done = subprocess.run([F0_PYTHON, "-c", script, str(HERE), str(HERE / "extractors" / "f0-pesto")],
+                              capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
 
     def test_pesto_is_as_sure_of_a_quiet_line_as_of_a_loud_one(self) -> None:
         directory = scratch(self)
