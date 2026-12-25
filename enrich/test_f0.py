@@ -176,6 +176,35 @@ class Levels(unittest.TestCase):
         self.assertAlmostEqual(float(level[10, 0]), 10 * numpy.log10(0.125), places=4)  # past the end: silence
 
 
+class Gain(unittest.TestCase):
+    def tone(self, level_db: float, seconds: int = 2) -> numpy.ndarray:
+        """A 220 Hz sine at an RMS level in dBFS."""
+        t = numpy.arange(seconds * f0_pesto.RATE) / f0_pesto.RATE
+        return (2 ** 0.5 * 10 ** (level_db / 20) * numpy.sin(2 * numpy.pi * 220 * t)).astype(numpy.float32)
+
+    def loud(self, signal: numpy.ndarray) -> float:
+        return float(numpy.percentile(f0_pesto.row_levels(signal, len(signal) // f0_pesto.HOP + 1), 99))
+
+    def test_a_quiet_chunk_is_heard_at_the_target_level(self) -> None:
+        self.assertAlmostEqual(self.loud(f0_pesto.turned_up(self.tone(-35))), f0_pesto.GAIN_TARGET_DB, delta=0.2)
+
+    def test_a_loud_chunk_is_heard_bit_for_bit(self) -> None:
+        signal = self.tone(-10)
+        self.assertIs(f0_pesto.turned_up(signal), signal)
+
+    def test_near_silence_is_turned_up_no_further_than_the_limit(self) -> None:
+        self.assertAlmostEqual(self.loud(f0_pesto.turned_up(self.tone(-70))), -70 + f0_pesto.GAIN_LIMIT_DB, delta=0.2)
+        self.assertFalse(f0_pesto.turned_up(numpy.zeros(1600, dtype=numpy.float32)).any())
+
+    def test_the_gain_follows_the_loud_moments_and_is_one_for_the_whole_chunk(self) -> None:
+        # Singing for a quarter of the chunk over a hush 40 dB down: the hush stays 40 dB down.
+        signal = numpy.concatenate([self.tone(-30, 1), self.tone(-70, 3)])
+        heard = f0_pesto.turned_up(signal)
+        self.assertEqual(heard.dtype, numpy.float32)
+        numpy.testing.assert_allclose(heard[1:15000], signal[1:15000] * 10 ** (f0_pesto.gain_of(signal) / 20), rtol=1e-6)
+        self.assertAlmostEqual(f0_pesto.gain_of(signal), 15, delta=0.2)
+
+
 class Grid(unittest.TestCase):
     def test_a_track_is_cut_or_padded_to_the_grid_and_cleaned(self) -> None:
         for program in TRACKERS.values():
@@ -387,6 +416,25 @@ class RealTrackers(unittest.TestCase):
                 self.assertEqual(run(directory, audio, extractor_id, program=Path(F0_PYTHON))[0], 0)
                 again = bank.Bank(directory / "bank").entry(bank.file_digest(audio), extractor_id)
                 self.assertEqual(again.output("f0")["sha256"], first)
+
+    def test_pesto_is_as_sure_of_a_quiet_line_as_of_a_loud_one(self) -> None:
+        directory = scratch(self)
+        with wave.open(str(tones(directory / "line.wav")), "rb") as reader:
+            loud = numpy.frombuffer(reader.readframes(reader.getnframes()), "<i2")
+        quiet = directory / "quiet.wav"
+        with wave.open(str(quiet), "wb") as writer:
+            writer.setnchannels(1)
+            writer.setsampwidth(2)
+            writer.setframerate(44100)
+            writer.writeframes(numpy.round(loud * 10 ** (-25 / 20)).astype("<i2").tobytes())
+        code, answer = run(directory, quiet, "f0-pesto", program=Path(F0_PYTHON))
+        self.assertEqual(code, 0, answer)
+        entry = bank.Bank(directory / "bank").entry(bank.file_digest(quiet), "f0-pesto")
+        track = entry.series("f0")
+        self.assertLess(entry.scalar("loud_db"), -30)  # the level published is the audio's own
+        for rows, hertz in ((track[10:90], 220.0), (track[110:190], 329.63)):
+            self.assertLess(abs(cents(numpy.median(rows[:, 0]), hertz)), 15)
+            self.assertGreater(numpy.median(rows[:, 1]), 0.5)
 
 
 if __name__ == "__main__":

@@ -7,6 +7,14 @@ and a separate RWBD context beginning 5s before the target (clamped at zero).
 Tail model contexts are zero padded to30s; only actual target samples produce
 rows or note events (the last partial10ms target row is zero padded). Regions have their own declared window origin, not whole-run
 context equivalence. Audio is decoded again because frames lacks waveform.
+
+Version 2 evens out the level the models hear. PESTO's confidence falls with
+the level of its input, so quietly recorded singing was read as unvoiced. Each
+model context is multiplied by one gain that brings its loud level (the 99th
+percentile of its rows' levels, as f0-pesto measures it) to GAIN_TARGET_DB:
+never down, so a context already that loud is read bit for bit as before, and
+never up by more than GAIN_LIMIT_DB, so near-silence stays silence. The
+gesture reading's own levels and attack cues stay those of the audio as it is.
 """
 from __future__ import annotations
 import hashlib
@@ -30,6 +38,8 @@ RWBD_SHA = '0bc2d42a6d4b7a05436deb937e2deda1c12de49e5687cfda0bdf6a430120dcd2'
 RUNTIME = {'pesto-pitch': '2.0.1', 'torch': '2.14.1+cpu', 'numpy': '2.5.4',
            'scipy': '1.18.1', 'librosa': '1.0.0', 'PyYAML': '6.0.3'}
 PYTHON = '3.12.15'
+GAIN_TARGET_DB = -15  # a context's loud level as the models hear it
+GAIN_LIMIT_DB = 24
 
 
 def _load_numpy() -> None:
@@ -44,7 +54,8 @@ def parameters() -> dict[str, Any]:
                 head_context='clamp', tail_context='zero-pad-to-context', region_windows='relative-to-input',
                 rmvpe_source='', rosvot_source='', rmvpe_code_sha256='', rosvot_code_sha256='',
                 rmvpe_weights='', rwbd_weights='', rmvpe_weights_sha256=RMVPE_SHA,
-                rwbd_weights_sha256=RWBD_SHA, pesto_weights_sha256=PESTO_SHA)
+                rwbd_weights_sha256=RWBD_SHA, pesto_weights_sha256=PESTO_SHA,
+                gain=dict(over='context', target_loud_db=GAIN_TARGET_DB, limit_db=GAIN_LIMIT_DB))
 
 
 def digest(path: Path) -> str:
@@ -177,6 +188,22 @@ def levels(audio: np.ndarray, rows: int) -> np.ndarray:
     return (10 * np.log10(np.maximum(np.maximum(cumulative[hi] - cumulative[lo], 0) / 320, 1e-12))).astype('<f4')
 
 
+def gain_of(audio: np.ndarray, rate: int) -> float:
+    """How far, in dB, a decoded context is turned up before the models hear it."""
+    _load_numpy()
+    hop = rate // 100
+    cumulative = np.r_[0., np.cumsum(audio.astype(np.float64) ** 2)]
+    centres = np.arange(len(audio) // hop + 1) * hop
+    lo, hi = np.clip(centres - hop, 0, len(audio)), np.clip(centres + hop, 0, len(audio))
+    rows = 10 * np.log10(np.maximum(np.maximum(cumulative[hi] - cumulative[lo], 0) / (2 * hop), 1e-12))
+    return min(max(GAIN_TARGET_DB - float(np.percentile(rows, 99)), 0.), float(GAIN_LIMIT_DB))
+
+
+def turned_up(audio: np.ndarray, gain: float) -> np.ndarray:
+    _load_numpy()
+    return audio if gain == 0 else (audio * 10 ** (gain / 20)).astype(np.float32)
+
+
 def aligned(x: np.ndarray, n: int) -> np.ndarray:
     _load_numpy()
     out = np.zeros(n, dtype=x.dtype)
@@ -196,10 +223,13 @@ def measure(path: str, models: Models) -> dict[str, Any]:
         n = math.ceil(len(target) / 160)
         decoded_audio = decode(path, start, 30, 16000)
         audio = np.pad(decoded_audio, (0, 30 * 16000 - len(decoded_audio)))
-        f, c, r = models.pitch(audio)
+        pitch_gain = gain_of(decoded_audio, 16000)
+        heard = turned_up(audio, pitch_gain)
+        f, c, r = models.pitch(heard)
         boundary_start = max(0, start - 5)
         decoded_boundary = decode(path, boundary_start, 30, 24000)
-        boundary_audio = np.pad(decoded_boundary, (0, 30 * 24000 - len(decoded_boundary)))
+        boundary_gain = gain_of(decoded_boundary, 24000)
+        boundary_audio = turned_up(np.pad(decoded_boundary, (0, 30 * 24000 - len(decoded_boundary))), boundary_gain)
         word = [t + boundary_start - start for t in models.boundaries(boundary_audio)
                 if 0 <= t + boundary_start - start < len(target) / 16000]
         f, c, r = aligned(f, n), aligned(c, n), aligned(r, n)
@@ -219,7 +249,8 @@ def measure(path: str, models: Models) -> dict[str, Any]:
                             pitch_decoded_pcm_sha256=hashlib.sha256(decoded_audio.tobytes()).hexdigest(),
                             boundary_decoded_pcm_sha256=hashlib.sha256(decoded_boundary.tobytes()).hexdigest(),
                             pitch_padded_samples=len(audio), boundary_padded_samples=len(boundary_audio),
-                            pitch_pcm_sha256=hashlib.sha256(audio.tobytes()).hexdigest(),
+                            pitch_gain_db=pitch_gain, boundary_gain_db=boundary_gain,
+                            pitch_pcm_sha256=hashlib.sha256(heard.tobytes()).hexdigest(),
                             boundary_pcm_sha256=hashlib.sha256(boundary_audio.tobytes()).hexdigest(),
                             gesture=result.get('gesture'), note_reading=result['note_reading'], attacks=result['attacks']))
         start += 20

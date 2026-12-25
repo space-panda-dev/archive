@@ -113,8 +113,9 @@ SPOOL_CAPABILITY = r"[A-Za-z0-9._-]+@[A-Za-z0-9.]+"
 # (a new key; old entries are never read again), or else record the new
 # digest here. Nothing else catches an edit that keeps the key.
 SHIPPED = {
-    "vocal-contour": {"version": "1",
-                      "code": "sha256:26545fd5151a85ab4a7a33c8104481c7fcef087897b9c6af162ad2cbcab89364",
+    # vocal-contour version 2: a quiet context is turned up before the models hear it.
+    "vocal-contour": {"version": "2",
+                      "code": "sha256:32ac3a2bae17fbc32fe08c6b4e2b4b8416a17a781f7b3bbff38536f4cbd61535",
                       "outside": {"vocal_contour.py": "sha256:0b178399254c7f0a41c0fedc3804e557e63f9b3848f026fb31eea957e7331cbf"}},
     "frames": {"version": "1",
                "code": "sha256:8d05ebb444442eb4b08a516df7f2d03f403c4ab56aef7a74aff16446592a3282",
@@ -199,9 +200,10 @@ SHIPPED = {
     "notes-basic-pitch": {"version": "1",
                           "code": "sha256:df2bda6355ae19919124932b9fceeea92de453e4352134abe0dafd9def983bf6",
                           "outside": {}},
-    # f0-pesto version 2: the level of the same audio on the same rows.
-    "f0-pesto": {"version": "2",
-                 "code": "sha256:a63ae11bc5a934fad313b99d73fd03004740575abd4faec0cc0a441ace8598ac",
+    # f0-pesto version 2: the level of the same audio on the same rows. Version 3:
+    # a quiet minute is turned up before it is tracked.
+    "f0-pesto": {"version": "3",
+                 "code": "sha256:111a58499a36c13651d4dd3b2f2bc2534822cf71dd58dcea2fb79ea333938bea",
                  "outside": {}},
     "f0-torchcrepe": {"version": "1",
                       "code": "sha256:3ea7b08895a262f9c175bcadb49fdf1ad59c6a8c69d6492aa5341e6abcafa4e7",

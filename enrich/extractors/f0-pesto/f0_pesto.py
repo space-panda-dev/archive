@@ -20,6 +20,20 @@ silence outside the audio; floored at -120), and `loud_db`, its 99th
 percentile, so a note builder can find re-articulations and gate voicing
 without decoding the audio again.
 
+Version 3 evens out the level the tracker hears. PESTO reads its confidence
+from the energy of its input, not normalised, so a voice recorded quietly
+came back with the right pitch and next to no confidence: four takes of one
+sung song, at a confidence of 0.5, were voiced in 0 to 3% of their rows, and
+in 19 to 28% once turned up. So each chunk the tracker is given (a minute)
+is multiplied by one gain that brings its loud level, the 99th percentile of
+its rows' levels, to GAIN_TARGET_DB (`gain_of`). It is never turned down, so
+a chunk already that loud is tracked bit for bit as before, and never turned
+up by more than GAIN_LIMIT_DB, so a near-silent stem's leakage is not made
+into a line. The gain is by the chunk, not the recording, because a loud
+minute of talk says nothing of how quietly the next song was sung, and
+because a region's chunks are the whole run's. `level_db` and `loud_db` stay
+those of the audio as it is.
+
 A region run (ADR 0112) is laid on the whole run's grid. Where the
 request's input carries the `region` it lies at in the recording, the audio
 is placed at that offset (rounded to a sample at 16 kHz): silence before it
@@ -28,7 +42,8 @@ short at the whole run's next minute, so every row and every minute's edge
 falls where the whole run's does. A row before the region is dropped, and
 the grid's `first_centre` says where the first row lies on the cut's
 timeline (0 to 159 samples). Only the silence where the whole run hears what
-lies before or after the region differs, and `loud_db` is the region's.
+lies before or after the region differs, `loud_db` is the region's, and so is
+the gain of a chunk the region holds only part of.
 This holds when the region starts on a whole sample at 16 kHz in the
 audio's own rate too (a 10 ms step: song regions start on whole seconds,
 `regions.regions_of`): otherwise ffmpeg resamples the region at another
@@ -66,6 +81,8 @@ PESTO = "2.0.1"
 LEVEL_FRAME = 320
 LEVEL_FLOOR_DB = -120
 LOUD_PERCENTILE = 99
+GAIN_TARGET_DB = -15  # a chunk's loud level as the tracker hears it
+GAIN_LIMIT_DB = 24
 
 
 class F0Error(Exception):
@@ -84,7 +101,8 @@ def parameters() -> dict[str, Any]:
     return {"tracker": f"pesto-pitch=={PESTO}", "model": CHECKPOINT, "weights": WEIGHTS, "reduction": "alwa",
             "step_ms": STEP_MS, "chunk_seconds": CHUNK_SECONDS, "confidence": "pesto confidence",
             "decode_arguments": decode_arguments("{input}"), "rate": RATE, "hop": HOP,
-            "level": {"frame": LEVEL_FRAME, "floor_db": LEVEL_FLOOR_DB, "loud_percentile": LOUD_PERCENTILE}}
+            "level": {"frame": LEVEL_FRAME, "floor_db": LEVEL_FLOOR_DB, "loud_percentile": LOUD_PERCENTILE},
+            "gain": {"over": "chunk", "target_loud_db": GAIN_TARGET_DB, "limit_db": GAIN_LIMIT_DB}}
 
 
 def sha256_file(path: Path) -> str:
@@ -131,7 +149,7 @@ class Pesto:
         pitches, confidences = [], []
         with self.torch.inference_mode():
             for start, end in chunks(len(signal), first):
-                chunk = self.torch.from_numpy(signal[start:end])
+                chunk = self.torch.from_numpy(turned_up(signal[start:end]))
                 pitch, confidence, _volume, _activations = self.model(chunk, sr=RATE, convert_to_freq=True,
                                                                       return_activations=True)
                 keep = (end - start) // HOP if end < len(signal) else None
@@ -212,6 +230,20 @@ def row_levels(signal: numpy.ndarray, rows: int) -> numpy.ndarray:
     mean_square = numpy.maximum(cumulative[high] - cumulative[low], 0.0) / LEVEL_FRAME
     level = 10 * numpy.log10(numpy.maximum(mean_square, 10 ** (LEVEL_FLOOR_DB / 10)))
     return level.astype("<f4").reshape(-1, 1)
+
+
+def gain_of(signal: numpy.ndarray) -> float:
+    """How far, in dB, a chunk is turned up before it is tracked: to a loud
+    level of GAIN_TARGET_DB, from 0 to GAIN_LIMIT_DB."""
+    loud = float(numpy.percentile(row_levels(signal, len(signal) // HOP + 1), LOUD_PERCENTILE))
+    return min(max(GAIN_TARGET_DB - loud, 0.0), float(GAIN_LIMIT_DB))
+
+
+def turned_up(signal: numpy.ndarray) -> numpy.ndarray:
+    """The chunk at its gain, as float32 (which holds peaks past full scale);
+    the very same samples when it needs none."""
+    gain = gain_of(signal)
+    return signal if gain == 0 else (signal * 10 ** (gain / 20)).astype(numpy.float32)
 
 
 def ffmpeg_version(ffmpeg: str = "ffmpeg") -> str:

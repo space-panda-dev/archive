@@ -85,6 +85,45 @@ class VocalExtractor(unittest.TestCase):
                 self.assertEqual(extract.main(argv), 0)
             self.assertEqual(json.loads(out.getvalue())['extractors']['vocal-contour']['status'], 'hit')
 
+    def test_the_models_hear_a_quiet_context_turned_up_as_f0_pesto_does(self):
+        import numpy
+        sys.path.insert(0, str(DIRECTORY.parent / 'f0-pesto'))
+        import f0_pesto
+        self.assertEqual((program.GAIN_TARGET_DB, program.GAIN_LIMIT_DB),
+                         (f0_pesto.GAIN_TARGET_DB, f0_pesto.GAIN_LIMIT_DB))
+        for amplitude in (.5, .03, .001, 0.):
+            tone = {rate: (amplitude * numpy.sin(2 * numpy.pi * 220 * numpy.arange(2 * rate) / rate)).astype('f4')
+                    for rate in (16000, 24000)}
+            gain = program.gain_of(tone[16000], 16000)
+            self.assertAlmostEqual(gain, f0_pesto.gain_of(tone[16000]), places=4)
+            self.assertAlmostEqual(gain, program.gain_of(tone[24000], 24000), places=1)
+        loud = numpy.full(1600, .5, 'f4')
+        self.assertIs(program.turned_up(loud, 0), loud)
+
+        directory = Path(tempfile.mkdtemp(prefix='bank-vocal-'))
+        self.addCleanup(shutil.rmtree, directory, True)
+        audio = directory / 'quiet.wav'
+        subprocess.run(['ffmpeg', '-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=frequency=220:duration=3',
+                        '-af', 'volume=0.2', '-ar', '16000', str(audio)], check=True)
+        heard = []
+
+        class Models:
+            def pitch(self, given):
+                heard.append(given)
+                n = len(given) // 160 + 1
+                return numpy.full(n, 220.), numpy.full(n, .9), numpy.full(n, 220.)
+
+            def boundaries(self, given):
+                heard.append(given)
+                return []
+
+        window, = program.measure(str(audio), Models())['windows']
+        self.assertGreater(window['pitch_gain_db'], 10)
+        for given, rate in zip(heard, (16000, 24000)):
+            self.assertAlmostEqual(float(numpy.percentile(program.levels(given[:rate * 3], 300), 99)), -15, delta=.5)
+        # The reading's own reference level is the audio's, not what the models heard.
+        self.assertAlmostEqual(window['gesture']['reference_level_db'], -15 - window['pitch_gain_db'], delta=.5)
+
     def test_import_preserves_matcher_thread_policy_and_does_not_load_numpy(self):
         # Start without NumPy or cover imported: adapter discovery must not
         # choose a numerical runtime for unrelated commands in the process.

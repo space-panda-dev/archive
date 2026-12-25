@@ -743,7 +743,7 @@ no transcript yet, proposes them, and makes nothing else:
 
 ### Provisional vocal contour and note candidates
 
-`vocal-contour` version 1 is an audio-only alternative for a separated vocal
+`vocal-contour` version 2 is an audio-only alternative for a separated vocal
 line. It retains PESTO's stable landing targets and voicing, reads RMVPE on
 moving regions, and uses automatic RWBD boundary proposals for repeated-pitch
 articulations. It takes no chart, MIDI, supplied lyric text, key, or beat grid.
@@ -755,7 +755,9 @@ identity or a correct note.
 The extractor runs fixed 20-second targets, pitch context from each target's
 start for up to 30 seconds, and separate 30-second boundary context beginning
 five seconds earlier (clamped at the recording start). Tail model contexts are zero-padded to 30 seconds; their decoded and padded
-lengths and PCM digests are both recorded. Only actual target audio contributes
+lengths and PCM digests are both recorded. A quiet context is turned up before
+the models hear it, as [`f0-pesto` does](../docs/feature-bank.md), and its gain
+is recorded. Only actual target audio contributes
 notes. Region windows start relative to the supplied region, so a
 region is not declared equivalent to a whole-recording run. Window edges and
 short runs remain limitations, recorded in `provenance`. The continuous
@@ -1292,7 +1294,7 @@ Versions, needs, and outputs by kind are listed together in
 | `vocal-contour` | Python under `${f0-python}` with pinned PESTO, RVC-RMVPE and RWBD models | 10 ms fractional `pitch`, `confidence`, `voiced`, `held`; `attacks` events, provisional `notes` spans, `provenance` JSON and `voiced_fraction`. No charts, lyrics, key or rhythmic grid; see [provisional vocal contour](#provisional-vocal-contour-and-note-candidates) |
 | `asr-whisper` | Python, `${whisper-cli}` (whisper.cpp) with the base.en weights `${whisper-model}`, ffmpeg | from its own 16 kHz mono decode: files `transcript` (UTF-8 text, a line a segment) and `timing` (JSON: each line's and word's span in samples at 16 kHz, with the mean token probability as decimal text); scalars `line_count`, `dropped` (segments that said nothing or looped), `seconds`. See [transcripts](#transcripts) |
 | `talk-vibe` | Python under `${vibe-python}` (onnxruntime, numpy) with the model file `${vibe-model}`, ffmpeg | from its own 32,000 Hz mono decode: series `playing` on grid `windows` (a row every ten seconds): how much more it sounds like a band playing than like people talking; spans `talk`: stretches of 30 s or more that sound like talk. A suggestion: some quiet playing is taken for talk ([ADR 0134](../docs/decisions/0134-talk-by-sound.md)) |
-| `f0-pesto` | Python under `${f0-python}` (PESTO 2.0.1, PyTorch), ffmpeg | series `f0` on grid `f0` (16 kHz, a row every 160 samples, 10 ms): the pitch in Hz (0 where none) and PESTO's confidence; scalar `rows_from_tracker`; since version 2 series `level_db` on the same grid (the RMS of the 20 ms centred on each row) and scalar `loud_db` (its 99th percentile), which the note builder reads. One line: `--from stems/vocals` or `--from stems/bass` |
+| `f0-pesto` | Python under `${f0-python}` (PESTO 2.0.1, PyTorch), ffmpeg | series `f0` on grid `f0` (16 kHz, a row every 160 samples, 10 ms): the pitch in Hz (0 where none) and PESTO's confidence; scalar `rows_from_tracker`; since version 2 series `level_db` on the same grid (the RMS of the 20 ms centred on each row) and scalar `loud_db` (its 99th percentile), which the note builder reads; since version 3 a quiet minute is turned up (to a loud level of -15 dBFS, by at most 24 dB) before it is tracked. One line: `--from stems/vocals` or `--from stems/bass` |
 | `f0-torchcrepe` | Python under `${f0-python}` (torchcrepe 0.0.24 tiny model, PyTorch), ffmpeg | as `f0-pesto`, with the model's periodicity as the confidence: a second opinion. The pitch is decoded here (Viterbi path, then CREPE's local average) because torchcrepe's own decoders add random noise of up to 20 cents |
 
 `--from stems/vocals` measures a stem as content: every extractor runs on it

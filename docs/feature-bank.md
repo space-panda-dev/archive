@@ -547,7 +547,7 @@ parameters are in the manifest's descriptions and in the
 | `chords-jiang` | 2 | none | scalars `chord_count`, `decoded_in_top3`; spans `chords`; files `readings` |
 | `frames` | 1 | none | series `hpcp`, `rms_db`, `centroid`, `rolloff`, `flatness`, `flux`, `onset_hfc`, `mfcc`, `melbands`; scalars `samples`, `seconds` |
 | `colour` | 3 | `frames`: centroid, hpcp, rms_db | series `colour`; files `palette`, `preview` |
-| `f0-pesto` | 2 | none | series `f0`, `level_db`; scalars `rows_from_tracker`, `loud_db` |
+| `f0-pesto` | 3 | none | series `f0`, `level_db`; scalars `rows_from_tracker`, `loud_db` |
 | `f0-torchcrepe` | 1 | none | series `f0`; scalars `rows_from_tracker` |
 | `loudness-r128` | 1 | none | scalars `integrated` |
 | `melody` | 3 | none | series `pitch`, `confidence`, `voiced`, `midi`, `cents`, `level_db`; scalars `voiced_fraction`, `melodia_voiced_fraction`, `measured_fraction`, `loud_db`, `gate_db`, `reference_hz`, `samples`; spans `notes` |
@@ -560,7 +560,7 @@ parameters are in the manifest's descriptions and in the
 | `stems-6s` | 1 | none | series `levels`; scalars `vocals_rms_db`, `vocals_peak_db`, `vocals_clamped`, `drums_rms_db`, `drums_peak_db`, `drums_clamped`, `bass_rms_db`, `bass_peak_db`, `bass_clamped`, `guitar_rms_db`, `guitar_peak_db`, `guitar_clamped`, `piano_rms_db`, `piano_peak_db`, `piano_clamped`, `other_rms_db`, `other_peak_db`, `other_clamped`, `mix_rms_db`, `samples`, `seconds`; files `vocals`, `drums`, `bass`, `guitar`, `piano`, `other` |
 | `structure` | 2 | `frames`: hpcp, rms_db, mfcc, seconds; `rhythm`: onsets, beats | series `novelty`; scalars `floor_db`, `floor`, `reference_db`, `threshold_db`; spans `playing`, `tuning`, `count_ins`, `false_starts`, `endings`, `sections`, `loops` |
 | `talk-vibe` | 1 | none | series `playing`; spans `talk` |
-| `vocal-contour` | 1 | none | series `pitch`, `confidence`, `voiced`, `held`; scalars `voiced_fraction`; events `attacks`; spans `notes`; files `provenance` |
+| `vocal-contour` | 2 | none | series `pitch`, `confidence`, `voiced`, `held`; scalars `voiced_fraction`; events `attacks`; spans `notes`; files `provenance` |
 
 Ten of them run a model in an environment of the operator's, never the
 archive's, each under a program name the operator configures, so `run all`
@@ -613,7 +613,13 @@ what each changed:
 - `f0-pesto` 2 adds `level_db` (the RMS of the 20 ms centred on each row,
   on the pitch track's own grid) and `loud_db`, so the note builder of the
   `notes` and `bass-line` proposers finds re-articulations and gates
-  voicing without decoding the audio again.
+  voicing without decoding the audio again; 3 turns a quiet minute up before
+  tracking it, because PESTO's confidence falls with the level of its input
+  and quietly recorded singing was read as unvoiced. One gain a minute brings
+  its loud level to -15 dBFS, never down and never up by more than 24 dB;
+  `level_db` and `loud_db` stay the audio's own.
+- `vocal-contour` 2 turns each quiet 30-second context up in the same way
+  before its models hear it.
 - `quality` 2 scaled the detectors' frames with the sample rate and
   dropped quantisation-level bursts; 3 reports
   clipping only at full scale or as long flat runs at the recording's own
