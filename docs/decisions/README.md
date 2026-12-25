@@ -151,4 +151,4 @@ matters belong in [open-questions.md](../open-questions.md), not here.
 | [0137](0137-hum-to-find.md) | A hum finds where a line was sung or played, from the saved pitch lines, and is not kept (proposed) |
 | [0138](0138-key-from-saved-chords.md) | The key of a take is read from its saved chords, for the stretches a client names, may be too close to call, and is never claimed (proposed) |
 | [0140](0140-a-persons-key-for-a-song.md) | A person's key for a song is a claim that may name only its tonic and 3rd, and the key reader measures against a key it is given (proposed; the claim is not built; amends 0080 and 0138) |
-| [0141](0141-grooves.md) | A groove for each part of a section is a view of its notes, and a person may choose the bars (proposed; nothing built) |
+| [0141](0141-grooves.md) | A groove for each part of a section is a view of its notes, and a person may choose the bars |

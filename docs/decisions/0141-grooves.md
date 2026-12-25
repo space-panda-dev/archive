@@ -1,7 +1,9 @@
 # 0141. A groove for each part of a section is a view of its notes, and a person may choose the bars
 
-Status: proposed, 2026-12-25. Nothing here is built. Merging this record
-accepts the design; its contracts still need a specification release.
+Status: accepted (operator, 2026-12-25, by merging the proposal). The rules of
+both contracts and the view are in `world/notes.py` and `world/grooves.py`. No
+release installs the contracts yet, so Door admits neither, and the importer
+and Songbook's part are not built.
 
 A player reading a chart wants to see the groove once: the short figure an
 instrument plays round and round, with every note's place, length and pitch,
@@ -64,8 +66,8 @@ nothing. Bars that could not be placed stay outside every claim's `range`.
 ### 2. The grooves are a view, `archive.view/grooves` version 1
 
 **Subject:** one recording's `source` and `stream`, a timed `meter` claim, and
-the stretches asked for: a `form_spans` claim's sections, or spans the caller
-gives. For each stretch and each `track` it answers one of:
+the stretches asked for: a `form_spans` claim's sections, spans the caller
+gives, or with neither the whole meter. For each stretch and each `track` it answers one of:
 
 - `read`: a groove for each notes claim of that track, since two hands or two
   guitars are two parts;
@@ -80,8 +82,9 @@ only in part answers `not_read` for the rest, with its bars.
 A groove has:
 
 - `bars`: how long it is. The view takes the loop of one, two or four bars
-  that returns most in the stretch. Where nothing returns, as in most sung
-  lines, the groove is the whole stretch;
+  with the most in common over its returns. It counts when it returns at least
+  once and fills half of the bars the part plays in. Otherwise `loop` is
+  false and the groove is the whole stretch, as for most sung lines;
 - `notes`: those in more than half of the returns, each with its bar, its
   place and length as written lengths, pitch, spelled name
   ([ADR 0080](0080-key-and-tuning.md)), `muted`, `line`, and `share`, how many
@@ -93,8 +96,40 @@ A groove has:
 - `returns`: where each starts and ends, in samples;
 - `played_by`, and the notes claim it was read from, with who made it.
 
-`chords` are answered once for each stretch, from the chord claim the caller
-names.
+- `bar_lengths`: how long each of its bars is, as written lengths. A place
+  counts as a return only when its bars are as long, one for one, and no gap
+  in the meter parts them. So a figure over a 6/4 and a 3/8 bar can repeat,
+  and never lands on bars it does not fit.
+
+The names, for whoever draws it:
+
+```json
+{"view": "archive.view/grooves", "version": "1",
+ "subject": {"source": PIN, "stream": PIN, "meter": PIN,
+             "spans": [{"start_sample": 0, "end_sample": 384000}]},
+ "parameters": {"key": {"collection": [0, 2, 3, 5, 7, 8, 10], "tonic": 0}}}
+
+{"sample_rate": 48000, "arrangements_left_out": 0, "rule": "...",
+ "stretches": [{"start_sample": 0, "end_sample": 384000, "bars": 4, "tracks": [
+   {"track": "bass", "status": "read", "unread": [], "grooves": [
+     {"bars": 2, "loop": true, "feel": "straight", "part": "Bass",
+      "bar_lengths": [{"count": 1, "unit": 1}, {"count": 1, "unit": 1}],
+      "from": "document", "agent": "...", "notes_claim": PIN,
+      "returns": [{"bar": 0, "start_sample": 0, "end_sample": 192000}],
+      "notes": [{"bar": 0, "at": {"count": 3, "unit": 16}, "duration": {"count": 1, "unit": 8},
+                 "share": {"count": 2, "of": 2}, "pitch": 43, "name": "G", "line": true}]}]},
+   {"track": "vocals", "status": "silent", "unread": [], "grooves": []}]}]}
+```
+
+The first is the request and the second its `answer`, shortened. There is one
+stretch for each span, in the order asked, and all six tracks in each. `spans`
+gives way to `form_spans`, a pin. `bar` counts from 0, in a note from the
+groove's first bar and in a return from the stretch's. The key spells the
+names; without one they take the default spelling. `played_by`, `label` and
+`groove_claim` are there only when there is something to say.
+
+The chords are not repeated here. The chord views answer them for the samples
+of any return.
 
 Two bars are a return when their notes are alike by a stated amount. That
 amount, and the grid (sixteenths or eighth triplets), belong to the view's
@@ -114,7 +149,10 @@ payload has:
 - `start_bar` and `bars`: one place where the figure is played, 1 to 32 bars
   of the pinned meter;
 - `select`, optional: `highest` or `lowest`, the note to follow;
+- `layer`, optional: which layer of the pinned meter, the first by default;
 - `label`, optional.
+
+`start_bar` counts from 0, as an index into that layer.
 
 The view uses it for the stretches where that figure returns. Each part may
 have its own, so choosing for the keys changes nothing for the bass. A tool
@@ -145,6 +183,12 @@ mode ([ADR 0138](0138-key-from-saved-chords.md)).
   `groove` version 1. Every reader of notes must then accept a note without a
   pitch. Version 1 claims stay as they are and have no `track`: the view takes
   it from their `stem`, or leaves them under `other`.
+- Tried on twelve parts from the trial that have a recording, one section at
+  a time, the view found the figure a person had picked, note for note, in
+  seven. It is weak where a line keeps varying: a walking or a decorated bass
+  comes back as one long line, not as a groove.
+- A part has one grid over a stretch. One that mixes straight eighths and
+  triplets is written on the grid that fits most of it.
 - A silent stretch is only as good as its claim. A machine that missed a quiet
   part says `silent`, so the answer names who read it.
 - ADR 0080's spelling follows the key. A chord from outside the key can come

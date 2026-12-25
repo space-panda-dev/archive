@@ -10,7 +10,7 @@ answer is computed when asked, never admitted, and never stored as evidence
 names the claim it chose and why, and reports a conflict rather than
 choosing where its rule cannot (INV-8, INV-24).
 
-Six views, each version 1:
+Seven views, each version 1:
 
 - `archive.view/chord_names`: the computed names of chord readings, so a
   client never reimplements `world/harmony.py`;
@@ -25,7 +25,9 @@ Six views, each version 1:
   reads, a person's or a band's (decision D4.1);
 - `archive.view/folded_chart`: a recording's chart folded into its form's
   repeats where its form spans say so, with the chords the first current
-  rule shows (ADR 0113, `form.folded_chart`).
+  rule shows (ADR 0113, `form.folded_chart`);
+- `archive.view/grooves`: what each part plays round and round in each
+  section, and which parts nobody has read (ADR 0141, `world/grooves.py`).
 
 The two that name chords take `transpose` (ADR 0089) and `key`, the key
 reading, or for `chords_current` the key regions claim, whose spelling
@@ -47,6 +49,7 @@ from bisect import bisect_right
 from typing import Any, Callable
 
 from world import form as forms
+from world import grooves
 from world import judgments as judging
 from world.exports import transpose_key, transpose_reading
 from world.harmony import HarmonyError, check_reading_v2, is_bass_only, reading_names, stack_names
@@ -245,6 +248,8 @@ VIEWS: dict[tuple[str, str], dict[str, Any]] = {
     (VIEW + "folded_chart", "1"): {
         "question": "What is this recording's chart, folded into its form's repeats where its spans say so?",
         "subject": _spans_subject, "parameters": _folded_parameters},
+    (VIEW + "grooves", "1"): {
+        "question": grooves.QUESTION, "subject": grooves.subject, "parameters": grooves.parameters},
 }
 
 
@@ -1005,6 +1010,7 @@ HANDLERS: dict[tuple[str, str], Callable[[list, dict, dict], dict]] = {
     (VIEW + "chords_current", "1"): chords_current,
     (VIEW + "lead_sheet_current", "1"): lead_sheet_current,
     (VIEW + "folded_chart", "1"): folded_chart,
+    (VIEW + "grooves", "1"): grooves.grooves,
 }
 
 
