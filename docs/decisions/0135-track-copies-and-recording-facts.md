@@ -65,8 +65,10 @@ every recording anyone opens.
   runs the command after new recordings are separated; until then a client
   plays the FLAC.
 - A render is ready later by the time its copy takes to encode.
-- A key change is slow: the renderer took 54 s for four minutes of audio on
-  four cores, so a long evening takes tens of minutes, one render at a time.
+- A key change is slow. On four idle cores the renderer took 35 s for five
+  minutes of two tracks with a key change and 4 s without, and the copy 4 s,
+  so a 93-minute evening would take about 12 minutes, or under 3 without one.
+  It renders one at a time. The operator's machine is not measured.
   A relay that restarts forgets the renders it was making, and a client that
   asks again starts them again.
 
