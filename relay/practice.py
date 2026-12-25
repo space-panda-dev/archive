@@ -41,7 +41,9 @@ from typing import Any, Mapping
 
 import bank
 import derived
+import media
 from refusals import Refused
+from waveform import MediaError
 from world import exports
 
 RENDER_MEDIA_TYPE = "audio/flac"
@@ -75,9 +77,14 @@ class Features:
     extractors, and the bank they are read from."""
 
     def __init__(self, root: Path | None, names: tuple[str, ...], parameters: Mapping[str, Any] | None,
-                 scheduler: bool = False):
+                 scheduler: bool = False, media_root: Path | None = None, by_hand: tuple[str, ...] = ()):
         self.names = frozenset(names)
         self.scheduler = scheduler
+        self.media_root = media_root
+        self.by_hand = frozenset(by_hand)
+        unknown = self.by_hand - {name.split("/", 1)[0] for name in names}
+        if unknown:
+            raise ValueError(f"practice_by_hand names {', '.join(sorted(unknown))}, of which practice_features serves nothing")
         if len(self.names) != len(names):
             raise ValueError("practice_features repeats a feature")
         if not names:
@@ -155,8 +162,9 @@ class Features:
 
     def ask(self, digest: str, extractor: str) -> str | None:
         """With a scheduler, ask for the extractor's entry of the whole
-        recording and return its key; None without one."""
-        if not self.scheduler:
+        recording and return its key; None without one, or when the operator
+        chooses by hand which recordings the extractor runs on (ADR 0135)."""
+        if not self.scheduler or extractor in self.by_hand:
             return None
         try:
             _, key, _ = bank.ask(self.bank, digest, extractor, "relay")
@@ -164,8 +172,17 @@ class Features:
             raise Refused("internal_error", f"the feature bank request could not be filed: {exc}") from None
         return key
 
+    def copy(self, digest: str, name: str, key: str) -> Path | None:
+        """Where a feature's small copy is (ADR 0135); None without a
+        derived-media root to hold one."""
+        if self.media_root is None:
+            return None
+        extractor, output = name.split("/", 1)
+        return derived.track_copy(self.media_root, digest, extractor, key, output)
+
     def listing(self, digest: str) -> dict[str, Any]:
-        """Which configured features exist for this content; with a
+        """Which configured features exist for this content, each with the
+        route of its small copy where one is made; with a
         scheduler, those not made are asked for and listed as `queued`, each
         with the key its entry will have."""
         features, missing, queued, regions = [], [], [], []
@@ -182,8 +199,12 @@ class Features:
                     queued.append({"name": name, "key": key})
                 continue
             _, described, key = found
-            features.append({"name": name, "media_type": described["media_type"], "bytes": described["bytes"],
-                             "sha256": described["sha256"], "key": key})
+            feature = {"name": name, "media_type": described["media_type"], "bytes": described["bytes"],
+                       "sha256": described["sha256"], "key": key}
+            copy = self.copy(digest, name, key)
+            if copy is not None and regular_size(copy):
+                feature["listen"] = f"/media/{digest}/bank/{name}/listen"
+            features.append(feature)
         answer = {"content": digest, "features": features, "missing": missing}
         if regions:
             answer["regions"] = regions
@@ -281,6 +302,8 @@ class Renderer:
                   "media_type": RENDER_MEDIA_TYPE, "speed": request["speed"], "semitones": request["semitones"]}
         if size is not None:
             answer["bytes"] = size
+            if regular_size(derived.render_copy(render_path(self.media_root, request["content"], key))):
+                answer["listen"] = f"/media/{request['content']}/practice/{key}/listen"
         return answer
 
     def request(self, checked: dict[str, Any], inputs: dict[str, Path]) -> dict[str, Any]:
@@ -337,6 +360,12 @@ class Renderer:
                 raise RuntimeError(f"the renderer exited {status}: {printed.strip()[-500:]}")
             if not regular_size(partial):
                 raise RuntimeError("the renderer wrote no file")
+            # Before the render appears, so a client told it is ready is told
+            # of its copy too (ADR 0135). A render without one still plays.
+            try:
+                media.small_copy(partial, derived.render_copy(path))
+            except (MediaError, OSError) as exc:
+                sys.stderr.write(f"relay: render {key} has no small copy: {exc}\n")
             path.with_suffix(".json").write_bytes(exports.canonical(checked))
             os.replace(partial, path)
         finally:

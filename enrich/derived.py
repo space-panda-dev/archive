@@ -62,6 +62,26 @@ def path(root: Path, digest: str, kind: str) -> Path:
     return directory(root, digest) / KINDS[kind].file_name
 
 
+# Small copies of audio that is itself derived (ADR 0135): made as the small
+# listening copy is, so they carry its version.
+COPY = f"{KINDS['listen-small'].name}-{KINDS['listen-small'].version}"
+COPY_MEDIA_TYPE = KINDS["listen-small"].media_type
+
+
+def track_copy(root: Path, digest: str, extractor: str, key: str, output: str) -> Path:
+    """The small copy of one audio feature of the bank, such as a stem: filed
+    by the entry's key, so a stem made again another way has another copy."""
+    if not is_digest(key):
+        raise ValueError(f"not a canonical entry key: {key!r}")
+    return (directory(root, digest) / "tracks" / extractor / key.removeprefix("sha256:")
+            / f"{output}.{COPY}{KINDS['listen-small'].suffix}")
+
+
+def render_copy(render: Path) -> Path:
+    """The small copy of a practice render, beside it."""
+    return render.with_name(f"{render.stem}.{COPY}{KINDS['listen-small'].suffix}")
+
+
 def etag(digest: str, kind: str) -> str:
     """A strong entity tag naming the source digest and the method version."""
     return f'"{digest}/{KINDS[kind].name}-{KINDS[kind].version}"'

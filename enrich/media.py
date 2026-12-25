@@ -162,6 +162,17 @@ def write_small_copy(source: Path, stream: AudioStream, target: Path, ffmpeg: st
         raise MediaError(f"ffmpeg's small listening copy of {source} is not a complete MP4 with its segment index first")
 
 
+def small_copy(source: Path, target: Path, ffmpeg: str = "ffmpeg", ffprobe: str = "ffprobe") -> bool:
+    """Make the small copy of a bank track or a practice render (ADR 0135) at
+    ``target`` unless a whole one is there; whether it was made."""
+    if fragmented_complete(target):
+        return False
+    stream = probe(source, ffprobe)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    _install(target, lambda temporary, _: write_small_copy(source, stream, temporary, ffmpeg))
+    return True
+
+
 def write_overview(peaks: Path, output: IO[bytes]) -> None:
     """Reduce a complete peaks file to `OVERVIEW_PIXELS` of its pixels a pixel."""
     import numpy as np

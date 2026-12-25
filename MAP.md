@@ -250,6 +250,8 @@ Tests: suite `relay`; `relay/tests/test_relay.py` (`CoherentSaveChecks`
 is ADR 0113's end-to-end save on the built fixture), `test_media.py`, `test_metrics.py`. A local
 probe's `GET /health` and `GET /metrics` need no login (ADR 0114, 0118). Every answer is validated against `openapi.json`, and Door refusals
 against `door/service.schema.json`.
+`relay/facts.py` reshapes the stems' levels, `structure`, and `quality` for `GET /media/{digest}/facts`
+(`FactsRouteChecks` in `test_relay.py`; `SmallCopyChecks` covers the small copies; ADR 0135).
 `relay/practice.py` serves stems and runs renderers; `relay/practice_rubberband.py`
 is the renderer `practice-rubberband` (ADR 0089; tests `relay/tests/test_practice_rubberband.py`).
 Rules: ADR 0054 (Door service), 0056, 0060 (interface and role), 0063 (read
@@ -258,18 +260,18 @@ speed), 0069 (media by digest), 0114 (local health), 0118 (metrics).
 <!-- wf:gen lines relay/relay.py relay/openapi.json relay/tests/test_relay.py -->
 | file | lines |
 |---|---|
-| `relay/relay.py` | 1388 |
-| `relay/openapi.json` | 5491 |
-| `relay/tests/test_relay.py` | 1364 |
+| `relay/relay.py` | 1444 |
+| `relay/openapi.json` | 6595 |
+| `relay/tests/test_relay.py` | 1616 |
 <!-- /wf:gen -->
 
 <!-- wf:gen anchors relay/relay.py#DOOR_ROUTES relay/relay.py#MEDIA_ROUTES relay/relay.py#ROUTES relay/relay.py#Relay relay/relay.py#make_handler relay/relay.py#main -->
-- `relay/relay.py#DOOR_ROUTES`: line 67
-- `relay/relay.py#MEDIA_ROUTES`: line 74
-- `relay/relay.py#ROUTES`: line 86
-- `relay/relay.py#Relay`: line 797
-- `relay/relay.py#make_handler`: line 1064
-- `relay/relay.py#main`: line 1374
+- `relay/relay.py#DOOR_ROUTES`: line 70
+- `relay/relay.py#MEDIA_ROUTES`: line 77
+- `relay/relay.py#ROUTES`: line 93
+- `relay/relay.py#Relay`: line 811
+- `relay/relay.py#make_handler`: line 1110
+- `relay/relay.py#main`: line 1430
 <!-- /wf:gen -->
 
 ## enrich (Python)
@@ -301,6 +303,7 @@ bank. Doc: [enrich/README.md](enrich/README.md) (one section per command,
 | `enrich/backfill_proposals.py` | the backfill's archive-side steps: `Steps` (each `call` knows its outcome), `Proposals` (usable per recording, one `--all` when more than two wait), `Follow` (`--follow` intake), `Steps.current` and `Scan` (what a start and a rescan skip when nothing changed) |
 | `enrich/media.py`, `waveform.py`, `derived.py` | derived media (ADR 0069, 0130): `derived.KINDS`, `COMPLETE`, `derive` |
 | `enrich/media_backfill.py` | the derived media every recording lacks, from an export (`recordings`, `plan`, `run`; ADR 0129); tests `enrich/tests/test_media_backfill.py` (suite `enrich-tests`) |
+| `enrich/track_copies.py` | the small copies of separated tracks (`plan`, `run`; ADR 0135); tests `enrich/tests/test_track_copies.py` (suite `enrich-tests`) |
 | `enrich/extractors/stems/stems.py` | `separate`; `cpu-inductor` (`compile_network`, `htdemucs_core`); a region run separates the source over a window on the whole run's grid (`aligned`, `context_of`, `trimmed`) so its stems are the whole's; tests `enrich/test_stems.py` |
 | `enrich/support.py` | test support: synthetic audio, scratch archives |
 | `enrich/extractors/asr-whisper/asr.py` | `lines_of`, `words_of`: whisper.cpp's segments as a transcript and its timing (ADR 0104); tests `enrich/test_asr.py`, whose `asr_programs` stands in for whisper |

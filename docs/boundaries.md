@@ -66,6 +66,8 @@ enrich/media.py --root <dir> --digest <d> <file>
                                  waveform peaks and listening copies: regenerable derived media
 enrich/media_backfill.py --archive <dir> --root <dir> [--dry-run]
                                  the same for every recording that lacks them (ADR 0129)
+enrich/track_copies.py --archive <dir> --root <dir> [--bank <dir>] [--dry-run]
+                                 small copies of the separated tracks that lack them (ADR 0135)
 enrich/extract.py list | run <extractor|all> --content <file> --bank <dir>
                                  extract features into the regenerable feature bank (proposed)
 enrich/remote.py put | work | collect

@@ -1230,6 +1230,17 @@ seconds to encode and bytes to write. Each recording made prints one line to
 stderr; a failure does not stop the others, and the command then exits 1. A
 rerun on complete outputs writes nothing.
 
+[`track_copies.py`](track_copies.py) makes the small copy of every separated
+track that lacks one, from the bank's current whole `stems` and `stems-6s`
+entries ([ADR 0135](../docs/decisions/0135-track-copies-and-recording-facts.md)):
+
+```sh
+enrich/track_copies.py --archive <archive> --root <derived-media> --bank <bank> --config <config> --dry-run
+```
+
+It finds recordings and reports as `media_backfill.py` does, and it never
+separates anything.
+
 ## `extract.py`: the feature bank
 
 ```sh
