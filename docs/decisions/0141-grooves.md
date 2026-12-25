@@ -96,6 +96,38 @@ A groove has:
 - `returns`: where each starts and ends, in samples;
 - `played_by`, and the notes claim it was read from, with who made it.
 
+- `bar_lengths`: how long each of its bars is, as written lengths. A place
+  counts as a return only when its bars are as long, one for one, and no gap
+  in the meter parts them. So a figure over a 6/4 and a 3/8 bar can repeat,
+  and never lands on bars it does not fit.
+
+The names, for whoever draws it:
+
+```json
+{"view": "archive.view/grooves", "version": "1",
+ "subject": {"source": PIN, "stream": PIN, "meter": PIN,
+             "spans": [{"start_sample": 0, "end_sample": 384000}]},
+ "parameters": {"key": {"collection": [0, 2, 3, 5, 7, 8, 10], "tonic": 0}}}
+
+{"sample_rate": 48000, "arrangements_left_out": 0, "rule": "...",
+ "stretches": [{"start_sample": 0, "end_sample": 384000, "bars": 4, "tracks": [
+   {"track": "bass", "status": "read", "unread": [], "grooves": [
+     {"bars": 2, "loop": true, "feel": "straight", "part": "Bass",
+      "bar_lengths": [{"count": 1, "unit": 1}, {"count": 1, "unit": 1}],
+      "from": "document", "agent": "...", "notes_claim": PIN,
+      "returns": [{"bar": 0, "start_sample": 0, "end_sample": 192000}],
+      "notes": [{"bar": 0, "at": {"count": 3, "unit": 16}, "duration": {"count": 1, "unit": 8},
+                 "share": {"count": 2, "of": 2}, "pitch": 43, "name": "G", "line": true}]}]},
+   {"track": "vocals", "status": "silent", "unread": [], "grooves": []}]}]}
+```
+
+The first is the request and the second its `answer`, shortened. There is one
+stretch for each span, in the order asked, and all six tracks in each. `spans`
+gives way to `form_spans`, a pin. `bar` counts from 0, in a note from the
+groove's first bar and in a return from the stretch's. The key spells the
+names; without one they take the default spelling. `played_by`, `label` and
+`groove_claim` are there only when there is something to say.
+
 The chords are not repeated here. The chord views answer them for the samples
 of any return.
 

@@ -4,7 +4,7 @@
 A groove is the short figure a part plays round and round. This view reads it
 from notes claims that already say which notes sounded where; nothing is
 stored (INV-7). For each stretch asked for, and each separated track, it
-answers one of three states:
+answers one of three as its `status`:
 
 - `read`: a notes claim has notes there, and each such claim has a groove;
 - `silent`: notes claims cover the whole stretch and hold no note in it;
@@ -17,8 +17,9 @@ How a groove is found, at version 1:
    grids in GRIDS its part fits best over the stretch.
 2. Loops of 1, 2 and 4 bars are tried from every bar. A later stretch of bars
    is a return when it is alike enough (ALIKE, the Dice measure of their
-   notes). The loop with the most in common over all its returns is taken, the
-   shorter one when two are close (CLOSE).
+   notes), its bars are as long, one for one, and no gap parts them. The loop
+   with the most in common over all its returns is taken, the shorter one when
+   two are close (CLOSE).
 3. It counts when it returns at least once and its returns fill at least half
    of the bars the part plays in. Otherwise the groove is the whole stretch,
    once (`loop` false), as for most sung lines.
@@ -77,10 +78,10 @@ BETTER = 0.75       # another grid is taken only when it misses by less than thi
 
 
 def subject(value: Any) -> dict[str, Any]:
-    _closed(value, {"source", "meter"}, {"form_spans", "spans"}, "subject")
+    _closed(value, {"source", "stream", "meter"}, {"form_spans", "spans"}, "subject")
     if "form_spans" in value and "spans" in value:
         raise _bad("subject names form_spans or spans, not both")
-    found = {"source": _pin(value["source"], "subject source"), "meter": _pin(value["meter"], "subject meter")}
+    found = {name: _pin(value[name], f"subject {name}") for name in ("source", "stream", "meter")}
     if "form_spans" in value:
         found["form_spans"] = _pin(value["form_spans"], "subject form_spans")
     if "spans" in value:
@@ -233,6 +234,13 @@ def _laid(heard: list[Heard], grid: Grid, bars: list[Bar]) -> list[dict[Key, Fra
 
 
 Figure = set[tuple[int, Key]]
+Shape = list[Fraction]          # how long each bar of a figure is
+
+
+def _shape(bars: list[Bar], start: int, count: int) -> Shape | None:
+    """The lengths of `count` bars, or None where a gap parts them."""
+    run = bars[start:start + count]
+    return [bar.length for bar in run] if all(a.end == b.start for a, b in zip(run, run[1:])) else None
 
 
 def _figure(laid: list[dict[Key, Fraction]], start: int, bars: int) -> Figure:
@@ -243,12 +251,13 @@ def _alike(a: Figure, b: Figure) -> Fraction:
     return F(2 * len(a & b), len(a) + len(b)) if a or b else F(0)
 
 
-def _returns(laid: list[dict[Key, Fraction]], figure: Figure, bars: int) -> tuple[list[int], Fraction]:
+def _returns(laid: list[dict[Key, Fraction]], every: list[Bar], figure: Figure, shape: Shape,
+             ) -> tuple[list[int], Fraction]:
     """Where a figure is played, not overlapping, from the first bar on, and
     how much those places have in common with it, in bars."""
-    found, common, at = [], F(0), 0
+    found, common, at, bars = [], F(0), 0, len(shape)
     while at + bars <= len(laid):
-        alike = _alike(figure, _figure(laid, at, bars))
+        alike = _alike(figure, _figure(laid, at, bars)) if _shape(every, at, bars) == shape else F(0)
         if alike >= ALIKE:
             found.append(at)
             common += alike * bars
@@ -258,16 +267,16 @@ def _returns(laid: list[dict[Key, Fraction]], figure: Figure, bars: int) -> tupl
     return found, common
 
 
-def _loop(laid: list[dict[Key, Fraction]]) -> tuple[int, list[int]] | None:
+def _loop(laid: list[dict[Key, Fraction]], every: list[Bar]) -> tuple[int, list[int]] | None:
     playing = sum(1 for bar in laid if bar)
     best: tuple[Fraction, int, list[int]] | None = None
     for bars in LOOPS:
         chosen: tuple[Fraction, int, list[int]] | None = None
         for start in range(len(laid) - bars + 1):
-            figure = _figure(laid, start, bars)
-            if not figure:
+            figure, shape = _figure(laid, start, bars), _shape(every, start, bars)
+            if not figure or shape is None:
                 continue
-            found, common = _returns(laid, figure, bars)
+            found, common = _returns(laid, every, figure, shape)
             if chosen is None or common > chosen[0]:
                 chosen = (common, bars, found)
         if chosen and len(chosen[2]) > 1 and 2 * bars * len(chosen[2]) >= playing \
@@ -385,7 +394,8 @@ def _chosen_loop(part: _Part, every: list[Bar], bars: list[Bar], grid: Grid,
         low, high = there[0].start, there[-1].end
         inside = [n for n in part.claim["payload"]["notes"] if low - (high - low) <= n["onset_sample"] < high]
         figure = _figure(_laid(_heard(inside, there), grid, there), 0, len(there))
-        found = _returns(laid, figure, len(there))[0] if figure and len(there) <= len(bars) else []
+        shape = _shape(there, 0, len(there))
+        found = _returns(laid, bars, figure, shape)[0] if figure and shape is not None else []
         if found:
             return len(there), found, claim
     return None
@@ -406,13 +416,14 @@ def _groove(part: _Part, every: list[Bar], bars: list[Bar], names: tuple[str, ..
         count, starts, claim = chosen
         select = claim["payload"].get("select", "highest")
     else:
-        found, claim, select = _loop(laid), None, "highest"
+        found, claim, select = _loop(laid, bars), None, "highest"
         count, starts = found if found is not None else (len(bars), [0])
     answer = {
         "notes_claim": {"id": part.claim.get("id", part.claim.get("object_id")),
                         "revision_id": part.claim["revision_id"]},
         "part": payload["part"], "from": _origin(part.claim), "agent": part.claim.get("agent"),
-        "bars": count, "loop": len(starts) > 1 or claim is not None,
+        "bars": count, "bar_lengths": [rules._length(bar.length) for bar in bars[starts[0]:starts[0] + count]],
+        "loop": len(starts) > 1 or claim is not None,
         "feel": grid.feel if tells else None,
         "returns": [{"bar": s, "start_sample": bars[s].start, "end_sample": bars[s + count - 1].end} for s in starts],
         "notes": _written(laid, starts, count, select, names, "unpitched" not in payload),
@@ -466,7 +477,9 @@ def grooves(world: list[dict[str, Any]], subject: dict[str, Any], params: dict[s
     streams = _refs(meter, "stream")
     if len(streams) != 1:
         raise _bad("subject meter must pin one stream")
-    stream = _pinned(world, streams[0], {AUDIO_STREAM}, "an audio stream claim")
+    stream = _pinned(world, subject["stream"], {AUDIO_STREAM}, "an audio stream claim")
+    if streams[0]["revision_id"] != stream["revision_id"]:
+        raise _bad("subject stream must be the one the meter counts its samples in")
     every = _bars(meter, params["layer"])
     if "form_spans" in subject:
         spans_claim = _pinned(world, subject["form_spans"], FORM_SPANS, "a form spans claim")
@@ -485,16 +498,16 @@ def grooves(world: list[dict[str, Any]], subject: dict[str, Any], params: dict[s
         # off its downbeat costs no bar.
         bars = [bar for bar in every if start <= (bar.start + bar.end) // 2 < end]
         low, high = (bars[0].start, bars[-1].end) if bars else (start, end)
-        tracks = {}
+        tracks = []
         for name, parts in by_track.items():
             here = [p for p in parts if p.range[0] < high and p.range[1] > low]
             unread = _unread(here, low, high)
             sounding = [p for p in here if any(low <= n["onset_sample"] < high for n in p.claim["payload"]["notes"])]
             found = [g for g in (_groove(p, every, bars, names) for p in sounding) if g] if bars else []
-            tracks[name] = {"state": "read" if sounding else "not_read" if unread else "silent",
-                            "grooves": found, "unread": unread}
+            tracks.append({"track": name, "status": "read" if sounding else "not_read" if unread else "silent",
+                           "grooves": found, "unread": unread})
         answered.append({**stretch, "bars": len(bars), "tracks": tracks})
-    return {"stretches": answered, "arrangements_left_out": arrangements,
+    return {"sample_rate": stream["payload"]["sample_rate"], "stretches": answered, "arrangements_left_out": arrangements,
             "rule": "the 1, 2 or 4 bar loop with the most in common over its returns, else the whole stretch"}
 
 

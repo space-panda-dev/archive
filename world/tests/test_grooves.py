@@ -26,7 +26,8 @@ def rev(n: int) -> str:
 
 
 class World:
-    def __init__(self, bars: int = 16):
+    def __init__(self, bars: int = 16, metres: dict | None = None, gaps: tuple = ()):
+        """`metres`: bars that are not 4/4, by index; `gaps`: bars the meter leaves out."""
         self.stream = {**fixture_stream(), "id": STREAM["id"], "shape": "claim",
                        "contract": ["archive.claim/audio_stream", "1"]}
         self.stream["revision_id"] = STREAM["revision_id"]
@@ -34,8 +35,9 @@ class World:
         self.n = 0x10
         self.records = [self.stream]
         self.meter = self.add("archive.claim/meter_layers", "1", {"sample_rate": RATE, "layers": [{"bars": [
-            {"start_sample": i * BAR, "end_sample": (i + 1) * BAR, "numerator": 4, "denominator": 4}
-            for i in range(self.bars)]}]})
+            {"start_sample": i * BAR, "end_sample": (i + 1) * BAR,
+             **dict(zip(("numerator", "denominator"), (metres or {}).get(i, (4, 4))))}
+            for i in range(self.bars) if i not in gaps]}]})
 
     def add(self, contract: str, version: str, payload: dict, *extra, agent: str = uid(0x501)) -> dict:
         self.n += 1
@@ -64,16 +66,20 @@ class World:
 
     def ask(self, key=None, **subject) -> dict:
         request = {"view": "archive.view/grooves", "version": "1",
-                   "subject": {"source": SOURCE, "meter": pin(self.meter), **subject},
+                   "subject": {"source": SOURCE, "stream": STREAM, "meter": pin(self.meter), **subject},
                    "parameters": {} if key is None else {"key": key}}
         return run_view(request, self.records)["answer"]
 
     def track(self, name: str, **subject) -> dict:
-        return self.ask(**subject)["stretches"][0]["tracks"][name]
+        return by_name(self.ask(**subject)["stretches"][0])[name]
 
 
 def pin(record: dict) -> dict:
     return {"id": record["id"], "revision_id": record["revision_id"]}
+
+
+def by_name(stretch: dict) -> dict:
+    return {t["track"]: t for t in stretch["tracks"]}
 
 
 def plain(record: dict) -> dict:
@@ -147,7 +153,7 @@ class Grooves(unittest.TestCase):
         world = World()
         world.notes(repeated(TWO_BARS, 4), track="bass")
         found = world.track("bass", spans=spans((0, 8)))
-        self.assertEqual(found["state"], "read")
+        self.assertEqual(found["status"], "read")
         groove = found["grooves"][0]
         self.assertEqual((groove["bars"], groove["loop"], [r["bar"] for r in groove["returns"]]), (2, True, [0, 2, 4, 6]))
         self.assertEqual(places(groove), [(b, a, p) for b, a, _, p in TWO_BARS])
@@ -171,18 +177,18 @@ class Grooves(unittest.TestCase):
         world = World()
         world.notes(repeated(TWO_BARS, 2) + [(b, a, 1, 50) for b in range(4, 8) for a in (2, 6)], track="bass")
         first, second = world.ask(spans=spans((0, 4), (4, 8)))["stretches"]
-        self.assertEqual(first["tracks"]["bass"]["grooves"][0]["bars"], 2)
-        self.assertEqual(places(second["tracks"]["bass"]["grooves"][0]), [(0, 2, 50), (0, 6, 50)])
+        self.assertEqual(by_name(first)["bass"]["grooves"][0]["bars"], 2)
+        self.assertEqual(places(by_name(second)["bass"]["grooves"][0]), [(0, 2, 50), (0, 6, 50)])
 
     def test_silent_is_not_unread(self):
         world = World()
         world.notes(repeated(TWO_BARS, 1), track="bass")
         world.notes([(0, 0, 4, 60)], track="vocals", range={"start_sample": 0, "end_sample": 5 * BAR})
-        later = world.ask(spans=spans((4, 8)))["stretches"][0]["tracks"]
-        self.assertEqual((later["bass"]["state"], later["bass"]["unread"]), ("silent", []))
-        self.assertEqual((later["vocals"]["state"], later["vocals"]["unread"]),
+        later = by_name(world.ask(spans=spans((4, 8)))["stretches"][0])
+        self.assertEqual((later["bass"]["status"], later["bass"]["unread"]), ("silent", []))
+        self.assertEqual((later["vocals"]["status"], later["vocals"]["unread"]),
                          ("not_read", [{"start_sample": 5 * BAR, "end_sample": 8 * BAR}]))
-        self.assertEqual(later["guitar"]["state"], "not_read")
+        self.assertEqual(later["guitar"]["status"], "not_read")
 
     def test_notes_without_a_pitch_keep_their_place_and_have_no_name(self):
         world = World()
@@ -211,6 +217,31 @@ class Grooves(unittest.TestCase):
         self.assertEqual((chosen["bars"], chosen["label"], chosen["groove_claim"]), (4, "the long one", pin(claim)))
         self.assertIn(52, [n["pitch"] for n in chosen["notes"]])
 
+    def test_bars_of_other_lengths_say_so_and_only_return_as_long(self):
+        figure = [(0, 0, 2, 40), (0, 4, 2, 43), (1, 0, 2, 45), (1, 8, 2, 47)]
+        world = World(metres={1: (6, 4), 3: (6, 4), 5: (6, 4), 7: (3, 8)})
+        world.notes(repeated(figure, 4), track="bass")
+        groove = world.track("bass", spans=spans((0, 8)))["grooves"][0]
+        self.assertEqual((groove["bars"], [r["bar"] for r in groove["returns"]]), (2, [0, 2, 4]))
+        self.assertEqual(groove["bar_lengths"], [{"count": 1, "unit": 1}, {"count": 3, "unit": 2}])
+        self.assertEqual(places(groove)[-1], (1, 12, 47))       # half way through a bar of six quarters
+        short = world.track("bass", spans=spans((7, 8)))["grooves"][0]
+        self.assertEqual(short["bar_lengths"], [{"count": 3, "unit": 8}])
+
+    def test_no_return_runs_over_a_gap_in_the_bars(self):
+        world = World(gaps=(3,))
+        world.notes([n for n in repeated(TWO_BARS, 4) if n[0] != 3], track="bass")
+        groove = world.track("bass", spans=spans((0, 8)))["grooves"][0]
+        self.assertEqual([r["start_sample"] // BAR for r in groove["returns"]], [0, 4, 6])
+
+    def test_the_stream_is_the_meters_own(self):
+        world = World()
+        self.assertEqual(world.ask()["sample_rate"], RATE)
+        other = {**world.stream, "id": uid(0x700), "revision_id": rev(0x70)}
+        world.records.append(other)
+        with self.assertRaises(ViewError):
+            world.ask(stream=pin(other))
+
     def test_feel(self):
         def feel(places):
             world = World()
@@ -234,8 +265,8 @@ class Grooves(unittest.TestCase):
     def test_the_name_follows_the_key(self):
         world = World()
         world.notes(repeated([(0, 0, 2, 42), (0, 8, 2, 46)], 4, 1), track="bass")
-        names = lambda key=None: [n["name"] for n in world.ask(key, spans=spans((0, 4)))["stretches"][0]
-                                  ["tracks"]["bass"]["grooves"][0]["notes"]]
+        names = lambda key=None: [n["name"] for n in by_name(world.ask(key, spans=spans((0, 4)))["stretches"][0])
+                                  ["bass"]["grooves"][0]["notes"]]
         self.assertEqual(names({"collection": [1, 3, 4, 6, 8, 10, 11], "tonic": 11}), ["F#", "A#"])
         self.assertEqual(names({"collection": [0, 2, 3, 5, 7, 9, 10], "tonic": 10})[1], "Bb")
 
@@ -245,7 +276,7 @@ class Grooves(unittest.TestCase):
         world.notes(TWO_BARS, ("document", document), track="guitar", arrangement=True, alignment={"method": "manual"})
         answer = world.ask(spans=spans((0, 2)))
         self.assertEqual(answer["arrangements_left_out"], 1)
-        self.assertEqual(answer["stretches"][0]["tracks"]["guitar"]["state"], "not_read")
+        self.assertEqual(by_name(answer["stretches"][0])["guitar"]["status"], "not_read")
 
     def test_version_1_notes_find_their_track_and_a_person_comes_first(self):
         world = World()
@@ -255,14 +286,14 @@ class Grooves(unittest.TestCase):
         world.notes(TWO_BARS, version="1", part="vocals")
         world.notes(TWO_BARS, version="1", part="bass guitar", bass=True)
         world.notes(TWO_BARS, version="1", part="accordion")
-        tracks = world.ask(spans=spans((0, 2)))["stretches"][0]["tracks"]
+        tracks = by_name(world.ask(spans=spans((0, 2)))["stretches"][0])
         self.assertEqual([g["from"] for g in tracks["vocals"]["grooves"]], ["person", "machine"])
         self.assertEqual([len(tracks[t]["grooves"]) for t in ("bass", "other", "piano")], [1, 1, 0])
 
     def test_a_superseded_claim_is_not_read(self):
         world = World()
         world.notes(TWO_BARS, track="bass")["head"] = False
-        self.assertEqual(world.track("bass", spans=spans((0, 2)))["state"], "not_read")
+        self.assertEqual(world.track("bass", spans=spans((0, 2)))["status"], "not_read")
 
     def test_requests_fail_closed(self):
         world = World()
@@ -276,7 +307,7 @@ class Grooves(unittest.TestCase):
         world = World()
         world.notes(TWO_BARS, track="bass")
         answer = world.ask(spans=[{"start_sample": 0, "end_sample": 5}])["stretches"][0]
-        self.assertEqual((answer["bars"], answer["tracks"]["bass"]["grooves"]), (0, []))
+        self.assertEqual((answer["bars"], by_name(answer)["bass"]["grooves"]), (0, []))
 
 
 if __name__ == "__main__":
