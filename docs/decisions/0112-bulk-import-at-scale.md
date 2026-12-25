@@ -782,3 +782,28 @@ What does not change: the proposals as units are made, those of a run that
 ends on its own, a recording's proposal once its fast tier is made, and bank
 requests, which are read every `poll_seconds` and proposed for their own
 recording.
+
+## Amendment, 2026-12-25: one recording's failure is its own
+
+Proposed; accepted when the operator merges it.
+
+`propose --all` stopped at the first recording that failed. A recording with
+one unreadable bank entry stopped it at the same place every time, so those
+after it, in the export's order, were never proposed by a batch.
+
+**Every recording is tried.** One that fails is reported with its own
+`detail`; the rest are proposed; the command then exits 1, says how many
+failed and names the first three. It still fails, so it leaves no receipt and
+is not the usable proposal. Only an archive that cannot be read again after a
+commit stops it at once: that is no recording's fault, and what followed would
+be proposed against an old read.
+
+**World is refreshed when the usable round settles, failed or not**, so the
+recordings that were proposed can be seen. The round is still not usable.
+
+**The records are read once.** `propose --all` looked for each recording's
+stream claim and each proposer's recorded run by reading every record again.
+On synthetic exports of 20 records a recording that took under a second for 96
+recordings and about 29 minutes for 5,000. The reader now keeps an index
+(`adapter.RecordIndex`), made when first asked for and added to by a refresh:
+under a second for the same 5,000. It is in memory only.

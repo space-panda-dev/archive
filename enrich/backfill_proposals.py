@@ -339,8 +339,9 @@ class Proposals:
         try:
             if kind == "settle":
                 good = not self.round_failed
-                if good and self.enabled and self.args.world_store:
-                    good = self.steps.refresh_world()
+                if self.enabled and self.args.world_store:
+                    # Also after a failure: the recordings that did not fail are proposed.
+                    good = self.steps.refresh_world() and good
             elif self.enabled:
                 label = {"usable": "propose (usable" + (", all" if artifacts is None else "") + ")",
                          "background": "propose --all (background batch)",

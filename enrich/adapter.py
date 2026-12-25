@@ -220,6 +220,63 @@ def refusal_text(stderr: str) -> str:
     return f"{head.strip() or error.get('message', '')} (refusal code {error['code']})"
 
 
+class RecordIndex:
+    """Export records by what the proposing commands look them up by, so one
+    `--all` over many recordings reads the records once, not once a recording.
+    Every list keeps export order. Whether a record is a head is not kept: a
+    later record can supersede it, so the caller asks its reader."""
+
+    def __init__(self, records: Iterable[dict[str, Any]]):
+        self.by_revision: dict[str, dict[str, Any]] = {}
+        self.with_output: set[str] = set()  # run revisions some record names as its run
+        self.runs: dict[tuple[tuple[str, str | None], ...], list[dict[str, Any]]] = {}  # by what they used
+        self.about: dict[tuple[str, str | None], list[dict[str, Any]]] = {}  # claims, by the Artifact they pin
+        self.artifacts: dict[str | None, list[dict[str, Any]]] = {}  # by content digest
+        self.add(records)
+
+    def add(self, records: Iterable[dict[str, Any]]) -> None:
+        for record in records:
+            self.by_revision[record["revision_id"]] = record
+            refs = record.get("refs", [])
+            self.with_output.update(ref["revision_id"] for ref in refs
+                                    if ref.get("role") == "run" and ref.get("revision_id"))
+            if record["shape"] == "artifact":
+                self.artifacts.setdefault(record["payload"].get("content", {}).get("digest"), []).append(record)
+            elif record["shape"] == "claim":
+                for pinned in dict.fromkeys((ref["id"], ref.get("revision_id")) for ref in refs
+                                            if ref.get("role") == "artifact"):
+                    self.about.setdefault(pinned, []).append(record)
+                if cites(record, RUN_CONTRACT):
+                    self.runs.setdefault(used_by(refs), []).append(record)
+
+    def equivalent_runs(self, result: RunResult) -> list[dict[str, Any]]:
+        parameters = result.parameter_bytes()
+        wanted_parameters = None if parameters is None else digest_of(parameters)
+        method = {"id": result.method_id, "version": result.method_version}
+        software = [{"name": name, "version": version} for name, version in result.software]
+        found = []
+        for record in self.runs.get(tuple(sorted((pin.object_id, pin.revision_id) for pin in result.used)), []):
+            payload = record["payload"]
+            if record["agent"] != result.agent or payload.get("method") != method \
+                    or payload.get("software") != software or record["revision_id"] not in self.with_output:
+                continue
+            pinned = [ref.get("revision_id") for ref in record.get("refs", []) if ref["role"] == "parameters"]
+            artifact = self.by_revision.get(pinned[0]) if pinned else None
+            digest = artifact["payload"]["content"]["digest"] if artifact else None
+            if digest == wanted_parameters:
+                found.append(record)
+        return found
+
+
+def cites(record: dict[str, Any], contract: tuple[str, str]) -> bool:
+    return any(c.get("id") == contract[0] and c.get("version") == contract[1]
+               for c in record.get("contracts", []))
+
+
+def used_by(refs: list[dict[str, Any]]) -> tuple[tuple[str, str | None], ...]:
+    return tuple(sorted((ref["id"], ref.get("revision_id")) for ref in refs if ref["role"] == "used"))
+
+
 class ArchiveReader:
     """The committed archive as `archive export` reports it.
 
@@ -257,6 +314,7 @@ class ArchiveReader:
         self.records: list[dict[str, Any]] = export["records"]
         self.by_revision = {record["revision_id"]: record for record in self.records}
         superseded = {ref["revision_id"] for record in self.records for ref in record.get("supersedes", [])}
+        self._index: RecordIndex | None = None  # made when first asked for
         self.heads: dict[str, dict[str, Any]] = {}
         for record in self.records:
             if record["revision_id"] not in superseded:
@@ -296,7 +354,17 @@ class ArchiveReader:
                                f"{since.get('archive_id')} at {since.get('spec')} while it was being read")
         known = set(self.by_revision)
         added = [record for record in since["records"] if record["revision_id"] not in known]
+        index = self._index
         self.load({**self.export, "snapshot": since["snapshot"], "records": [*self.records, *added]}, self.installed)
+        if index is not None:
+            index.add(added)
+            self._index = index
+
+    @property
+    def index(self) -> RecordIndex:
+        if self._index is None:
+            self._index = RecordIndex(self.records)
+        return self._index
 
     def citation(self, contract: tuple[str, str]) -> dict[str, str]:
         digest = self.installed.get(contract)
@@ -314,19 +382,21 @@ class ArchiveReader:
     def artifact_with_digest(self, digest: str) -> dict[str, Any] | None:
         """The head revision of the first Artifact, in export order, whose
         content is exactly these bytes."""
-        for record in self.records:
-            if record["shape"] == "artifact" and record["payload"].get("content", {}).get("digest") == digest \
-                    and self.heads.get(record["object_id"]) is record:
-                return record
-        return None
+        return next((record for record in self.index.artifacts.get(digest, [])
+                     if self.heads.get(record["object_id"]) is record), None)
+
+    def claims_about(self, artifact: dict[str, Any], contract: tuple[str, str]) -> list[dict[str, Any]]:
+        """The current claims citing the contract that pin exactly this
+        Artifact revision with role `artifact`, in export order."""
+        return [record for record in self.index.about.get((artifact["object_id"], artifact["revision_id"]), [])
+                if cites(record, contract) and self.heads.get(record["object_id"]) is record]
 
     def cites(self, record: dict[str, Any], contract: tuple[str, str]) -> bool:
-        return any(c.get("id") == contract[0] and c.get("version") == contract[1]
-                   for c in record.get("contracts", []))
+        return cites(record, contract)
 
     def equivalent_run(self, result: RunResult) -> dict[str, Any] | None:
         """A run with identical semantic inputs that kept an output (INV-5)."""
-        return next(iter(equivalent_runs(self.records, result)), None)
+        return next(iter(self.index.equivalent_runs(result)), None)
 
 
 def equivalent_runs(records: Iterable[dict[str, Any]], result: RunResult) -> list[dict[str, Any]]:
@@ -335,34 +405,8 @@ def equivalent_runs(records: Iterable[dict[str, Any]], result: RunResult) -> lis
     Accepts complete export or World record rows. Callers selecting a visible
     output must separately require that output to be current and readable.
     """
-    records = list(records)
-    by_revision = {record["revision_id"]: record for record in records}
-    found = []
-    parameters = result.parameter_bytes()
-    wanted_parameters = None if parameters is None else digest_of(parameters)
-    wanted_used = sorted((pin.object_id, pin.revision_id) for pin in result.used)
-    method = {"id": result.method_id, "version": result.method_version}
-    software = [{"name": name, "version": version} for name, version in result.software]
-    generated = {ref["revision_id"] for record in records for ref in record.get("refs", [])
-                 if ref.get("role") == "run" and ref.get("revision_id")}
-    for record in records:
-        if record["shape"] != "claim" or not any(c.get("id") == RUN_CONTRACT[0] and c.get("version") == RUN_CONTRACT[1]
-                    for c in record.get("contracts", [])):
-            continue
-        payload = record["payload"]
-        if record["agent"] != result.agent or payload.get("method") != method \
-                or payload.get("software") != software or record["revision_id"] not in generated:
-            continue
-        refs = record.get("refs", [])
-        used = sorted((ref["id"], ref.get("revision_id")) for ref in refs if ref["role"] == "used")
-        pinned = [ref.get("revision_id") for ref in refs if ref["role"] == "parameters"]
-        digest = None
-        if pinned:
-            artifact = by_revision.get(pinned[0])
-            digest = artifact["payload"]["content"]["digest"] if artifact else None
-        if used == wanted_used and digest == wanted_parameters:
-            found.append(record)
-    return found
+    return RecordIndex(records).equivalent_runs(result)
+
 
 # -- staging content ---------------------------------------------------------
 

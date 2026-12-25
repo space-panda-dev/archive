@@ -23,7 +23,9 @@ continues to use Cabal's existing test runner.
 environments. Production interpreters do not gain these dependencies. Whole
 modules are the default grouping. Enrichment and World use classes after
 checking for module setup/teardown fixtures; enrichment also checks that its
-cached synthetic audio survives fresh processes per class. Scientific libraries use one thread per
+cached synthetic audio survives fresh processes per class. Capture uses single
+tests: one class holds nearly all of them, each makes its own archive, and none
+has a class or module fixture. Scientific libraries use one thread per
 worker, and the worker count is explicit.
 
 **Existing suite boundaries run independently.** World, relay, enrichment's
@@ -65,7 +67,12 @@ cache restoration, image construction, and smoke testing. A cold compiler
 build or hosted queue delay can exceed that budget. Record actual hosted
 measurements before claiming the goal is met.
 
-A future module-level fixture in a class-grouped suite must be kept as one scheduling
+In the 29 passing runs from 2026-12-22 to 2026-12-25, with three enrichment
+shards, the median was 302 seconds and 15 took longer than five minutes. An
+enrichment shard finished last in 24 of them, so there are now four.
+
+A class or module fixture added to capture would run once for every test; group
+capture by class again if it gains one. A future module-level fixture in a class-grouped suite must be kept as one scheduling
 unit or run with module grouping. Optional real-model tests require exclusive
 execution when their external tools are enabled; parallel CI must not silently
 replace an environment that exercises those tools with one that skips them.
