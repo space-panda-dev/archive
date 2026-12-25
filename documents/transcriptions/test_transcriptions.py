@@ -16,6 +16,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
 
 import documents  # noqa: E402
+from gp5 import read_old_guitar_pro  # noqa: E402
 from gpif import SECTOR, read_guitar_pro  # noqa: E402
 from midi import read_midi  # noqa: E402
 from transcription import Bar, Note, Track, TranscriptionError, played_notes, played_order  # noqa: E402
@@ -237,12 +238,102 @@ class GuitarPro(unittest.TestCase):
         self.assertEqual(said("<Jump>DaSegno</Jump>"), "DaSegno")
 
     def test_other_files_are_refused_by_name(self):
-        old = b"\x18FICHIER GUITAR PRO v5.10" + bytes(40)
-        for bad, why in ((old, "3 to 5"), (b"MThd", "not a MIDI or Guitar Pro"), (zipped(b"<GPIF/>"), "no bars"),
+        for bad, why in ((b"MThd", "not a MIDI or Guitar Pro"), (zipped(b"<GPIF/>"), "no bars"),
                          (zipped(b"<GPIF>"), "malformed"), (zipped(b"<!DOCTYPE x><GPIF/>"), "entities"),
                          (b"PK\x03\x04", "without"), (packed(score(BASS))[:400], "Guitar Pro|holds no score")):
             with self.subTest(why), self.assertRaisesRegex(TranscriptionError, why):
                 read_guitar_pro(bad)
+
+
+# ---------------------------------------------------------------------------
+# Guitar Pro 3 to 5
+
+
+def int4(*values: int) -> bytes:
+    return b"".join(v.to_bytes(4, "little", signed=True) for v in values)
+
+
+def said(text: str) -> bytes:
+    return int4(len(text) + 1) + bytes([len(text)]) + text.encode()
+
+
+def old_score(version: str, jump: int = -1) -> bytes:
+    """One bass over three bars of 4/4: the first opens a repeat, the second
+    is its first ending and closes it, the third its second. The first bar
+    has a dotted quarter with a chord name, a bend and a grace note; an
+    eighth triplet tied to it; a muted hit with a change of volume and tempo;
+    and an empty beat, which takes no time. The other bars hold one note."""
+    major, five, first = int(version[0]), version[0] == "5", version == "5.00"
+    after_note, after_beat = b"\0" if five else b"", b"\0\0" if five else b""
+    rse = b"" if first or not five else said("") + said("")
+
+    def beat(flags: int, value: int, before: bytes = b"", played: bytes = b"", tail: bytes = b"") -> bytes:
+        return bytes([flags]) + tail + value.to_bytes(1, "little", signed=True) + before + (
+            b"\x20" + played if played else b"\0") + after_beat
+
+    def note(kind: int, fret: int, flags: int = 0, effects: bytes = b"") -> bytes:      # on the second string
+        return bytes([0x20 | flags, kind, fret]) + after_note + effects
+
+    effects = (b"\x11" + (b"\0" if major > 3 else b"") + b"\1" + int4(100, 2) + 2 * (int4(0, 0) + b"\0")
+               + bytes(5 if five else 4))
+    chord = b"\1" + bytes(124 if major == 3 else 106)
+    change = (b"\xff" + (bytes(16) if five else b"") + b"\x08" + b"\xff" * 5 + (said("") if five else b"")
+              + int4(120) + b"\0\0" + (b"\0" if five and not first else b"") + bytes({3: 0, 4: 1, 5: 2}[major]) + rse)
+    whole = int4(1) + beat(0, -2, played=note(1, 5))
+    bars = [int4(4) + beat(0x03, 0, chord, note(1, 3, 0x08, effects)) + beat(0x20, 1, int4(3), note(2, 0))
+            + beat(0x10, 2, change, note(3, 0)) + beat(0x40, 0, tail=b"\0"), whole, whole]
+    second = int4(0) if five else b""
+
+    out = f"FICHIER GUITAR PRO v{version}".encode()
+    out = bytes([len(out)]) + out.ljust(30, b"\0") + said("Invented") + said("") * (8 if five else 7) + int4(1) + said("x")
+    out += b"" if five else b"\0"
+    out += int4(1) + 5 * (int4(1) + int4(2) + b"la") if major > 3 else b""
+    if five:
+        out += (b"" if first else bytes(19)) + bytes(30) + said("") * 11
+    out += int4(96) + (b"" if first or not five else b"\0") + bytes(4 if major == 3 else 5)
+    out += b"".join(int4(33 if k == 0 else 0) + bytes(8) for k in range(64))
+    if five:
+        out += b"\xff" * 10 + b"".join((3 if k == jump else -1).to_bytes(2, "little", signed=True) for k in range(14))
+        out += int4(0)
+    out += int4(3, 1)
+    end = b"\0\0" if five else b""
+    if five:
+        out += b"\x27\4\4" + said("Verse") + bytes(4) + bytes(4) + end
+        out += b"\0\x18\2\1\0" + b"\0\x10\2\0"
+    else:
+        out += b"\x27\4\4" + said("Verse") + bytes(4) + b"\x18\1\1" + b"\x10\2"
+    name = b"\4Bass".ljust(41, b"\0")
+    out += (b"\0" if five else b"") + b"\0" + name + int4(4, 43, 38, 33, 28, 0, 0, 0, 1, 1, 2, 24, 1) + bytes(4)
+    if five:
+        out += bytes(44 if first else 49) + rse + bytes(2 if first else 1)
+    return out + b"".join(bar + second + (b"\0" if five else b"") for bar in bars)
+
+
+class OldGuitarPro(unittest.TestCase):
+    def test_every_version_reads_the_same(self):
+        for version in ("3.00", "4.00", "4.06", "5.00", "5.10"):
+            with self.subTest(version):
+                song = read_old_guitar_pro(old_score(version))
+                self.assertEqual((song.tempo, [b.length for b in song.bars], song.bars[0].label),
+                                 (96.0, [F(1)] * 3, "Verse"))
+                self.assertEqual(played_order(song.bars).order, (0, 1, 0, 2))
+                track, = song.tracks
+                self.assertEqual((track.name, track.program, track.strings, track.capo, track.percussion),
+                                 ("Bass", 33, (28, 33, 38, 43), 1, False))
+                self.assertEqual(track.notes, [Note(0, F(0), F(3, 8) + F(1, 12), 42),
+                                               Note(0, F(3, 8) + F(1, 12), F(1, 16), None),
+                                               Note(1, F(0), F(1), 44), Note(2, F(0), F(1), 44)])
+                self.assertEqual(song.left_out, ["1 grace notes"])
+
+    def test_a_da_segno_ends_the_reading_and_a_da_coda_does_not(self):
+        played = lambda jump: played_order(read_old_guitar_pro(old_score("5.10", jump)).bars).stopped_by
+        self.assertEqual((played(4), played(12)), ("Da Segno", None))
+
+    def test_a_damaged_file_is_refused(self):
+        whole = old_score("5.10")
+        for bad in (whole[:-3], whole[:900], b"\x18FICHIER GUITAR PRO v9.99" + bytes(9000)):
+            with self.subTest(len(bad)), self.assertRaises(TranscriptionError):
+                read_old_guitar_pro(bad)
 
 
 class Command(unittest.TestCase):
@@ -250,7 +341,7 @@ class Command(unittest.TestCase):
         with tempfile.TemporaryDirectory() as held:
             good, bad = Path(held, "a.gp"), Path(held, "b.gp5")
             good.write_bytes(zipped(score(BASS)))
-            bad.write_bytes(b"\x18FICHIER GUITAR PRO v5.10")
+            bad.write_bytes(old_score("5.10")[:300])
             out = io.StringIO()
             with redirect_stdout(out):
                 codes = [documents.main(["transcription", "read", str(good)]),
@@ -260,7 +351,7 @@ class Command(unittest.TestCase):
         self.assertEqual((first[0]["written_bars"], first[0]["played_bars"], first[0]["stopped_by"]), (2, 4, None))
         self.assertEqual(first[0]["tracks"], [{"track": 0, "name": "Bass", "program": 33, "percussion": False,
                                                "notes": 4, "muted": 2, "lowest": 36, "highest": 36}])
-        self.assertIn("3 to 5", second[1]["reason"])
+        self.assertIn("ends early", second[1]["reason"])
 
 
 if __name__ == "__main__":

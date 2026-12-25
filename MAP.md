@@ -423,7 +423,7 @@ exporter `lead-sheet-ireal` 1 (`render`, `playlist`, `page`, `main` as
 as the importer reads it, for the exporter's round trip.
 `documents/transcriptions/transcription.py`: `Transcription`, `played_order`,
 `played_notes`; `midi.py`: `read_midi`; `gpif.py`: `read_guitar_pro` (versions
-6 to 8); `reading.py`: `read`, `describe` (ADR 0141).
+6 to 8); `gp5.py`: `read_old_guitar_pro` (3 to 5); `reading.py`: `read`, `describe` (ADR 0141).
 Tests: suite `documents` (tier 5, local; `documents/ireal/test_*.py` and
 `documents/transcriptions/test_*.py`,
 readings checked with World's `check_reading_v2` and `check_key_reading`);

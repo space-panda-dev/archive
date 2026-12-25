@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from gp5 import read_old_guitar_pro
 from gpif import read_guitar_pro
 from midi import read_midi
 from transcription import Transcription, TranscriptionError, played_notes, played_order
@@ -13,7 +14,9 @@ MAX_FILE = 32 * 1024 * 1024
 
 
 def read(data: bytes) -> Transcription:
-    return read_midi(data) if data[:4] == b"MThd" else read_guitar_pro(data)
+    if data[:4] == b"MThd":
+        return read_midi(data)
+    return read_old_guitar_pro(data) if data[1:19] == b"FICHIER GUITAR PRO" else read_guitar_pro(data)
 
 
 def describe(path: Path) -> dict[str, Any]:

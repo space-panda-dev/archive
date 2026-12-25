@@ -1,7 +1,7 @@
 """What a transcription file says, whatever its format (ADR 0141, section 1):
 its written bars, the order they are played in, and each track's notes.
 
-A reader (`midi.py`, `gpif.py`) gives the written bars and notes;
+A reader (`midi.py`, `gpif.py`, `gp5.py`) gives the written bars and notes;
 `played_order` plays out the repeats. Places and lengths are exact fractions
 of a whole note, so triplets need no rounding. Nothing here knows a
 recording: placing the notes on one is another step.
@@ -76,6 +76,12 @@ class Played:
 
     order: tuple[int, ...]
     stopped_by: str | None = None
+
+
+def to_coda(direction: str) -> bool:
+    """"Da Coda" and "Da Double Coda" are passed over until a D.S. or D.C. was
+    taken, so they never end a reading that stops at those."""
+    return direction.replace(" ", "") in ("DaCoda", "DaDoubleCoda")
 
 
 def _endings(bars: list[Bar]) -> list[frozenset[int]]:

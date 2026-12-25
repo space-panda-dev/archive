@@ -1,8 +1,8 @@
 """Guitar Pro 6, 7 and 8 files (`.gpx`, `.gp`) into a `Transcription`.
 
 Both hold one XML score, `score.gpif`: version 7 in a zip, version 6 in its
-own packed file system (`BCFZ`, `BCFS`). Guitar Pro 3 to 5 (`.gp3` to `.gp5`)
-is another, binary format, and is refused by name.
+own packed file system (`BCFZ`, `BCFS`). Guitar Pro 3 to 5 is another format,
+read by `gp5.py`.
 
 A pitch is what sounds: the open string, the capo and the fret. A track's
 written transposition is about its staff, and changes nothing here. Left out,
@@ -18,7 +18,7 @@ import zipfile
 from collections import Counter
 from fractions import Fraction
 
-from transcription import Bar, Note, Track, Transcription, TranscriptionError
+from transcription import Bar, Note, Track, Transcription, TranscriptionError, to_coda
 
 MAX_SCORE = 64 * 1024 * 1024
 SECTOR = 0x1000
@@ -99,9 +99,6 @@ def score_of(data: bytes) -> bytes:
                 return held.read("Content/score.gpif")
         except (KeyError, zipfile.BadZipFile) as error:
             raise TranscriptionError(f"it is a zip without a Guitar Pro score: {error}") from None
-    if b"FICHIER GUITAR PRO" in data[:32]:
-        raise TranscriptionError("it is a Guitar Pro 3 to 5 file, which is not read yet; "
-                                 "saved again by a newer Guitar Pro it can be")
     if data[:4] == b"BCFZ":
         data = _unpack(data)
     if data[:4] != b"BCFS":
@@ -168,7 +165,7 @@ def _bar(element: ElementTree.Element) -> Bar:
     numerator, denominator = (int(x) for x in element.findtext("Time", "").split("/"))
     repeat = element.find("Repeat")
     closes = repeat is not None and repeat.get("end") == "true"
-    jumps = [j.text or "" for j in element.findall("Directions/Jump")]
+    jumps = [said for j in element.findall("Directions/Jump") if not to_coda(said := j.text or "")]
     return Bar(numerator, denominator,
                label=next((said for part in ("Text", "Letter")
                            if (said := " ".join(element.findtext(f"Section/{part}", "").split()))), None),
