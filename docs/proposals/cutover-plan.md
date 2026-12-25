@@ -1,6 +1,8 @@
 # Cutover plan
 
-Status: proposed. This plan authorizes nothing. Every step that touches the
+Status: accepted (operator, 2026-12-22), with its rollback, and with one
+change to its order: the legacy session backfill (condition 7) runs after the
+switch, because saving new reviews does not depend on it. Every step that touches the
 shadow, the real archive, the archive machine, or the V2 system needs its own
 operation review and the operator's approval for that step, as the
 [shadow runbook](../shadow-runbook.md) requires.
@@ -16,7 +18,8 @@ and new rehearsals enter the V2 system and, with approval per run, the shadow
 This plan lists what must be true first, the order of the remaining steps, how
 to roll back, and where Archive stands against the V2 system's capabilities.
 It was last refreshed for specification 0.0.12; a first go/no-go was held and
-answered no. The operator set the next go for 2026-11-28.
+answered no, and a second date, 2026-11-28, passed without the switch. The
+operator set the next go for before 2026-12-29.
 
 ## What must be true before cutover
 
@@ -64,7 +67,9 @@ condition that only a person can settle says so.
    stands in for a save against a scratch relay, because the deployed client
    reaches only the real relay; the relay's log must name the operator's
    person and commit nothing. *Settled by the operator.*
-7. **Migrated recordings have sessions.** Recordings migrated without a
+7. **Migrated recordings have sessions.** *Moved to after the switch by the
+   operator (2026-12-22); it no longer blocks.* Until it runs, the older
+   recordings have no session in the review client. Recordings migrated without a
    session get one from the V2 grouping and file order
    ([ADR 0124](../decisions/0124-legacy-session-backfill.md)). *Done:* the
    operator decided the ambiguous groups, and the packaged command's source
@@ -123,15 +128,17 @@ it would serve only this bounded gap.
 ## Order
 
 Each step is separately approved and leaves the previous state recoverable.
-Steps 1-5 can run in any order; 6 waits for all of them.
+Steps 1, 2, 4 and 5 can run in any order; 6 waits for all of them. Step 3
+follows 6.
 
 1. Redeploy the current build on the shadow, still `dry-run` (condition 3).
 2. The operator's sign-in test: one save through the `dry-run` relay
    (condition 6).
-3. Dry-run the legacy session backfill on the shadow, review it, then apply it
+3. After the switch: dry-run the legacy session backfill on the shadow, review it, then apply it
    (condition 7).
 4. Confirm the first nightly backup with the archive in scope (condition 9).
 5. Accept this plan, its rollback, and the publication choice (condition 10).
+   *Done:* 2026-12-22.
 6. Set the go/no-go date. On the day: confirm nothing new entered the V2 system
    (condition 8); stop the V2 import, keeping the V2 system installed for
    rollback; switch the relay to `live` and `commit` (condition 11); import the
