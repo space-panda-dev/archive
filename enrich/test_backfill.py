@@ -296,6 +296,17 @@ class UsableProposal(unittest.TestCase):
         self.assertIsNotNone(proposals.usable_s)
         self.assertFalse(proposals.usable_pending)
 
+    def test_world_shows_the_other_recordings_when_one_failed(self) -> None:
+        notes, steps, worlds = [], FakeSteps([False]), []
+        steps.refresh_world = lambda: worlds.append(1) or True
+        proposals = self.proposals(steps, notes)
+        proposals.args.world_store = "configured"
+        proposals.runner = pool_of([])
+        proposals.start([recording("a")], [])
+        proposals.finish()
+        self.assertEqual(len(worlds), 1)
+        self.assertEqual([n["step"] for n in notes], ["usable proposal failed"])
+
     def test_a_failure_beside_the_proposal_is_not_the_proposals(self) -> None:
         # A --follow rescan failing while a proposal runs used to be counted as the proposal failing.
         class Beside(FakeSteps):
@@ -1414,9 +1425,7 @@ def entries(root: Path) -> list[Path]:
     return sorted(p.parent for p in root.rglob("entry.json") if p.parent.parent.parent.name == "bank")
 
 
-@needs_essentia
-@needs_door
-class EndToEnd(unittest.TestCase):
+class ScratchBackfill(unittest.TestCase):
     """A scratch archive with one probed and one unprobed recording, filled
     into a scratch bank by the real runner, proposed through the real Door."""
 
@@ -1463,6 +1472,10 @@ class EndToEnd(unittest.TestCase):
     def step(self, events: list[dict], name: str) -> dict:
         return [e for e in events if e["step"] == name][-1]
 
+
+@needs_essentia
+@needs_door
+class EndToEnd(ScratchBackfill):
     def test_selected_bass_result_reaches_extraction_and_door_without_unused_alternatives(self) -> None:
         config = json.loads(self.config.read_text())
         config["composition"] = {"backfill": {"features": [], "attempt": [], "produce": [
@@ -1504,49 +1517,6 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(sum(1 for e in events if e["step"] == "no song regions"), 2)
         self.assertEqual(plan["projection"]["recordings_of_unknown_length"], 2)
         self.assertNotIn("propose --all (commit)", [e["step"] for e in events])
-
-    def test_backfill_probes_fills_the_bank_proposes_and_a_rerun_runs_nothing(self) -> None:
-        code, events = self.backfill("--commit")
-        self.assertEqual(code, 0, [e for e in events if e.get("ok") is False or e["step"] == "failed"])
-        made = entries(self.bank)
-        extractors = sorted({p.parent.name for p in made})
-        for extractor_id in ("stems", "rhythm", "tonal", "frames", "chords-jiang", "chords-chordino", "structure",
-                             "melody", "f0-pesto", "notes-basic-pitch"):
-            self.assertIn(extractor_id, extractors)
-        self.assertEqual(self.step(events, "propose --all (commit)")["exit"], 0)
-        self.assertGreater(self.step(events, "made")["recordings_complete"], 0)
-        self.assertEqual(self.step(events, "done")["failures"], 0)
-
-        def bomb(job):
-            raise AssertionError(f"a rerun ran {job.unit.name}")
-
-        code, again = self.backfill("--commit", run_unit=bomb)
-        self.assertEqual(code, 0, again)
-        self.assertEqual(self.step(again, "plan")["jobs"], 0)
-        self.assertEqual(self.step(again, "unprobed audio or video Artifacts")["count"], 0)
-        self.assertEqual(entries(self.bank), made)
-
-        # Nothing has changed since that run's proposals, so a start under --follow makes none;
-        # the run's own end (`--follow-seconds`) still checks with its three.
-        code, quiet = self.backfill("--commit", "--follow", "--follow-seconds", "1", run_unit=bomb)
-        self.assertEqual(code, 0, quiet)
-        steps = [e["step"] for e in quiet]
-        self.assertIn("proposals current", steps)
-        self.assertIn("usable", steps)
-        self.assertLess(steps.index("usable"), steps.index("made"))
-        self.assertFalse([s for s in steps if s.startswith("propose (") or "background batch" in s], steps)
-
-        # Songs mode over the filled bank: every recording is probed, so each has its song
-        # regions read (structure/playing from the bank is the only source here), and what
-        # was made whole stands for every region, so nothing is planned.
-        self.mode = "--songs"
-        code, songs = self.backfill(run_unit=bomb)
-        self.assertEqual(code, 0, songs)
-        recordings = self.step(songs, "recordings")
-        self.assertEqual(sum(recordings["song_spans_from"].values()), 2)
-        self.assertLessEqual(set(recordings["song_spans_from"]), {"playing", "none"})
-        self.assertNotIn("no song regions", [e["step"] for e in songs])
-        self.assertEqual(self.step(songs, "plan")["jobs"], 0)
 
     def test_songs_mode_makes_region_entries_through_the_real_runner_and_a_rerun_makes_nothing(self) -> None:
         # The chain the backfill drives: plan -> `extract.py run --region` -> region entries -> the
@@ -1664,6 +1634,56 @@ class EndToEnd(unittest.TestCase):
         steps = [e["step"] for e in events]
         self.assertNotIn("stopped", steps)
         self.assertIn("World refresh", steps)
+
+
+@needs_essentia
+@needs_door
+class Reruns(ScratchBackfill):
+    """Apart from `EndToEnd` so that the runner, which hands out whole
+    classes, can run the longest tests side by side."""
+
+    def test_backfill_probes_fills_the_bank_proposes_and_a_rerun_runs_nothing(self) -> None:
+        code, events = self.backfill("--commit")
+        self.assertEqual(code, 0, [e for e in events if e.get("ok") is False or e["step"] == "failed"])
+        made = entries(self.bank)
+        extractors = sorted({p.parent.name for p in made})
+        for extractor_id in ("stems", "rhythm", "tonal", "frames", "chords-jiang", "chords-chordino", "structure",
+                             "melody", "f0-pesto", "notes-basic-pitch"):
+            self.assertIn(extractor_id, extractors)
+        self.assertEqual(self.step(events, "propose --all (commit)")["exit"], 0)
+        self.assertGreater(self.step(events, "made")["recordings_complete"], 0)
+        self.assertEqual(self.step(events, "done")["failures"], 0)
+
+        def bomb(job):
+            raise AssertionError(f"a rerun ran {job.unit.name}")
+
+        code, again = self.backfill("--commit", run_unit=bomb)
+        self.assertEqual(code, 0, again)
+        self.assertEqual(self.step(again, "plan")["jobs"], 0)
+        self.assertEqual(self.step(again, "unprobed audio or video Artifacts")["count"], 0)
+        self.assertEqual(entries(self.bank), made)
+
+        # Nothing has changed since that run's proposals, so a start under --follow makes none;
+        # the run's own end (`--follow-seconds`) still checks with its three.
+        code, quiet = self.backfill("--commit", "--follow", "--follow-seconds", "1", run_unit=bomb)
+        self.assertEqual(code, 0, quiet)
+        steps = [e["step"] for e in quiet]
+        self.assertIn("proposals current", steps)
+        self.assertIn("usable", steps)
+        self.assertLess(steps.index("usable"), steps.index("made"))
+        self.assertFalse([s for s in steps if s.startswith("propose (") or "background batch" in s], steps)
+
+        # Songs mode over the filled bank: every recording is probed, so each has its song
+        # regions read (structure/playing from the bank is the only source here), and what
+        # was made whole stands for every region, so nothing is planned.
+        self.mode = "--songs"
+        code, songs = self.backfill(run_unit=bomb)
+        self.assertEqual(code, 0, songs)
+        recordings = self.step(songs, "recordings")
+        self.assertEqual(sum(recordings["song_spans_from"].values()), 2)
+        self.assertLessEqual(set(recordings["song_spans_from"]), {"playing", "none"})
+        self.assertNotIn("no song regions", [e["step"] for e in songs])
+        self.assertEqual(self.step(songs, "plan")["jobs"], 0)
 
     def test_a_killed_backfill_resumes_and_files_each_entry_once(self) -> None:
         log = self.tmp / "first.jsonl"

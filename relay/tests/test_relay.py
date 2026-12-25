@@ -1469,17 +1469,30 @@ class CoherentSaveChecks(Fixture):
     the batch gives it. A save made from a stale read lands nothing, and an
     identical retry writes nothing."""
 
-    def setUp(self) -> None:
-        super().setUp()
-        self.addCleanup(writable, self.tmp)
+    @classmethod
+    def setUpClass(cls) -> None:
+        """Build the fixture archive once: it takes most of a test's time.
+        Each test saves to a copy of its own."""
+        super().setUpClass()
+        built_in = Path(tempfile.mkdtemp(prefix="relay-built-"))
+        cls.addClassCleanup(shutil.rmtree, built_in, ignore_errors=True)
+        cls.addClassCleanup(writable, built_in)
         for variable, program in (("ARCHIVE_GIT_EXECUTABLE", "git"), ("ARCHIVE_GIT_ANNEX_EXECUTABLE", "git-annex")):
             os.environ.setdefault(variable, os.path.realpath(shutil.which(program)))
         os.environ.setdefault("archive_datadir", str(ROOT))
-        self.root = self.tmp / "archive"
-        built = subprocess.run([sys.executable, str(ROOT / "fixture/build.py"), str(self.root),
+        cls.built = built_in / "archive"
+        built = subprocess.run([sys.executable, str(ROOT / "fixture/build.py"), str(cls.built),
                                 "--door", DOOR, "--archive", ARCHIVE], capture_output=True, text=True)
-        self.assertEqual(built.returncode, 0, built.stderr)
-        manifest = json.loads(built.stdout)
+        if built.returncode != 0:
+            raise RuntimeError(f"fixture builder failed: {built.stderr}")
+        cls.manifest = built.stdout
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.addCleanup(writable, self.tmp)
+        self.root = self.tmp / "archive"
+        shutil.copytree(self.built, self.root, symlinks=True)
+        manifest = json.loads(self.manifest)
         self.archive_id, self.operator, self.objects = manifest["archive_id"], manifest["operator_id"], manifest["objects"]
         self.spec = json.loads((self.root / "archive.json").read_text())["spec"]
         self.installed = {}

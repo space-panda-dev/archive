@@ -78,6 +78,68 @@ def result(used: tuple[adapter.Pin, ...] = (), parameters=None, **changes) -> ad
     return adapter.RunResult(**fields)
 
 
+class Index(unittest.TestCase):
+    """The reader's lookups, without an archive: the same answers a scan of
+    every record gives, over what a refresh added too."""
+
+    @staticmethod
+    def record(name: str, shape: str, payload: dict, contracts=(), refs=(), supersedes=(), object_id=None) -> dict:
+        return {"object_id": object_id or name, "revision_id": "r:" + name, "shape": shape, "payload": payload,
+                "agent": "pkg:generic/tool@1", "contracts": [{"id": i, "version": v} for i, v in contracts],
+                "refs": [{"role": role, "id": to, "revision_id": "r:" + to} for role, to in refs],
+                "supersedes": [{"revision_id": "r:" + old} for old in supersedes]}
+
+    def run_records(self) -> tuple[dict, dict]:
+        return (self.record("run", "claim", {"method": {"id": "m", "version": "1"}, "software": []},
+                            [adapter.RUN_CONTRACT], [("used", "wav"), ("used", "stream")]),
+                self.record("output", "claim", {}, [("other", "1")], [("run", "run")]))
+
+    def reader(self, *records: dict) -> adapter.ArchiveReader:
+        return adapter.ArchiveReader.from_export(Path("/nonexistent"), {
+            "archive_id": "a", "spec": "s", "snapshot": "1", "records": list(records), "contracts": []})
+
+    def refreshed(self, reader: adapter.ArchiveReader, *added: dict) -> None:
+        answer = {"status": "ok", "archive_id": "a", "spec": "s", "snapshot": "2", "records": list(added)}
+        with patch.object(adapter.subprocess, "run",
+                          return_value=subprocess.CompletedProcess([], 0, json.dumps(answer), "")):
+            reader.refresh()
+
+    def setUp(self) -> None:
+        self.wav = self.record("wav", "artifact", {"content": {"digest": "sha256:1"}})
+        self.stream = self.record("stream", "claim", PAYLOAD, [STREAM], [("artifact", "wav")])
+        self.result = adapter.RunResult(
+            agent="pkg:generic/tool@1", method_id="m", method_version="1", software=(), started_at="", ended_at="",
+            used=(adapter.Pin("used", "stream", "r:stream"), adapter.Pin("used", "wav", "r:wav")), outputs=())
+
+    def test_a_refresh_adds_to_what_was_looked_up_before_it(self) -> None:
+        reader = self.reader(self.wav, self.stream)
+        self.assertIsNone(reader.equivalent_run(self.result))
+        self.assertEqual(reader.claims_about(self.wav, STREAM), [self.stream])
+        run, output = self.run_records()
+        self.refreshed(reader, run)
+        self.assertIsNone(reader.equivalent_run(self.result))  # it kept no output
+        replaced = self.record("stream2", "claim", PAYLOAD, [STREAM], [("artifact", "wav")], ["stream"], "stream")
+        other = self.record("other", "artifact", {"content": {"digest": "sha256:2"}})
+        self.refreshed(reader, output, replaced, other)
+        self.assertEqual(reader.equivalent_run(self.result), run)
+        self.assertEqual(reader.claims_about(self.wav, STREAM), [replaced])  # only the head
+        self.assertEqual(reader.artifact_with_digest("sha256:2"), other)
+
+    def test_claims_of_another_contract_role_or_revision_are_not_about_it(self) -> None:
+        reader = self.reader(self.wav, self.stream, self.record("x", "claim", {}, [("other", "1")], [("artifact", "wav")]),
+                             self.record("y", "claim", PAYLOAD, [STREAM], [("source", "wav")]))
+        self.assertEqual(reader.claims_about(self.wav, STREAM), [self.stream])
+        self.assertEqual(reader.claims_about({**self.wav, "revision_id": "r:later"}, STREAM), [])
+
+    def test_many_lookups_read_the_records_once(self) -> None:
+        reader = self.reader(self.wav, self.stream, *self.run_records())
+        with patch.object(adapter, "RecordIndex", wraps=adapter.RecordIndex) as made:
+            for _ in range(5):
+                self.assertIsNotNone(reader.equivalent_run(self.result))
+                self.assertEqual(len(reader.claims_about(self.wav, STREAM)), 1)
+        self.assertEqual(made.call_count, 1)
+
+
 @needs_door
 class Proposals(unittest.TestCase):
     """Against a scratch archive whose one Artifact the fixture builder admitted."""
