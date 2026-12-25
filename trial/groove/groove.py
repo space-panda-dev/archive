@@ -121,6 +121,15 @@ def find(bars, m, div=DIV, near=.65, lengths=(1, 2, 4), least=4, keep=.5, prefer
             "times": len(group), "cover": round(cover, 2), "agree": round(agree, 2)}
 
 
+def halves(bars, m, g, div=DIV, single=False):
+    """Do the odd and the even repeats, read apart, give the same groove? 1 is always. Needs no known groove, but a reader
+    that makes the same mistake every time also scores well here."""
+    group = list(zip(g["at"], g.get("moved") or [0] * len(g["at"])))
+    if len(group) < 6: return None
+    a, b = ({"bars": g["bars"], "m": m, "div": div, "notes": vote(bars, m, g["bars"], [(i, -d) for i, d in x], div, single=single)[0]} for x in (group[::2], group[1::2]))
+    return score(a, b)["note"] if a["notes"] and b["notes"] else 0.
+
+
 def at_places(bars, beats, starts, m, L, plays, div=DIV, single=False):
     """What the reader heard where the groove is known to be played: this tests the reader without the finder."""
     at = [int(np.argmin(np.abs(beats[starts] - t))) for t in plays]
