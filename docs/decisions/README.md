@@ -118,7 +118,7 @@ matters belong in [open-questions.md](../open-questions.md), not here.
 | [0101](0101-daw-projects.md) | A DAW project is an Entity with snapshots, its audio, and lineage to its bounces |
 | [0102](0102-retrieval-index.md) | World keeps a second disposable store for facets, embeddings and text search |
 | [0103](0103-voice-capture.md) | Voice notes arrive from phones, browsers and recorders, each its own Artifact |
-| [0104](0104-transcription-and-speakers.md) | Transcripts come from local ASR runs, and speaker spans name consenting people |
+| [0104](0104-transcription-and-speakers.md) | Transcripts come from local ASR runs, and speaker spans name consenting people (amendment proposed 2026-12-25 by 0139: people name voices by hand) |
 | [0105](0105-notebook.md) | Notes are snapshotted as documents, and their links to the archive are claims |
 | [0106](0106-set-lists-and-clocks.md) | A set list is a claim of intent, and a clock asserts its own meter |
 | [0107](0107-multi-device-and-live.md) | Many devices capture one moment, MIDI is a source, and live responses wait on the node (amended 2026-10-19 by 0111: pad notes unpitched when a pad map is named) |
@@ -150,5 +150,6 @@ matters belong in [open-questions.md](../open-questions.md), not here.
 | [0136](0136-swing-from-saved-beats.md) | Whether a take swings is read from its saved beats, for the stretches a client names, and never claimed (proposed) |
 | [0137](0137-hum-to-find.md) | A hum finds where a line was sung or played, from the saved pitch lines, and is not kept (proposed) |
 | [0138](0138-key-from-saved-chords.md) | The key of a take is read from its saved chords, for the stretches a client names, may be too close to call, and is never claimed (proposed) |
+| [0139](0139-naming-voices.md) | A person names a voice in one recording by hand; the name is offered in others only for someone who agreed, and confirmations teach it (proposed; amends 0104) |
 | [0140](0140-a-persons-key-for-a-song.md) | A person's key for a song is a claim that may name only its tonic and 3rd, and the key reader measures against a key it is given (proposed; the claim is not built; amends 0080 and 0138) |
 | [0141](0141-grooves.md) | A groove for each part of a section is a view of its notes, and a person may choose the bars |
