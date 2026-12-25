@@ -1245,6 +1245,177 @@
           }
         }
       },
+      "HumRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "audio",
+          "sample_rate"
+        ],
+        "properties": {
+          "audio": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The hum: 16-bit little-endian mono samples, no header, as base64. 1.5 to 45 seconds; ten or more find best."
+          },
+          "sample_rate": {
+            "const": 16000
+          },
+          "contents": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "description": "Look only in the recordings with these content digests; all of them when absent. One World does not serve is passed over."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 20,
+            "description": "The most places to answer."
+          }
+        }
+      },
+      "HumPlace": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "content",
+          "part",
+          "start",
+          "end",
+          "distance"
+        ],
+        "properties": {
+          "content": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "description": "The recording, by its content digest."
+          },
+          "part": {
+            "enum": [
+              "vocals",
+              "bass"
+            ],
+            "description": "Which line of the recording matched."
+          },
+          "start": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Seconds from the recording's start."
+          },
+          "end": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Seconds from the recording's start."
+          },
+          "distance": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "How far the hum is from what was sung or played there: 0 is note for note. It orders the places of one hum; it is no probability, and no value of it means a sure match."
+          }
+        }
+      },
+      "HumResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "hum",
+          "recordings",
+          "places"
+        ],
+        "properties": {
+          "status": {
+            "enum": [
+              "ready",
+              "preparing",
+              "no_pitch",
+              "not_configured"
+            ],
+            "description": "preparing: the relay is reading the saved lines for the first time since it started; send the hum again in a few seconds. no_pitch: too little of the hum had a clear pitch to search for. not_configured: the operator configured no enrichment."
+          },
+          "hum": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "seconds",
+                  "pitched_seconds"
+                ],
+                "properties": {
+                  "seconds": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "pitched_seconds": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "How much of it had a clear pitch."
+                  }
+                }
+              }
+            ],
+            "description": "What was heard; null when not_configured."
+          },
+          "recordings": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "asked",
+              "searched"
+            ],
+            "properties": {
+              "asked": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Recordings the hum was to be looked for in."
+              },
+              "searched": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Those of them with a saved line to look in; the others may hold it all the same."
+              }
+            }
+          },
+          "places": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "$ref": "#/components/schemas/HumPlace"
+            },
+            "description": "The closest places, closest first. There are places for any hum, played or not."
+          }
+        }
+      },
+      "HumAnswer": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ok",
+          "archive",
+          "result"
+        ],
+        "properties": {
+          "ok": {
+            "const": true
+          },
+          "archive": {
+            "$ref": "#/components/schemas/Archive"
+          },
+          "result": {
+            "$ref": "#/components/schemas/HumResult"
+          }
+        }
+      },
       "FactsResult": {
         "type": "object",
         "additionalProperties": false,
@@ -6858,6 +7029,139 @@
           }
         },
         "description": "Operator only. Files idempotent priority bank requests using the canonical enrichment policy. No model execution or archival mutation happens in this route. Ready identifies an exact admitted notes revision in the selected World generation."
+      }
+    },
+    "/hum": {
+      "post": {
+        "summary": "Find where a hummed line was sung or played (ADR 0137)",
+        "description": "Operator only. Files idempotent priority bank requests using the canonical enrichment policy. No model execution or archival mutation happens in this route. Ready identifies an exact admitted notes revision in the selected World generation.",
+        "security": [
+          {
+            "tailnet": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HumRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "A standard answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HumAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "request_malformed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden_identity, forbidden_origin, operator_only, or media_forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found or projection_not_served.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "method_not_allowed; Allow names the method.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "411": {
+            "description": "length_required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "body_too_large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "unsupported_media_type.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "world_unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "query_timeout: World took too long.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        }
       }
     }
   }
