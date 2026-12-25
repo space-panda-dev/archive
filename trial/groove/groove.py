@@ -108,8 +108,11 @@ def find(bars, m, div=DIV, near=.65, lengths=(1, 2, 4), least=4, keep=.5, prefer
                 for y in range(x): S[x, y], D[x, y] = closest(flat[at[x]], flat[at[y]], moves); S[y, x], D[y, x] = S[x, y], -D[x, y]
             near_by = S >= near; value = (S * near_by).sum(1) + .01 * ((D == 0) & near_by).sum(1)
             s = int(value.argmax()); group = [s] + list(np.flatnonzero(near_by[s]))
-            if len(group) < least: continue
-            agree = float(S[s][near_by[s]].mean()); cover = len(group) * L / max(sounding, 1)
+            # A riff may sit on a few chords, as in a blues. A shape on any chord at all ("root, root, root") says too little.
+            usual = [d for d, _ in Counter(int(D[s, g]) % 12 for g in group).most_common(3)]
+            group = [g for g in group if D[s, g] % 12 in usual]
+            if len(group) < max(least, 2): continue
+            agree = float(np.mean([S[s, g] for g in group if g != s])); cover = len(group) * L / max(sounding, 1)
             value = agree * cover ** .5 + prefer * (L > 1) + prefer * (L > 2) - .001 * phase
             if best is None or value > best[0]: best = (value, L, [(at[g], int(D[s, g])) for g in group], agree, cover)
     if best is None: return None
