@@ -11,6 +11,12 @@ any specification release:
 - `archive.claim/melody_spans`: which part's notes carry a recording's tune,
   span by span, citing those notes claims.
 
+ADR 0141 adds two for grooves, also not yet installed: `archive.claim/notes`
+version 2, which can name the separated track, who plays it, and a note with
+no pitch (a muted hit, or one of which only the rhythm was read), and
+`archive.claim/groove` version 1, a person's choice of the bars where one
+part's groove is played. `world/grooves.py` has the view that reads them.
+
 ADR 0113 adds two more for the editing of lead sheets: `archive.claim/melody`
 version 2, whose pitch items may be unmeasured (a sketch), and
 `archive.claim/underlay` version 1, a lyric document's words under a
@@ -40,6 +46,10 @@ from typing import Any, Collection
 from world import documents, harmony
 
 NOTES = ("archive.claim/notes", "1")
+NOTES_V2 = ("archive.claim/notes", "2")                 # ADR 0141: tracks, players, notes with no pitch
+GROOVE = ("archive.claim/groove", "1")                  # ADR 0141: where one part's groove is played
+TIMED_METER = (("archive.claim/meter_layers", "1"), ("archive.claim/meter_layers", "2"),
+               ("archive.claim/meter_layers", "3"))
 MELODY = ("archive.claim/melody", "1")
 MELODY_V2 = ("archive.claim/melody", "2")               # ADR 0113: a pitch item may be unmeasured
 UNDERLAY = ("archive.claim/underlay", "1")              # ADR 0113: words under a Work's tune
@@ -67,6 +77,9 @@ MAX_TEXT = 200
 MAX_LABEL = 100
 MAX_URL = 2000
 SELECTIONS = ("all", "highest", "lowest")
+# The names the instrument tracks have (ADR 0135), in the separator's order.
+TRACKS = ("vocals", "drums", "bass", "guitar", "piano", "other")
+MAX_GROOVE_BARS = 32
 # Written, never measured (ADR 0086, amended 2026-10-19): MusicXML's names,
 # but `marcato`, which MusicXML calls `strong-accent`.
 ARTICULATIONS = ("staccato", "staccatissimo", "tenuto", "accent", "marcato", "fermata")
@@ -262,9 +275,46 @@ NOTES_ROLES = {
 }
 
 
+NOTES_VERSIONS = ("1", "2")
+NOTES_FIELDS = {"stem", "range", "unpitched", "confidence_scale", "strings", "capo", "document_url", "alignment", "bass"}
+NOTES_FIELDS_V2 = NOTES_FIELDS | {"track", "played_by", "arrangement"}
+
+
+def note_key(note: dict[str, Any]) -> tuple[int, int]:
+    """Where a note stands in its claim: by onset, then pitch, and one with no
+    pitch (version 2) before the pitches it sounds with."""
+    return note["onset_sample"], note.get("pitch", -1)
+
+
+def _check_track(payload: dict[str, Any], has_document: bool, where: str) -> None:
+    """Version 2's three fields of a whole part (ADR 0141)."""
+    if "track" in payload and payload["track"] not in TRACKS:
+        raise NotesError(f"{where} track must be one of {TRACKS}")
+    if "played_by" in payload:
+        _text(payload["played_by"], f"{where} played_by", MAX_LABEL)
+    if "arrangement" in payload:
+        if payload["arrangement"] is not True:
+            raise NotesError(f"{where} arrangement must be true when present")
+        if not has_document:
+            raise NotesError(f"{where} is an arrangement, which only a document can be")
+
+
+def _check_pitch(note: dict[str, Any], at: str) -> int:
+    """A note's pitch, or -1 for one that says why it has none (version 2)."""
+    if "pitch" in note:
+        if "muted" in note or "pitch_unread" in note:
+            raise NotesError(f"{at} has a pitch, so it is neither muted nor unread")
+        return _int(note["pitch"], f"{at} pitch", 0, 127)
+    if [note[name] for name in ("muted", "pitch_unread") if name in note] != [True]:
+        raise NotesError(f"{at} has no pitch and must say why: muted or pitch_unread, exactly one, true")
+    if "cents" in note:
+        raise NotesError(f"{at} has cents but no pitch")
+    return -1
+
+
 def check_notes(claim: dict[str, Any], stream_claim: dict[str, Any],
-                tuning_claim: dict[str, Any] | None = None) -> list[dict[str, Any]]:
-    """Check an `archive.claim/notes` version 1 claim against every rule of
+                tuning_claim: dict[str, Any] | None = None, *, version: str = "1") -> list[dict[str, Any]]:
+    """Check an `archive.claim/notes` claim against every rule of
     ADR 0086, with the `audio_stream` claim its `stream` reference pins and,
     optionally, the tuning claim its `tuning` reference pins. Returns the
     notes; raises NotesError.
@@ -272,7 +322,13 @@ def check_notes(claim: dict[str, Any], stream_claim: dict[str, Any],
     The claim is one part's notes, from `range`'s start (inclusive) to its
     end (exclusive), or over the whole stream without one: inside it, a time
     with no note is the part asserted silent, and outside it the claim says
-    nothing. A long part is split into claims by range."""
+    nothing. A long part is split into claims by range.
+
+    `version` "2" (ADR 0141) lets the payload name its `track`, `played_by`
+    and `arrangement`, and lets a note leave out its pitch when it says why.
+    Version 1's rules are otherwise version 2's, unchanged."""
+    if version not in NOTES_VERSIONS:
+        raise NotesError(f"notes version must be one of {NOTES_VERSIONS}")
     where = "notes"
     record = _closed(claim, {"payload", "refs"}, {"revision_id", "agent"}, where)
     by_role = _refs_by_role(record["refs"], NOTES_ROLES, where)
@@ -282,8 +338,7 @@ def check_notes(claim: dict[str, Any], stream_claim: dict[str, Any],
         _about_source(_given(tuning_claim, by_role["tuning"][0], f"{where} tuning claim"),
                       by_role["source"][0], "source", f"{where} tuning")
     payload = _closed(record["payload"], {"sample_rate", "part", "notes"},
-                      {"stem", "range", "unpitched", "confidence_scale", "strings", "capo",
-                       "document_url", "alignment", "bass"}, f"{where} payload")
+                      NOTES_FIELDS_V2 if version == "2" else NOTES_FIELDS, f"{where} payload")
     if _int(payload["sample_rate"], f"{where} sample_rate", 1) != rate:
         raise NotesError(f"{where} sample_rate differs from the stream's")
     _text(payload["part"], f"{where} part", MAX_LABEL)
@@ -305,6 +360,7 @@ def check_notes(claim: dict[str, Any], stream_claim: dict[str, Any],
         if "max_error_samples" in alignment:
             _int(alignment["max_error_samples"], f"{where} alignment max_error_samples", 0)
     _check_document_url(payload, has_document, where)
+    _check_track(payload, has_document, where)
     if ("strings" in payload or "capo" in payload) and not has_document:
         raise NotesError(f"{where} gives an instrument's strings or capo, which only a document states")
     check_strings_and_capo(payload, where)
@@ -325,12 +381,13 @@ def check_notes(claim: dict[str, Any], stream_claim: dict[str, Any],
     previous: tuple[int, int] | None = None
     for index, note in enumerate(notes):
         at = f"{where} note {index}"
-        _closed(note, {"onset_sample", "offset_sample", "pitch"},
-                {"cents", "velocity", "confidence", "locator", "articulation"}, at)
+        _closed(note, {"onset_sample", "offset_sample"} | ({"pitch"} if version == "1" else set()),
+                {"cents", "velocity", "confidence", "locator", "articulation"}
+                | (set() if version == "1" else {"pitch", "muted", "pitch_unread"}), at)
         _check_articulation(note, machine_only, at)
         onset = _int(note["onset_sample"], f"{at} onset_sample", low, high - 1)
         _int(note["offset_sample"], f"{at} offset_sample", onset + 1, count)
-        pitch = _int(note["pitch"], f"{at} pitch", 0, 127)
+        pitch = _check_pitch(note, at)
         if previous is not None and (onset, pitch) <= previous:
             raise NotesError(f"{at} must follow the note before it by onset, then pitch, and not repeat it")
         previous = (onset, pitch)
@@ -362,6 +419,65 @@ def notes_range(claim: dict[str, Any], sample_count: int) -> tuple[int, int]:
     """The samples a checked notes claim covers: its `range`, or the stream."""
     span = claim["payload"].get("range")
     return (0, sample_count) if span is None else (span["start_sample"], span["end_sample"])
+
+
+# ---------------------------------------------------------------------------
+# Groove: the bars where one part's figure is played (ADR 0141)
+
+
+GROOVE_ROLES = {
+    "source": (1, 1),        # the recording
+    "stream": (1, 1),        # audio_stream v1 about `source`
+    "notes": (1, 1),         # the one part the figure is of; no note is copied
+    "meter": (1, 1),         # the timed meter whose bars are counted
+    "run": (0, 1),           # when a tool proposed it
+    "corrects": (0, 8),      # groove v1 claims this one corrects
+    "derived_from": (0, 8),  # ADR 0079
+}
+
+
+def check_groove(claim: dict[str, Any], stream_claim: dict[str, Any], notes_claim: dict[str, Any],
+                 meter_claim: dict[str, Any]) -> tuple[int, int]:
+    """Check an `archive.claim/groove` version 1 claim with the claims it
+    pins: one place, `bars` bars from `start_bar` (an index, from 0, into the
+    pinned meter's `layer`), where one part plays its groove. Returns those
+    bars' (start_sample, end_sample); raises NotesError."""
+    where = "groove"
+    record = _closed(claim, {"payload", "refs"}, {"revision_id", "agent"}, where)
+    by_role = _refs_by_role(record["refs"], GROOVE_ROLES, where)
+    _check_derived_from(by_role, where)
+    rate, _ = _check_stream(by_role, stream_claim, where)
+    source = by_role["source"][0]
+    notes = _given(notes_claim, by_role["notes"][0], f"{where} notes claim")
+    _given_contract(notes, (NOTES, NOTES_V2), f"{where} notes")
+    _about_source(notes, source, "source", f"{where} notes")
+    meter = _given(meter_claim, by_role["meter"][0], f"{where} meter claim")
+    _given_contract(meter, TIMED_METER, f"{where} meter")
+    _about_source(meter, source, "source", f"{where} meter")
+    payload = _closed(record["payload"], {"sample_rate", "start_bar", "bars"}, {"layer", "select", "label"},
+                      f"{where} payload")
+    if _int(payload["sample_rate"], f"{where} sample_rate", 1) != rate:
+        raise NotesError(f"{where} sample_rate differs from the stream's")
+    if payload.get("select", "highest") not in ("highest", "lowest"):
+        raise NotesError(f"{where} select must be highest or lowest")
+    if "label" in payload:
+        _text(payload["label"], f"{where} label", MAX_LABEL)
+    layers = meter["payload"].get("layers") if isinstance(meter["payload"], dict) else None
+    layer = _int(payload.get("layer", 0), f"{where} layer", 0)
+    if not isinstance(layers, list) or layer >= len(layers) or "bars" not in layers[layer]:
+        raise NotesError(f"{where} layer must name a layer of bars of the pinned meter")
+    bars = layers[layer]["bars"]
+    start = _int(payload["start_bar"], f"{where} start_bar", 0, len(bars) - 1)
+    count = _int(payload["bars"], f"{where} bars", 1, MAX_GROOVE_BARS)
+    if start + count > len(bars):
+        raise NotesError(f"{where} runs past the pinned meter's bars")
+    if "start_sample" not in bars[start]:
+        raise NotesError(f"{where} needs a timed meter; these bars have no samples")
+    low, high = bars[start]["start_sample"], bars[start + count - 1]["end_sample"]
+    covered = notes["payload"].get("range")
+    if covered is not None and not (covered["start_sample"] <= low and high <= covered["end_sample"]):
+        raise NotesError(f"{where} lies outside the stretch its notes claim covers")
+    return low, high
 
 
 # ---------------------------------------------------------------------------
