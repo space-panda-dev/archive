@@ -348,7 +348,8 @@ class CallerChecks(Fixture):
         harness = self.harness()
         with socket.create_connection(("127.0.0.1", harness.server.server_address[1]), timeout=30) as connection:
             connection.sendall(b"GARBAGE\r\n\r\n")
-            reply = connection.recv(65536)
+            # Headers and body are two writes, so one read may hold only the first.
+            reply = b"".join(iter(lambda: connection.recv(65536), b""))
         # A line with no HTTP version is answered as HTTP/0.9: the body alone.
         body = reply.split(b"\r\n\r\n", 1)[1] if reply.startswith(b"HTTP/") else reply
         self.assertEqual(json.loads(body)["error"]["code"], "request_malformed")

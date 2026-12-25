@@ -262,7 +262,7 @@ speed), 0069 (media by digest), 0114 (local health), 0118 (metrics).
 |---|---|
 | `relay/relay.py` | 1444 |
 | `relay/openapi.json` | 6595 |
-| `relay/tests/test_relay.py` | 1616 |
+| `relay/tests/test_relay.py` | 1617 |
 <!-- /wf:gen -->
 
 <!-- wf:gen anchors relay/relay.py#DOOR_ROUTES relay/relay.py#MEDIA_ROUTES relay/relay.py#ROUTES relay/relay.py#Relay relay/relay.py#make_handler relay/relay.py#main -->
