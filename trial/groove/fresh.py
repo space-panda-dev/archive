@@ -11,6 +11,10 @@ from pathlib import Path
 import numpy as np
 import torch
 _load = torch.load; torch.load = lambda *a, **k: _load(*a, **{**k, "weights_only": True})   # a downloaded model may hold numbers, not code
+# These files also hold plain number arrays, which torch does not know by itself. Anything else is still refused.
+_rebuild = np._core.multiarray._reconstruct
+torch.serialization.add_safe_globals([(_rebuild, "numpy.core.multiarray._reconstruct"), _rebuild, np.ndarray, np.dtype,
+                                      *{type(np.dtype(t)) for t in ("f2", "f4", "f8", "i4", "i8", "u1", "?")}])
 from piano_transcription_inference import PianoTranscription
 
 RATE = 16000
