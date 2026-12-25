@@ -383,6 +383,15 @@ line**: a notes claim marked `bass`, served as a line and a staff of its
 own, never a recording's melody by default.
 ([ADR 0086](decisions/0086-notes-and-melody.md))
 
+**Groove**: the short figure one part plays round and round in a stretch of a
+recording, a view of its notes and never stored. A **return** is one place it
+is played; a **stretch** nobody has read a part in is **not read**, which is
+not silence. **Groove claim**: a person's or a tool's choice of the bars where
+one part's groove is played, a **selection**. An **arrangement** is a document
+that rewrites a song for one instrument, so it does not say what that
+instrument plays on the recording.
+([ADR 0141](decisions/0141-grooves.md))
+
 ## Review and views
 
 **Scoped judgment**: a judgment of one span of samples, one range of entries,
