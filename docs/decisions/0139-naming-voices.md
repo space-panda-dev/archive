@@ -1,4 +1,4 @@
-# ADR 0138: A person names a voice, and a name follows only someone who agreed
+# ADR 0139: A person names a voice, and a name follows only someone who agreed
 
 Status: proposed, 2026-12-25; amends [ADR 0104](0104-transcription-and-speakers.md).
 Nothing is built. Merging it accepts it.

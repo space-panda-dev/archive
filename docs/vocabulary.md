@@ -563,7 +563,7 @@ which may be unknown; an Artifact cannot say it. ([ADR 0107](decisions/0107-mult
 their voice, and from which audio; only they assert or withdraw it. A
 **speaker span** says who is speaking over some samples: from a machine, only a
 person whose consent is live, or an **unknown speaker** numbered within one
-claim; from a person, whomever they heard ([ADR 0138](decisions/0138-naming-voices.md)). A
+claim; from a person, whomever they heard ([ADR 0139](decisions/0139-naming-voices.md)). A
 **voiceprint** is the embedding of one person's voice that recognition
 compares with; regenerable, never served. ([ADR 0104](decisions/0104-transcription-and-speakers.md))
 

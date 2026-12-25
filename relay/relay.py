@@ -53,6 +53,7 @@ from world import views as view_rules  # noqa: E402
 
 import access  # noqa: E402
 import facts  # noqa: E402
+import home_key  # noqa: E402
 import humming  # noqa: E402
 import metrics  # noqa: E402
 import practice  # noqa: E402
@@ -62,8 +63,8 @@ from refusals import DOOR_STATUSES, RELAY_CODES, Refused, coded  # noqa: E402,F4
 from served import FileAnswer, Served  # noqa: E402
 
 MAX_BODY = 1024 * 1024
-# How many stretches of a recording one swing request may name (ADR 0136).
-MAX_SWING_SPANS = 200
+# How many stretches of a recording one swing or key request may name (ADR 0136, 0138).
+MAX_NAMED_SPANS = 200
 # The feature that says where people talk in a recording (ADR 0134).
 TALK = "talk-vibe/talk"
 # A staged document is at most 64 MiB, sent as base64 in a JSON body.
@@ -90,6 +91,7 @@ TEMPLATE_ROUTES = {
     "/media/{digest}/talk": "GET",
     "/media/{digest}/facts": "GET",
     "/media/{digest}/swing": "POST",
+    "/media/{digest}/key": "POST",
     "/media/{digest}/practice/{key}": "GET",
     "/media/{digest}/practice/{key}/listen": "GET",
     "/documents/{digest}": "GET",
@@ -769,14 +771,14 @@ def media_index(generation: str, data: Any) -> MediaIndex:
                       frozenset(found["operator"]))
 
 
-def swing_spans(body: Any) -> list[tuple[float, float]]:
-    """The stretches a swing request names, in seconds from the recording's start."""
+def named_spans(body: Any) -> list[tuple[float, float]]:
+    """The stretches a swing or key request names, in seconds from the recording's start."""
     def seconds(value: Any) -> bool:
         return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 1e9
 
     spans = body.get("spans") if isinstance(body, dict) and set(body) == {"spans"} else None
-    if not isinstance(spans, list) or not 1 <= len(spans) <= MAX_SWING_SPANS:
-        raise Refused("request_malformed", f"send {{\"spans\": [...]}} with 1 to {MAX_SWING_SPANS} stretches")
+    if not isinstance(spans, list) or not 1 <= len(spans) <= MAX_NAMED_SPANS:
+        raise Refused("request_malformed", f"send {{\"spans\": [...]}} with 1 to {MAX_NAMED_SPANS} stretches")
     for span in spans:
         if not (isinstance(span, dict) and set(span) == {"start", "end"} and all(map(seconds, span.values()))
                 and span["start"] < span["end"]):
@@ -997,7 +999,7 @@ class Relay(Served):
         the rhythm the backfill measured; never a run, a request, or a claim."""
         if not derived.is_digest(digest):
             raise Refused("request_malformed", "content is named by its digest: sha256: and 64 hex digits")
-        spans = swing_spans(body)
+        spans = named_spans(body)
         self.media_gate(digest, caller)
         if self.enrichment_bank is None:
             return {"status": "not_configured", "spans": None}
@@ -1005,6 +1007,21 @@ class Relay(Served):
             found = swing.of(self.enrichment_bank, digest, spans)
         except (bank.BankError, OSError, ValueError, KeyError) as exc:
             raise Refused("internal_error", f"the recording's rhythm could not be read: {exc}") from None
+        return {"status": "not_made" if found is None else "ready", "spans": found}
+
+    def key(self, digest: str, body: Any, caller: Caller) -> dict[str, Any]:
+        """The key of each named stretch of a recording and where it changes
+        (ADR 0138), from the saved chords; never a run, a request, or a claim."""
+        if not derived.is_digest(digest):
+            raise Refused("request_malformed", "content is named by its digest: sha256: and 64 hex digits")
+        spans = named_spans(body)
+        self.media_gate(digest, caller)
+        if self.enrichment_bank is None:
+            return {"status": "not_configured", "spans": None}
+        try:
+            found = home_key.of(self.enrichment_bank, digest, spans)
+        except (bank.BankError, OSError, ValueError, KeyError) as exc:
+            raise Refused("internal_error", f"the recording's chords could not be read: {exc}") from None
         return {"status": "not_made" if found is None else "ready", "spans": found}
 
     def health(self) -> tuple[HTTPStatus, dict[str, Any]]:
@@ -1313,6 +1330,8 @@ def make_handler(relay: Relay) -> type[BaseHTTPRequestHandler]:
                     result = relay.facts(named["digest"], caller)
                 elif route == "/media/{digest}/swing":
                     result = relay.swing(named["digest"], self._body(), caller)
+                elif route == "/media/{digest}/key":
+                    result = relay.key(named["digest"], self._body(), caller)
                 elif route == "/media/{digest}/bank/{extractor}/{output}/listen":
                     self._send_file(relay.bank_copy(named["digest"], named["extractor"], named["output"], caller))
                     return

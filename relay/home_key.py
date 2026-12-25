@@ -1,0 +1,333 @@
+"""What key a stretch of a recording is in, where the key changes, and which
+3rd, 7th and other degrees it uses, from its saved chords (ADR 0138).
+
+The `tonal` extractor names a note collection and no tonic, because a
+collection's notes do not say which of them is home. Chords do: which chord
+the music rests on, starts on, and arrives at. The feature bank already holds
+them (`chords-jiang`) and the sections (`structure`), so nothing is decoded
+and no extractor runs.
+
+A key here is a tonic and whether its 3rd is minor. The mode and the degrees
+are measured afterwards, against that tonic. Two keys can fit almost equally
+well: the reading is then `close` and both are given, the better first.
+Pitch classes are integers, C = 0.
+"""
+
+from __future__ import annotations
+
+import math
+from functools import lru_cache
+from typing import Any, Iterable, NamedTuple
+
+import bank
+import chord_labels
+
+CHORDS, SECTIONS = "chords-jiang", "structure"
+
+# How at home each chord is in a major and in a minor key, by its root's
+# semitones above the tonic and its kind. A musician's judgment set by hand,
+# not counted from a corpus; anything unlisted is OUTSIDE.
+OUTSIDE = 0.03
+MAJOR = {
+    (0, "M"): 1, (0, "M7"): 1, (0, "7"): 0.8, (0, "s"): 0.6, (0, "5"): 0.7, (0, "+"): 0.15,
+    (2, "m"): 0.4, (2, "m7"): 0.5, (2, "7"): 0.2, (2, "M"): 0.15, (2, "s"): 0.2,
+    (3, "M"): 0.12, (3, "M7"): 0.1, (4, "m"): 0.25, (4, "m7"): 0.3, (4, "7"): 0.18, (4, "M"): 0.1,
+    (5, "M"): 0.6, (5, "M7"): 0.5, (5, "7"): 0.35, (5, "m"): 0.15, (5, "m7"): 0.12, (5, "s"): 0.2, (5, "5"): 0.3,
+    (6, "h"): 0.1, (7, "M"): 0.6, (7, "7"): 0.65, (7, "s"): 0.4, (7, "m"): 0.1, (7, "m7"): 0.15, (7, "5"): 0.4,
+    (7, "+"): 0.15, (8, "M"): 0.12, (8, "M7"): 0.12, (9, "m"): 0.35, (9, "m7"): 0.4, (9, "7"): 0.2, (9, "M"): 0.1,
+    (10, "M"): 0.25, (10, "M7"): 0.15, (10, "7"): 0.12, (11, "h"): 0.15, (11, "o"): 0.1}
+MINOR = {
+    (0, "m"): 1, (0, "m7"): 1, (0, "s"): 0.5, (0, "5"): 0.7, (0, "7"): 0.15, (0, "M"): 0.06,
+    (1, "M"): 0.12, (1, "M7"): 0.15, (2, "h"): 0.25, (2, "o"): 0.12, (2, "m7"): 0.15, (2, "m"): 0.1, (2, "7"): 0.1,
+    (3, "M"): 0.35, (3, "M7"): 0.35, (5, "m"): 0.45, (5, "m7"): 0.5, (5, "7"): 0.35, (5, "M"): 0.25, (5, "5"): 0.3,
+    (5, "s"): 0.15, (7, "7"): 0.5, (7, "M"): 0.3, (7, "m"): 0.25, (7, "m7"): 0.35, (7, "s"): 0.35, (7, "+"): 0.25,
+    (7, "5"): 0.35, (8, "M"): 0.35, (8, "M7"): 0.4, (8, "7"): 0.2, (10, "M"): 0.4, (10, "7"): 0.3, (10, "s"): 0.2,
+    (11, "o"): 0.2}
+KINDS = ("M", "M7", "m", "m7", "7", "o", "h", "+", "s", "5")
+# The kinds that can be the tonic's own chord.
+HOME_KINDS = {False: ("M", "M7", "7", "5", "s"), True: ("m", "m7", "5", "s")}
+# An arrival home, by the root it comes from: from the fifth above most of all.
+ARRIVALS = {10: 0.5, 5: 0.4, 1: 0.5, 8: 0.3}
+FROM_DOMINANT, FROM_MINOR_FIFTH = 1.2, 0.5
+BASS_ON_TONIC = 0.25
+# A dominant 7 that never goes home counts against the key a fourth above it:
+# it may be home itself, as in a blues or a mixolydian song.
+UNRESOLVED, RESOLVES_TO = 1.0, (0, 8, 9)
+# Time spent on the tonic's chord, and a section that starts on it.
+DWELL, SECTION_START = 0.3, 2.0
+FIRST_CHORD, LAST_CHORD = 0.75, 1.5
+# What a change of key costs, and how many times that where the two keys share
+# their tonic or all their notes, or are a fifth apart.
+CHANGE, SAME_NOTES, FIFTH_APART = 13.0, 1.6, 1.3
+SHORTEST_CHORD, JOINS, FOLLOWS = 0.15, 0.5, 2.0
+# Fewer chords than this, or less time under chords, is no reading.
+LEAST_CHORDS, LEAST_SECONDS = 4, 8.0
+# A lead under this, a chord, over the next key is too close to call.
+CLOSE = 0.15
+# A degree is read where the chords hold it for this share of their time,
+# and is one version where that version has this share of the two.
+HEARD, ONE_VERSION = 0.08, 0.7
+DEGREES = {"second": (1, 2), "third": (3, 4), "fourth": (5, 6), "sixth": (8, 9), "seventh": (10, 11)}
+
+STATES = [(tonic, minor) for tonic in range(12) for minor in (False, True)]
+
+
+class Chord(NamedTuple):
+    root: int
+    kind: str
+    bass: int
+    tones: tuple[int, ...]
+
+
+class Held(NamedTuple):
+    start: float
+    end: float
+    chord: Chord
+
+
+def of(reader: bank.Bank, digest: str, spans: Iterable[tuple[float, float]]) -> list[dict[str, Any]] | None:
+    """A reading of each span of this content, in order, or None when its
+    chords are not measured. Without sections it is read from chords alone."""
+    entry = reader.entry(digest, CHORDS)
+    if entry is None:
+        return None
+    structure = reader.entry(digest, SECTIONS) if SECTIONS in reader.catalog.extractors else None
+    chords = [(x["start"], x["end"], x["label"]) for x in entry.items("chords")]
+    sections = [] if structure is None else [(x["start"], x["end"]) for x in structure.items("sections")]
+    return [{"start": start, "end": end, **read(chords, sections, start, end)} for start, end in spans]
+
+
+def read(chords: Iterable[tuple[float, float, str]], sections: Iterable[tuple[float, float]],
+         start: float, end: float) -> dict[str, Any]:
+    """`key`, the one key that fits the whole stretch best; `regions`, the
+    same for each part of it that keeps one key; and `sections`, the degrees
+    heard in each section against its region's keys."""
+    held = within(chords, start, end)
+    if len(held) < LEAST_CHORDS or sum(h.end - h.start for h in held) < LEAST_SECONDS:
+        return {"key": {"reading": None, "keys": []}, "regions": [], "sections": []}
+    parts = [(max(a, start), min(b, end)) for a, b in sections if a < end and b > start]
+    scores = evidence(held, [a for a, _ in sections if start <= a < end])
+    regions = []
+    chosen = path(scores)
+    for first, last in runs(chosen):
+        begins, ends = held[first].start, held[last - 1].end
+        found = ranked(scores[first:last], chosen[first])
+        regions.append({"start": begins, "end": ends, "reading": found[0],
+                        "keys": [described(held, state, begins, ends) for state in found[1]]})
+    whole, states = ranked(scores)
+    inside = []
+    for a, b in parts:
+        for region in regions:
+            begins, ends = max(a, region["start"]), min(b, region["end"])
+            if ends - begins >= LEAST_SECONDS:
+                inside.append({"start": begins, "end": ends, "keys": [
+                    described(held, (key["tonic"], key["minor"]), begins, ends) for key in region["keys"]]})
+    return {"key": {"reading": whole, "keys": [described(held, state, start, end) for state in states]},
+            "regions": regions, "sections": inside}
+
+
+# -- the chords ---------------------------------------------------------------
+
+@lru_cache(maxsize=4096)
+def chord_of(label: str) -> Chord | None:
+    reading = chord_labels.harte_reading(label)
+    if "root" not in reading:
+        return None
+    root, bass = reading["root"], reading["bass"]
+    tones = {(tone - root) % 12 for tone in (*reading["tones"], bass)}
+    return Chord(root, kind_of(tones), bass, tuple(sorted({(root + tone) % 12 for tone in tones} | {root})))
+
+
+def kind_of(tones: set[int]) -> str:
+    """The kind of a chord whose notes are these semitones above its root."""
+    if 4 in tones:
+        if 8 in tones and 7 not in tones:
+            return "+"
+        return "7" if 10 in tones else "M7" if 11 in tones else "M"
+    if 3 in tones:
+        if 6 in tones and 7 not in tones:
+            return "h" if 10 in tones else "o"
+        return "m7" if 10 in tones else "m"
+    return "5" if tones <= {0, 7} else "s"
+
+
+def within(chords: Iterable[tuple[float, float, str]], start: float, end: float) -> list[Held]:
+    """The chords that sound in the stretch, a chord named twice running one."""
+    found: list[Held] = []
+    for a, b, label in chords:
+        a, b, chord = max(a, start), min(b, end), chord_of(label)
+        if chord is None or b - a < SHORTEST_CHORD:
+            continue
+        if found and found[-1].chord == chord and a - found[-1].end < JOINS:
+            found[-1] = found[-1]._replace(end=b)
+        else:
+            found.append(Held(a, b, chord))
+    return found
+
+
+# -- the evidence -------------------------------------------------------------
+
+def _logs(table: dict[tuple[int, str], float]) -> dict[tuple[int, str], float]:
+    whole = sum(table.get((step, kind), OUTSIDE) for step in range(12) for kind in KINDS)
+    return {(step, kind): math.log(table.get((step, kind), OUTSIDE) / whole) for step in range(12) for kind in KINDS}
+
+
+FITS = {False: _logs(MAJOR), True: _logs(MINOR)}
+
+
+@lru_cache(maxsize=4096)
+def fit(root: int, kind: str, bass: int) -> Any:
+    import numpy
+
+    return numpy.array([FITS[minor][(root - tonic) % 12, kind] + BASS_ON_TONIC * (bass == tonic)
+                        for tonic, minor in STATES])
+
+
+@lru_cache(maxsize=1024)
+def rests(root: int, kind: str) -> Any:
+    """1 for each key whose tonic chord this is."""
+    import numpy
+
+    return numpy.array([float(root == tonic and kind in HOME_KINDS[minor]) for tonic, minor in STATES])
+
+
+@lru_cache(maxsize=65536)
+def arrives(before: tuple[int, str], root: int, kind: str) -> Any:
+    import numpy
+
+    def worth(tonic: int, minor: bool) -> float:
+        if root != tonic or kind == "s" or kind not in HOME_KINDS[minor]:
+            return 0.0
+        step = (before[0] - tonic) % 12
+        if step == 7:
+            return FROM_DOMINANT if before[1] in ("7", "M", "s", "+") else FROM_MINOR_FIFTH
+        if step == 11:
+            return 0.5 if before[1] == "o" else 0.0
+        return ARRIVALS.get(step, 0.0)
+    return numpy.array([worth(*state) for state in STATES])
+
+
+@lru_cache(maxsize=1024)
+def unresolved(root: int, after: int | None) -> Any:
+    import numpy
+
+    return numpy.array([float((root - tonic) % 12 == 7 and (after is None or (after - tonic) % 12 not in RESOLVES_TO))
+                        for tonic, _ in STATES])
+
+
+def evidence(held: list[Held], starts: Iterable[float]) -> Any:
+    """A row of 24 scores a chord. A chord weighs by the square root of its
+    length, so that a held vamp does not outvote a progression."""
+    import numpy
+
+    opening = {i for t in starts for i, h in enumerate(held) if h.start <= t + 1 < h.end}
+    rows = numpy.zeros((len(held), len(STATES)))
+    for i, (start, end, chord) in enumerate(held):
+        weight = min(2.0, math.sqrt(max(0.25, end - start) / 2))
+        home = rests(chord.root, chord.kind)
+        rows[i] = weight * fit(chord.root, chord.kind, chord.bass)
+        rows[i] += home * (DWELL * min(end - start, 8) / 4 + SECTION_START * (i in opening))
+        if i and start - held[i - 1].end < FOLLOWS:
+            before = held[i - 1].chord
+            rows[i] += arrives((before.root, before.kind), chord.root, chord.kind)
+        if chord.kind == "7":
+            follows = i + 1 < len(held) and held[i + 1].start - end < FOLLOWS
+            rows[i] -= UNRESOLVED * weight * unresolved(chord.root, held[i + 1].chord.root if follows else None)
+    if held:
+        rows[0] += FIRST_CHORD * rests(held[0].chord.root, held[0].chord.kind)
+        rows[-1] += LAST_CHORD * rests(held[-1].chord.root, held[-1].chord.kind)
+    return rows
+
+
+# -- the key ------------------------------------------------------------------
+
+@lru_cache(maxsize=1)
+def change_costs() -> Any:
+    import numpy
+
+    def cost(a: tuple[int, bool], b: tuple[int, bool]) -> float:
+        if a == b:
+            return 0.0
+        relative = a[1] != b[1] and (b[0] - a[0]) % 12 == (3 if a[1] else 9)
+        if relative or a[0] == b[0]:
+            return CHANGE * SAME_NOTES
+        return CHANGE * (FIFTH_APART if (b[0] - a[0]) % 12 in (5, 7) else 1)
+    return numpy.array([[cost(a, b) for b in STATES] for a in STATES])
+
+
+def path(scores: Any) -> list[int]:
+    """The best key at each chord, each change paid for."""
+    import numpy
+
+    costs, best, back = change_costs(), scores[0], []
+    every = numpy.arange(len(STATES))
+    for row in scores[1:]:
+        moves = best[:, None] - costs
+        came = moves.argmax(axis=0)
+        back.append(came)
+        best = moves[came, every] + row
+    at = int(best.argmax())
+    found = [at]
+    for came in reversed(back):
+        at = int(came[at])
+        found.append(at)
+    return found[::-1]
+
+
+def runs(states: list[int]) -> list[tuple[int, int]]:
+    edges = [i for i in range(1, len(states)) if states[i] != states[i - 1]]
+    return list(zip([0, *edges], [*edges, len(states)]))
+
+
+def ranked(scores: Any, best: int | None = None) -> tuple[str, list[tuple[int, bool]]]:
+    """`clear` and the best key, or `close` and the best two. `best` is the
+    key already chosen for these chords, in view of the ones around them."""
+    totals = scores.sum(axis=0)
+    order = [int(i) for i in (-totals).argsort(kind="stable")]
+    first = order[0] if best is None else best
+    second = next(i for i in order if i != first)
+    if (totals[first] - totals[second]) / len(scores) < CLOSE:
+        return "close", [STATES[first], STATES[second]]
+    return "clear", [STATES[first]]
+
+
+# -- the degrees --------------------------------------------------------------
+
+def described(held: list[Held], state: tuple[int, bool], start: float, end: float) -> dict[str, Any]:
+    """A key with the degrees heard against its tonic from `start` to `end`:
+    for each, the share of its higher version (a major 3rd, a raised 7th)
+    among the two, or None where neither sounds enough."""
+    tonic, minor = state
+    sounding, whole = [0.0] * 12, 0.0
+    for h in held:
+        lasts = min(h.end, end) - max(h.start, start)
+        if lasts > 0:
+            whole += lasts
+            for tone in h.chord.tones:
+                sounding[(tone - tonic) % 12] += lasts
+    degrees = {}
+    for name, (low, high) in DEGREES.items():
+        both = sounding[low] + sounding[high]
+        degrees[name] = round(sounding[high] / both, 2) if both and both >= HEARD * whole else None
+    return {"tonic": tonic, "minor": minor, "mode": mode_of(minor, degrees), "degrees": degrees}
+
+
+def mode_of(minor: bool, degrees: dict[str, float | None]) -> str | None:
+    """The mode these degrees make, by ADR 0080's names, or None where a
+    degree that would decide it is not heard or is heard both ways."""
+    def side(name: str) -> bool | None:
+        share = degrees[name]
+        return None if share is None or 1 - ONE_VERSION < share < ONE_VERSION else share >= ONE_VERSION
+
+    second, fourth, sixth, seventh = (side(name) for name in ("second", "fourth", "sixth", "seventh"))
+    if not minor:
+        if seventh is False:
+            return "mixolydian"
+        return None if seventh is None or fourth is None else "lydian" if fourth else "ionian"
+    if sixth is None or seventh is None:
+        return None
+    if seventh:
+        return "melodic minor" if sixth else "harmonic minor"
+    if sixth:
+        return "dorian"
+    return None if second is None else "aeolian" if second else "phrygian"
