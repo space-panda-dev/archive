@@ -4,11 +4,11 @@ python3 run.py KEYTRIAL PART SOURCE [KNOWN.json] [--held]
 PART: bass, other or vocals. SOURCE: `lines` (KEYTRIAL/lines.json) or a folder with <key>.<reader>.json, as DIR:READER, notes
 [[onset, offset, midi, ...]]; with a matching .npz the groove is also read from the averaged strength.
 KNOWN.json: {"held": [recording key], "grooves": {recording key: {"title", "part", "bars", "m", "div", "notes": [[bar, place,
-length, midi or null]]}}}. Held songs are left out of the scores unless --held is given: they are for the end."""
+length, midi or null]], "plays": [seconds]}}}. "given" scores what was heard at those plays, "groove" what was found alone. Held songs are left out of the scores unless --held is given: they are for the end."""
 import json, sys
 from pathlib import Path
 import numpy as np
-from groove import bar_starts, find, from_strength, guess, on_grid, score, show
+from groove import at_places, bar_starts, find, from_strength, guess, on_grid, score, show
 
 T = Path(sys.argv[1]); PART, SOURCE = sys.argv[2:4]; args = sys.argv[4:]; held = "--held" in args
 true, HELD = {}, set()
@@ -44,15 +44,21 @@ for k, r in index.items():
     title = Path(str(r.get("path"))).stem.split(" - ")[-1][:30]; t = true.get(k)
     if t and k in HELD and not held: t = None
     row = {"key": k, "title": title, "groove": g, "lag": round(lag, 2), "swing": round(swing, 2)}
-    if g and strength is not None:
-        for keep in (.1, .15, .2, .3): row[f"mean{keep}"] = from_strength(g, strength, b, starts, lag, swing, keep=keep, single=PART == "bass")
-    if t and t["part"] == PART or t and PART == "other" and t["part"] not in ("bass", "vocals"):
-        row["score"] = {n: score(row[n], t) for n in row if n == "groove" or n.startswith("mean")}; row["guess"] = score(guess(t, root(k)), t)
+    fits = t and (t["part"] == PART or PART == "other" and t["part"] not in ("bass", "vocals"))
+    given = at_places(bars, b, starts, m, t["bars"], t["plays"], single=PART == "bass") if fits and t.get("plays") else None
+    for name, x in (("groove", g), ("given", given)):
+        if not x: continue
+        row[name] = x
+        if strength is not None:
+            for keep in (.1, .15, .2, .3): row[f"{name} mean{keep}"] = from_strength(x, strength, b, starts, lag, swing, keep=keep, single=PART == "bass")
+    if fits:
+        row["score"] = {n: score(x, t) for n, x in row.items() if isinstance(x, dict) and "notes" in x}; row["guess"] = score(guess(t, root(k)), t)
     rows.append(row)
 out = Path(f"run-{PART}-{SOURCE.split(':')[-1]}.json"); out.write_text(json.dumps(rows))
 for w in sorted(rows, key=lambda w: -(w["groove"] or {"cover": 0})["cover"]):
     g = w["groove"]; print(w["key"][:6], w["title"].ljust(31), f"{g['bars']} bars x{g['times']} cover {g['cover']:.0%} agree {g['agree']:.2f} swing {w['swing']} moves {len(set(g['moved'])) - 1}" if g else "nothing comes back")
     if "score" in w:
         for n, s in w["score"].items(): print("      ", n, s)
-        print("       guess", w["guess"]); [print("         ", x) for x in show(g)]
+        print("       guess", w["guess"]); [print("     found", x) for x in show(g)]
+        [print("     given", x) for x in show(w.get("given"))]
         [print("     true ", x) for x in show(true[w["key"]])]

@@ -68,26 +68,9 @@ def closest(a, b, moves):
     return best, by
 
 
-def find(bars, m, div=DIV, near=.65, lengths=(1, 2, 4), least=4, keep=.5, prefer=.05, moves=True, single=False):
-    """The block of 1, 2 or 4 bars with the most and closest repeats, voted note by note. None if nothing comes back.
-    `single` allows one note at a place, as a bass plays."""
-    size = m * div; best = None; sounding = sum(bool(b) for b in bars)
-    for L in lengths:
-        flat = [[(k * size + q, p) for k in range(L) for q, _, p in bars[i + k]] for i in range(len(bars) - L + 1)]
-        for phase in range(L):
-            at = [i for i in range(phase, len(flat), L) if len(flat[i]) >= 2 * L and all(bars[i + k] for k in range(L))]
-            if len(at) < least: continue
-            n = len(at); S = np.zeros((n, n)); D = np.zeros((n, n), int)
-            for x in range(n):
-                for y in range(x): S[x, y], D[x, y] = closest(flat[at[x]], flat[at[y]], moves); S[y, x], D[y, x] = S[x, y], -D[x, y]
-            near_by = S >= near; value = (S * near_by).sum(1) + .01 * ((D == 0) & near_by).sum(1)
-            s = int(value.argmax()); group = [s] + list(np.flatnonzero(near_by[s]))
-            if len(group) < least: continue
-            agree = float(S[s][near_by[s]].mean()); cover = len(group) * L / max(sounding, 1)
-            value = agree * cover ** .5 + prefer * (L > 1) + prefer * (L > 2) - .001 * phase
-            if best is None or value > best[0]: best = (value, L, [(at[g], int(D[s, g])) for g in group], agree, cover)
-    if best is None: return None
-    _, L, group, agree, cover = best; votes = Counter(); longs = {}; places = Counter()
+def vote(bars, m, L, group, div=DIV, keep=.5, single=False):
+    """The notes most of the repeats share. `group` holds [first bar, half steps to move it]."""
+    votes = Counter(); longs = {}; places = Counter()
     usual = Counter(d % 12 for _, d in group).most_common(1)[0][0]       # write it where it is played most often
     home = Counter(d for _, d in group if d % 12 == usual).most_common(1)[0][0]
     group = sorted((i, d - home) for i, d in group); at = [i for i, _ in group]
@@ -107,12 +90,44 @@ def find(bars, m, div=DIV, near=.65, lengths=(1, 2, 4), least=4, keep=.5, prefer
         first = max((c, p) for p, c in here.items() if p % 12 == name.most_common(1)[0][0])[1]     # the usual name, then its usual octave
         for p, c in here.items():
             if p == first or not single and c / len(at) >= keep: out.append([k, q, int(np.median(longs[k, q, p])), p, round(c / len(at), 2)])
+    return sorted(out), group
+
+
+def find(bars, m, div=DIV, near=.65, lengths=(1, 2, 4), least=4, keep=.5, prefer=.05, moves=True, single=False):
+    """The block of 1, 2 or 4 bars with the most and closest repeats, voted note by note. None if nothing comes back.
+    `single` allows one note at a place, as a bass plays."""
+    size = m * div; best = None; sounding = sum(bool(b) for b in bars)
+    for L in lengths:
+        flat = [[(k * size + q, p) for k in range(L) for q, _, p in bars[i + k]] for i in range(len(bars) - L + 1)]
+        for phase in range(L):
+            at = [i for i in range(phase, len(flat), L) if len(flat[i]) >= 2 * L and all(bars[i + k] for k in range(L))]
+            if len(at) < least: continue
+            n = len(at); S = np.zeros((n, n)); D = np.zeros((n, n), int)
+            for x in range(n):
+                for y in range(x): S[x, y], D[x, y] = closest(flat[at[x]], flat[at[y]], moves); S[y, x], D[y, x] = S[x, y], -D[x, y]
+            near_by = S >= near; value = (S * near_by).sum(1) + .01 * ((D == 0) & near_by).sum(1)
+            s = int(value.argmax()); group = [s] + list(np.flatnonzero(near_by[s]))
+            if len(group) < least: continue
+            agree = float(S[s][near_by[s]].mean()); cover = len(group) * L / max(sounding, 1)
+            value = agree * cover ** .5 + prefer * (L > 1) + prefer * (L > 2) - .001 * phase
+            if best is None or value > best[0]: best = (value, L, [(at[g], int(D[s, g])) for g in group], agree, cover)
+    if best is None: return None
+    _, L, group, agree, cover = best; out, group = vote(bars, m, L, group, div, keep, single)
     while L > 1:                 # four bars that say the same two bars twice are two bars
         half = [[(k % (L // 2) * size + q, p) for k, q, _, p, _ in out if k // (L // 2) == h] for h in (0, 1)]
         if alike(*half) < .95: break
         L //= 2; out = [x for x in out if x[0] < L]; group = [(i + e, d) for i, d in group for e in (0, L)]
     return {"bars": L, "div": div, "m": m, "notes": sorted(out), "at": [i for i, _ in group], "moved": [-d for _, d in group],
             "times": len(group), "cover": round(cover, 2), "agree": round(agree, 2)}
+
+
+def at_places(bars, beats, starts, m, L, plays, div=DIV, single=False):
+    """What the reader heard where the groove is known to be played: this tests the reader without the finder."""
+    at = [int(np.argmin(np.abs(beats[starts] - t))) for t in plays]
+    at = sorted({i for i, t in zip(at, plays) if abs(beats[starts[i]] - t) < .3 and i + L <= len(bars)})
+    if not at: return None
+    out, group = vote(bars, m, L, [(i, 0) for i in at], div, single=single)
+    return {"bars": L, "div": div, "m": m, "notes": out, "at": at, "moved": [0] * len(at), "times": len(at), "cover": round(len(at) * L / len(bars), 2), "agree": None}
 
 
 def from_strength(g, onset, beats, starts, lag, swing, low=21, fps=100, keep=.25, single=True):
@@ -181,12 +196,12 @@ def guess(true, key_root):
 if __name__ == "__main__":     # groove.py SEED KNOWN.json: a made-up player; does the finder give back what was played?
     rng = np.random.default_rng(int(sys.argv[1]) if len(sys.argv) > 1 else 0)
     for true in json.loads(open(sys.argv[2]).read())["grooves"].values():
-        name = true["title"]
+        name = true["title"]; low = min(n[3] for n in true["notes"] if n[3])
         for miss, extra, wrong in ((0, 0, 0), (.15, .1, .1), (.3, .2, .2)):
             beats = np.cumsum(np.r_[1, 60 / 100 * (1 + rng.normal(0, .01, 260))]); downs = beats[::4]; notes = []
             for i in range(0, 60):
                 for k, q, long, p in true["notes"]:
-                    if k != i % 2 or p is None or rng.random() < miss: continue
+                    if k != i % true["bars"] or p is None or rng.random() < miss: continue
                     if 24 <= i < 48: p += 5                                   # the riff moves with the chord
                     if rng.random() < wrong: p += int(rng.integers(1, 12))
                     t = i * 4 + q / 4 + (.06 if q % 2 else 0) + .03
@@ -194,5 +209,5 @@ if __name__ == "__main__":     # groove.py SEED KNOWN.json: a made-up player; do
                 for _ in range(rng.poisson(extra * 8)):
                     a = np.interp(i * 4 + rng.random() * 4, np.arange(len(beats)), beats); notes.append([a, a + .1, int(rng.integers(28, 52))])
             starts, m = bar_starts(beats, downs); bars, lag, swing = on_grid(sorted(notes), beats, starts, m)
-            g = find(bars, m, single=True); print(name, (miss, extra, wrong), score(g, true), "guess", score(guess(true, 27), true), g and (g["bars"], Counter(g["moved"]), g["times"], g["cover"], g["agree"]), round(lag, 2), round(swing, 2))
+            g = find(bars, m, single=true["part"] == "bass"); print(name, (miss, extra, wrong), score(g, true), "guess", score(guess(true, low), true), g and (g["bars"], Counter(g["moved"]), g["times"], g["cover"], g["agree"]), round(lag, 2), round(swing, 2))
             if miss == .15: print("\n".join(show(g)))
