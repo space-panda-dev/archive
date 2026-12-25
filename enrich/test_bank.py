@@ -113,9 +113,12 @@ SPOOL_CAPABILITY = r"[A-Za-z0-9._-]+@[A-Za-z0-9.]+"
 # (a new key; old entries are never read again), or else record the new
 # digest here. Nothing else catches an edit that keeps the key.
 SHIPPED = {
-    "vocal-contour": {"version": "1",
-                      "code": "sha256:26545fd5151a85ab4a7a33c8104481c7fcef087897b9c6af162ad2cbcab89364",
-                      "outside": {"vocal_contour.py": "sha256:0b178399254c7f0a41c0fedc3804e557e63f9b3848f026fb31eea957e7331cbf"}},
+    # vocal-contour version 2: a quiet context is turned up before the models hear it, and a
+    # model that cannot change a target is not run on it; RMVPE runs once a target, not twice.
+    "vocal-contour": {"version": "2",
+                      "code": "sha256:3e59ff99df10b25f817ec24ea9907eac9ffbdf0c7dfe4abb8fb6f57bffc8c3c7",
+                      "outside": {"pesto_fast.py": "sha256:e885a45eda85c76403e14c983cc96d33f244c1aa31c81739b1b976261d202dac",
+                                  "vocal_contour.py": "sha256:0b9adff6e7e0ea3c902719e6b1d495c51a57b49c04ccc35c299ff30156dc7774"}},
     "frames": {"version": "1",
                "code": "sha256:8d05ebb444442eb4b08a516df7f2d03f403c4ab56aef7a74aff16446592a3282",
                "outside": {"cover.py": "sha256:b6862cebce374c7e39d4891dacd9e5c78d16b85d7100ec08228384180a8e8cf1"}},
@@ -199,10 +202,11 @@ SHIPPED = {
     "notes-basic-pitch": {"version": "1",
                           "code": "sha256:df2bda6355ae19919124932b9fceeea92de453e4352134abe0dafd9def983bf6",
                           "outside": {}},
-    # f0-pesto version 2: the level of the same audio on the same rows.
-    "f0-pesto": {"version": "2",
-                 "code": "sha256:a63ae11bc5a934fad313b99d73fd03004740575abd4faec0cc0a441ace8598ac",
-                 "outside": {}},
+    # f0-pesto version 2: the level of the same audio on the same rows. Version 3:
+    # a quiet minute is turned up before it is tracked.
+    "f0-pesto": {"version": "3",
+                 "code": "sha256:335d45b2cf378726b2bb34b89cb8879ad72a28ecf39eb12abaaab58eab2c4566",
+                 "outside": {"pesto_fast.py": "sha256:e885a45eda85c76403e14c983cc96d33f244c1aa31c81739b1b976261d202dac"}},
     "f0-torchcrepe": {"version": "1",
                       "code": "sha256:3ea7b08895a262f9c175bcadb49fdf1ad59c6a8c69d6492aa5341e6abcafa4e7",
                       "outside": {}},

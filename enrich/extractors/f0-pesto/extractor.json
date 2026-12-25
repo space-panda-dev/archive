@@ -1,8 +1,8 @@
 {
  "contract": "archive-extractor/1",
  "id": "f0-pesto",
- "version": "2",
- "description": "A monophonic pitch track by PESTO (mir-1k_g7 checkpoint, pinned by digest) at a 10 ms step on 16 kHz mono: the pitch and PESTO's confidence. Meant for one line, a vocal stem by --from stems/vocals or the bass stem by --from stems/bass. Version 2 adds the level of the same audio on the same rows, for a note builder. Runs under the operator's f0-python, so the archive's environment never imports PyTorch.",
+ "version": "3",
+ "description": "A monophonic pitch track by PESTO (mir-1k_g7 checkpoint, pinned by digest) at a 10 ms step on 16 kHz mono: the pitch and PESTO's confidence. Meant for one line, a vocal stem by --from stems/vocals or the bass stem by --from stems/bass. Version 2 adds the level of the same audio on the same rows, for a note builder; version 3 turns a quiet minute up, by one gain of at most gain.limit_db, before it is tracked, since PESTO's confidence falls with the level. Runs under the operator's f0-python, so the archive's environment never imports PyTorch.",
  "command": [
   "${f0-python}",
   "f0_pesto.py"
@@ -54,6 +54,11 @@
    "frame": 320,
    "floor_db": -120,
    "loud_percentile": 99
+  },
+  "gain": {
+   "over": "chunk",
+   "target_loud_db": -15,
+   "limit_db": 24
   }
  },
  "outputs": {
@@ -76,7 +81,7 @@
    "columns": 1,
    "grid": "f0",
    "unit": "dBFS",
-   "description": "the RMS level of the level.frame samples (20 ms) of the decoded 16 kHz audio centred on each row of f0 (outside the audio is silence), floored at level.floor_db"
+   "description": "the RMS level of the level.frame samples (20 ms) of the decoded 16 kHz audio, before any gain, centred on each row of f0 (outside the audio is silence), floored at level.floor_db"
   },
   "loud_db": {
    "kind": "scalar",
