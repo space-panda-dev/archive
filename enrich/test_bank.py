@@ -181,7 +181,7 @@ SHIPPED = {
     "colour": {"version": "3",
                "code": "sha256:37bdd43515505b256e90c06f859c2e10797a569183717515c5eca0fb31e6fcc1",
                "outside": {"waveform.py": "sha256:353aceedf74c7a1c2bbaa330fe03847440f1e74213146bcf6bc0b863db39a424",
-                           "derived.py": "sha256:62a3c20e42628e714a6486c2a5e5645c2f56da7a86ed1937fee67defa95dcb9a"}},
+                           "derived.py": "sha256:58c30b32f576c010f75731d75e8b77a31b20675fde4b3c92b45a3b9c2771ea1d"}},
     # The code was made to serve stems-6s too (a Separation names the model and stems); no output changed.
     # Version 1 also runs on Apple's GPU when `apply.device` is "mps": another
     # parameter, so another key; the CPU's stems are the same bits as before.

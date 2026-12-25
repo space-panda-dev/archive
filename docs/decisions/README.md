@@ -146,3 +146,4 @@ matters belong in [open-questions.md](../open-questions.md), not here.
 | [0132](0132-song-bench.md) | The song bench: accepted songs, rough or exact, score where a machine says songs start and end (amended 2026-12-22: a trial can be judged in Review, on a scratch archive) |
 | [0133](0133-one-song-finder-per-recording.md) | One setting chooses which finder suggests a new recording's songs, the detector or `songs`; the detector stays the default (proposed; amends 0066 and 0132) |
 | [0134](0134-talk-by-sound.md) | Where people talk is suggested by the sound, from a regenerable feature, and never claimed (proposed) |
+| [0135](0135-track-copies-and-recording-facts.md) | Separated tracks and practice renders have small copies, and a route answers what was measured of a recording (proposed) |

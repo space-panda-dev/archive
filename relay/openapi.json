@@ -1065,6 +1065,11 @@
                 "key": {
                   "type": "string",
                   "pattern": "^sha256:[0-9a-f]{64}$"
+                },
+                "listen": {
+                  "type": "string",
+                  "pattern": "^/media/sha256:[0-9a-f]{64}/",
+                  "description": "The relay's route for the small copy (ADR 0135); absent while none is made."
                 }
               }
             }
@@ -1240,6 +1245,362 @@
           }
         }
       },
+      "FactsResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "levels",
+          "structure",
+          "quality"
+        ],
+        "properties": {
+          "status": {
+            "enum": [
+              "ready",
+              "not_made",
+              "not_configured"
+            ]
+          },
+          "levels": {
+            "description": "How loud each separated instrument is; null when the recording is not separated whole.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "extractor",
+                  "step",
+                  "instruments"
+                ],
+                "properties": {
+                  "extractor": {
+                    "enum": [
+                      "stems-6s",
+                      "stems"
+                    ]
+                  },
+                  "step": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "Seconds between values."
+                  },
+                  "instruments": {
+                    "type": "object",
+                    "minProperties": 1,
+                    "description": "By the separator's name for each: one whole number of dBFS a step from the recording's start, all equally long.",
+                    "additionalProperties": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": -120
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "structure": {
+            "description": "Where the playing starts, stops, and repeats; null when not measured.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "tuning",
+                  "count_ins",
+                  "false_starts",
+                  "endings",
+                  "loops"
+                ],
+                "properties": {
+                  "tuning": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "description": "null in a recording with no noise floor, such as a mastered one, where it is not looked for.",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "start",
+                        "end",
+                        "confidence"
+                      ],
+                      "properties": {
+                        "start": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "end": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "confidence": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        }
+                      }
+                    }
+                  },
+                  "count_ins": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "description": "null in a recording with no noise floor, such as a mastered one, where it is not looked for.",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "start",
+                        "end",
+                        "confidence"
+                      ],
+                      "properties": {
+                        "start": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "end": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "confidence": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        }
+                      }
+                    }
+                  },
+                  "false_starts": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "description": "null in a recording with no noise floor, such as a mastered one, where it is not looked for.",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "start",
+                        "end",
+                        "confidence"
+                      ],
+                      "properties": {
+                        "start": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "end": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "confidence": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        }
+                      }
+                    }
+                  },
+                  "endings": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "start",
+                        "end",
+                        "confidence",
+                        "how"
+                      ],
+                      "properties": {
+                        "start": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "end": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "confidence": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "how": {
+                          "enum": [
+                            "stop",
+                            "fade",
+                            "abrupt"
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "loops": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "start",
+                        "end",
+                        "confidence",
+                        "period",
+                        "repeats"
+                      ],
+                      "properties": {
+                        "start": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "end": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "confidence": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "period": {
+                          "type": "number",
+                          "exclusiveMinimum": 0,
+                          "description": "Seconds."
+                        },
+                        "repeats": {
+                          "type": "integer",
+                          "minimum": 1
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "quality": {
+            "description": "What is wrong with the sound; null when not measured.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "clipping",
+                  "dropouts",
+                  "hum"
+                ],
+                "properties": {
+                  "clipping": {
+                    "type": "array",
+                    "description": "Any channel; those under half a second apart are one.",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "start",
+                        "end"
+                      ],
+                      "properties": {
+                        "start": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "end": {
+                          "type": "number",
+                          "minimum": 0
+                        }
+                      }
+                    }
+                  },
+                  "dropouts": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "start",
+                        "end"
+                      ],
+                      "properties": {
+                        "start": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "end": {
+                          "type": "number",
+                          "minimum": 0
+                        }
+                      }
+                    }
+                  },
+                  "hum": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "description": "null in a recording under 20 seconds, where it is not looked for.",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "start",
+                        "end"
+                      ],
+                      "properties": {
+                        "start": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "end": {
+                          "type": "number",
+                          "minimum": 0
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "description": "Times are seconds from the recording's start."
+      },
+      "FactsAnswer": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ok",
+          "archive",
+          "result"
+        ],
+        "properties": {
+          "ok": {
+            "const": true
+          },
+          "archive": {
+            "$ref": "#/components/schemas/Archive"
+          },
+          "result": {
+            "$ref": "#/components/schemas/FactsResult"
+          }
+        }
+      },
       "PracticeRequest": {
         "type": "object",
         "additionalProperties": false,
@@ -1345,6 +1706,11 @@
           },
           "semitones": {
             "type": "integer"
+          },
+          "listen": {
+            "type": "string",
+            "pattern": "^/media/sha256:[0-9a-f]{64}/",
+            "description": "The relay's route for the small copy (ADR 0135); absent while none is made."
           }
         }
       },
@@ -4078,7 +4444,7 @@
     "/media/{digest}/bank": {
       "get": {
         "summary": "Which configured practice features exist for this content (ADR 0089)",
-        "description": "Served under the recording's gate: the operator, or a member the recording is disclosed to. With a scheduler (ADR 0112), each configured feature not made is asked for and listed under queued with the key its entry will have.",
+        "description": "Served under the recording's gate: the operator, or a member the recording is disclosed to. With a scheduler (ADR 0112), each configured feature not made is asked for, except those of the extractors the operator runs by hand (practice_by_hand), and listed under queued with the key its entry will have.",
         "security": [
           {
             "tailnet": []
@@ -4348,6 +4714,233 @@
           },
           "404": {
             "description": "not_found, feature_not_served, feature_not_made, media_unknown_digest, or projection_not_served.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "method_not_allowed; Allow names the method.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "range_not_satisfiable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "headers": {
+              "Content-Range": {
+                "description": "bytes */size.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "query_too_many_rows, from World's lookup under a very small row limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error: World's answer or the derived-media root could not be read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "world_unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "query_timeout, from World's media lookup.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/media/{digest}/bank/{extractor}/{output}/listen": {
+      "get": {
+        "summary": "The small copy of one configured feature (ADR 0135)",
+        "description": "AAC-LC at 96 kb/s in fragmented MP4, starting where the recording does; same gate as the feature. media_not_derived until enrich/track_copies.py has made it. Never made or asked for by this request.",
+        "security": [
+          {
+            "tailnet": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "digest",
+            "in": "path",
+            "required": true,
+            "description": "The content digest, as World projects it.",
+            "schema": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            }
+          },
+          {
+            "name": "extractor",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "output",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Range",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "One range of bytes, bytes=first-last, bytes=first-, or bytes=-suffix."
+          },
+          {
+            "name": "If-Range",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The entity tag the range was taken from; any other value sends the whole file."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The whole small copy of the track.",
+            "content": {
+              "audio/mp4": {
+                "schema": {
+                  "type": "string",
+                  "contentMediaType": "audio/mp4"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "A strong entity tag naming what the bytes are.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "private, max-age=31536000, immutable.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Accept-Ranges": {
+                "description": "bytes.",
+                "schema": {
+                  "type": "string",
+                  "const": "bytes"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "The range asked for of the small copy of the track.",
+            "content": {
+              "audio/mp4": {
+                "schema": {
+                  "type": "string",
+                  "contentMediaType": "audio/mp4"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "A strong entity tag naming what the bytes are.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "private, max-age=31536000, immutable.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Accept-Ranges": {
+                "description": "bytes.",
+                "schema": {
+                  "type": "string",
+                  "const": "bytes"
+                }
+              },
+              "Content-Range": {
+                "description": "bytes first-last/size.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "request_malformed (the digest is not sha256:<64 lowercase hex>), or query_invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden_identity, forbidden_origin, or media_forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found, feature_not_served, feature_not_made, media_unknown_digest, media_not_derived, or projection_not_served.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4779,6 +5372,121 @@
         }
       }
     },
+    "/media/{digest}/facts": {
+      "get": {
+        "summary": "What was measured of a recording: instrument levels, structure, sound quality (ADR 0135)",
+        "description": "Read from the feature bank; nothing is run, asked for, or claimed. Same gate as the listening copies. status is not_configured where the operator configured no enrichment, and not_made when none of the three measures is made. A measure, or a list in one, is null where it was not measured, and a list is empty where nothing was found.",
+        "security": [
+          {
+            "tailnet": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "digest",
+            "in": "path",
+            "required": true,
+            "description": "The content digest, as World projects it.",
+            "schema": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A standard answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FactsAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "request_malformed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden_identity, forbidden_origin, or media_forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found, media_unknown_digest, or projection_not_served.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "method_not_allowed; Allow names the method.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "query_too_many_rows.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "world_unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "query_timeout: World took too long.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/media/{digest}/practice": {
       "post": {
         "summary": "Ask for a practice render of a mix of the recording's stems (ADR 0089)",
@@ -5033,6 +5741,227 @@
                 "schema": {
                   "type": "string",
                   "contentMediaType": "audio/flac"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "A strong entity tag naming what the bytes are.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "private, max-age=31536000, immutable.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Accept-Ranges": {
+                "description": "bytes.",
+                "schema": {
+                  "type": "string",
+                  "const": "bytes"
+                }
+              },
+              "Content-Range": {
+                "description": "bytes first-last/size.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "request_malformed (the digest is not sha256:<64 lowercase hex>), or query_invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden_identity, forbidden_origin, or media_forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found, feature_not_served, media_unknown_digest, media_not_derived, or projection_not_served.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "method_not_allowed; Allow names the method.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "range_not_satisfiable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "headers": {
+              "Content-Range": {
+                "description": "bytes */size.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "query_too_many_rows, from World's lookup under a very small row limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error: World's answer or the derived-media root could not be read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "world_unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "query_timeout, from World's media lookup.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/media/{digest}/practice/{key}/listen": {
+      "get": {
+        "summary": "The small copy of a ready practice render (ADR 0135)",
+        "description": "AAC-LC at 96 kb/s in fragmented MP4, made with the render and starting where it does; same gate as the stems.",
+        "security": [
+          {
+            "tailnet": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "digest",
+            "in": "path",
+            "required": true,
+            "description": "The recording's content digest.",
+            "schema": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            }
+          },
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "description": "The practice key.",
+            "schema": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            }
+          },
+          {
+            "name": "Range",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "One range of bytes, bytes=first-last, bytes=first-, or bytes=-suffix."
+          },
+          {
+            "name": "If-Range",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The entity tag the range was taken from; any other value sends the whole file."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The whole small copy of the practice render.",
+            "content": {
+              "audio/mp4": {
+                "schema": {
+                  "type": "string",
+                  "contentMediaType": "audio/mp4"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "A strong entity tag naming what the bytes are.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "private, max-age=31536000, immutable.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Accept-Ranges": {
+                "description": "bytes.",
+                "schema": {
+                  "type": "string",
+                  "const": "bytes"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "The range asked for of the small copy of the practice render.",
+            "content": {
+              "audio/mp4": {
+                "schema": {
+                  "type": "string",
+                  "contentMediaType": "audio/mp4"
                 }
               }
             },

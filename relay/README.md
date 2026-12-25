@@ -102,6 +102,13 @@ worker is running. Missing policy or scheduler stays explicit.
 ([ADR 0134](../docs/decisions/0134-talk-by-sound.md)). The backfill makes it only
 where its own `features` or `units` list that extractor.
 
+`GET /media/{digest}/facts` reads the stems' `levels`, `structure`, and
+`quality` from the same bank ([`facts.py`](facts.py),
+[ADR 0135](../docs/decisions/0135-track-copies-and-recording-facts.md)). A
+measure not made is null; an empty list means nothing was found.
+`practice_by_hand` lists extractors whose features are served where they are
+made and never asked for, such as `["stems-6s"]`.
+
 A viewer may ask automatically when one concrete recording opens and poll
 that scope while it remains open. It must retain the existing chart and
 manual reading choices until the exact prepared revision is indexed.
@@ -151,8 +158,11 @@ versions served.
 | `GET /media/{digest}/bank` | | `{content, features, missing, queued?}`: the configured features made for this content; with a scheduler, `queued` names each one not made with the key its entry will have |
 | `GET /media/{digest}/bank/{extractor}/{output}` | | one configured feature's file, such as a stem; with a scheduler, `feature_queued` (202) while it is not made |
 | `GET /media/{digest}/talk` | | `{status, talk}`: the stretches that sound like people talking, `{start, end}` in seconds; `status` is `ready`, `not_made`, or `not_configured` (ADR 0134) |
-| `POST /media/{digest}/practice` | a practice request | `{key, status, media_type, bytes?, speed, semitones}`; `status` is `ready`, `rendering`, or `queued` (the stems are asked for) |
+| `GET /media/{digest}/bank/{extractor}/{output}/listen` | | the small copy of that feature, `audio/mp4`, where [`enrich/track_copies.py`](../enrich/track_copies.py) made one; the listing's `listen` names it (ADR 0135) |
+| `GET /media/{digest}/facts` | | `{status, levels, structure, quality}`: what was measured of the recording, each null where it was not (ADR 0135) |
+| `POST /media/{digest}/practice` | a practice request | `{key, status, media_type, bytes?, listen?, speed, semitones}`; `status` is `ready`, `rendering`, or `queued` (the stems are asked for) |
 | `GET /media/{digest}/practice/{key}` | | a ready practice render, `audio/flac` |
+| `GET /media/{digest}/practice/{key}/listen` | | the render's small copy, `audio/mp4`, made with it (ADR 0135) |
 | `POST /documents/stage` | `{"media_type", "content", "filename"?}`, bytes as base64 | `{digest, size, annex_key, staging_remote, media_type, artifacts}` |
 | `GET /documents/{digest}` | | an admitted document's bytes, with its document source's media type |
 | `POST /exports` | an export request | `{key, format, media_type, bytes, losses}` |
