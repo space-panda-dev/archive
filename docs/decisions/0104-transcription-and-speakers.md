@@ -2,7 +2,7 @@
 
 Status: accepted (operator, 2026-10-19); proposed in wave 2 and its open
 questions settled the same day; its last open question settled 2026-10-19
-(R7.14)
+(R7.14); amendment proposed 2026-12-25 by [ADR 0138](0138-naming-voices.md)
 
 Talk is half of what a rehearsal holds that the music does not: "take it
 from the bridge", "that was the one", a count, an argument about the ending.
