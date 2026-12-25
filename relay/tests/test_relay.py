@@ -31,10 +31,12 @@ import uuid
 from contextlib import redirect_stderr
 from datetime import date
 from pathlib import Path
+from random import Random
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import jsonschema
+import numpy as np
 from pyoxigraph import RdfFormat, parse
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -730,6 +732,105 @@ class FactsRouteChecks(Fixture):
         (relay.bank.entry_directory(self.bank, self.DIGEST, "structure", key) / relay.bank.ENTRY).write_text("{")
         with patch.object(harness.relay, "media_gate"):
             status, _, answer = harness.call("GET", self.PATH)
+        self.assertEqual((status, answer["error"]["code"]), (500, "internal_error"))
+
+
+class SwingChecks(Fixture):
+    """Whether a stretch swings, from the bank's rhythm (ADR 0136)."""
+    DIGEST = "sha256:" + "6" * 64
+    PATH = f"/media/{DIGEST}/swing"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.bank = self.tmp / "bank"
+        (self.tmp / "enrichment.json").write_text("{}")
+
+    @staticmethod
+    def played(offbeat: float, start: float = 0.0, bpm: float = 120, beats: int = 120, sixteenth: float | None = None,
+               late: float = -0.01) -> tuple[list[float], list[float]]:
+        """Beats, and onsets on each beat and at `offbeat` in it, a few ms
+        uneven; with `sixteenth`, also there in each half of the beat."""
+        random = Random(7)
+        places = [0.0, offbeat] + ([] if sixteenth is None else [sixteenth / 2, (1 + sixteenth) / 2])
+        pulse = [start + k * 60 / bpm for k in range(beats)]
+        return pulse, [t + place * 60 / bpm + random.gauss(late, 0.006) for t in pulse for place in places]
+
+    def made(self, *played: tuple[list[float], list[float]]) -> None:
+        def events(times: list[float]) -> bytes:
+            return json.dumps([{"time": max(0.0, t)} for t in sorted(times)]).encode()
+        bank_entry(self.bank, self.DIGEST, "rhythm", {"pulse": events([t for pulse, _ in played for t in pulse]),
+                                                      "onsets": events([t for _, onsets in played for t in onsets])})
+
+    def ask(self, *spans: tuple[float, float], **options) -> dict:
+        options = options or {"bank_root": self.bank, "enrichment_config": self.tmp / "enrichment.json"}
+        harness = self.harness(**options)
+        with patch.object(harness.relay, "media_gate"):
+            status, _, answer = harness.call("POST", self.PATH, {"spans": [{"start": a, "end": b} for a, b in spans]})
+        self.assertEqual(status, 200, answer)
+        return answer["result"]
+
+    def test_each_stretch_is_read_by_itself_and_in_the_order_asked(self) -> None:
+        self.made(self.played(0.5), self.played(0.66, start=100))
+        found = self.ask((99, 160), (0, 60))
+        self.assertEqual(found["status"], "ready")
+        self.assertEqual([(s["start"], s["end"], s["reading"]) for s in found["spans"]],
+                         [(99, 160, "swung"), (0, 60, "straight")])
+        self.assertAlmostEqual(found["spans"][0]["offbeat"], 0.66, delta=0.015)
+        self.assertAlmostEqual(found["spans"][1]["offbeat"], 0.5, delta=0.015)
+
+    def test_a_tracker_counting_double_or_half_reads_the_same(self) -> None:
+        for bpm, offbeat in ((240, None), (60, 0.66)):
+            with self.subTest(bpm=bpm):
+                pulse, onsets = self.played(0.66)
+                pulse = [k * 60 / bpm for k in range(120 * bpm // 120)]
+                reading = relay.swing.read(np.array(sorted(onsets)), np.array(pulse))
+                self.assertEqual(reading["reading"], "swung")
+
+    def test_what_the_beats_do_not_say_clearly_is_null_and_not_straight(self) -> None:
+        random = Random(3)
+        pulse = [k * 0.5 for k in range(120)]
+        halves = self.played(0.5, beats=60), self.played(0.66, start=30, beats=60)
+        cases = {
+            "nothing played": ([], []),
+            "too few beats": self.played(0.66, beats=20),
+            "onsets anywhere": (pulse, [random.uniform(0, 60) for _ in range(400)]),
+            "halves that disagree": tuple(a + b for a, b in zip(*halves)),
+            "swung sixteenths": self.played(0.5, bpm=85, sixteenth=0.66),
+        }
+        for name, (beats, onsets) in cases.items():
+            with self.subTest(name):
+                self.assertIsNone(relay.swing.read(np.array(sorted(onsets)), np.array(beats))["reading"])
+
+    def test_even_sixteenths_are_straight(self) -> None:
+        pulse, onsets = self.played(0.5, bpm=85, sixteenth=0.5)
+        self.assertEqual(relay.swing.read(np.array(sorted(onsets)), np.array(pulse))["reading"], "straight")
+
+    def test_rhythm_not_measured_is_null(self) -> None:
+        self.assertEqual(self.ask((0, 60)), {"status": "not_made", "spans": None})
+        self.assertFalse((self.bank / relay.bank.REQUESTS).exists())
+        self.assertEqual(self.ask((0, 60), bank_root=None), {"status": "not_configured", "spans": None})
+
+    def test_a_malformed_request_is_refused(self) -> None:
+        harness = self.harness(bank_root=self.bank, enrichment_config=self.tmp / "enrichment.json")
+        good = {"start": 0, "end": 1}
+        for body in ([], {}, {"spans": []}, {"spans": [good] * 201}, {"spans": [good], "more": 1}, {"spans": [{"start": 1}]},
+                     {"spans": [{"start": 2, "end": 1}]}, {"spans": [{"start": -1, "end": 1}]},
+                     {"spans": [{"start": True, "end": 2}]}, {"spans": [{"start": 0, "end": 10 ** 400}]}):
+            with self.subTest(body=str(body)[:60]), patch.object(harness.relay, "media_gate"):
+                status, _, answer = harness.call("POST", self.PATH, body)
+                self.assertEqual((status, answer["error"]["code"]), (400, "request_malformed"))
+
+    def test_the_gate_comes_first_and_damage_is_a_failure(self) -> None:
+        self.made(self.played(0.5))
+        harness = self.harness(bank_root=self.bank, enrichment_config=self.tmp / "enrichment.json")
+        body = {"spans": [{"start": 0, "end": 60}]}
+        with patch.object(harness.relay, "media_gate", side_effect=relay.Refused("media_forbidden", "no")), \
+             patch.object(relay.swing, "of", side_effect=AssertionError("read past the gate")):
+            status, _, answer = harness.call("POST", self.PATH, body)
+        self.assertEqual((status, answer["error"]["code"]), (403, "media_forbidden"))
+        next(self.bank.rglob("pulse.json")).write_text("{")
+        with patch.object(harness.relay, "media_gate"):
+            status, _, answer = harness.call("POST", self.PATH, body)
         self.assertEqual((status, answer["error"]["code"]), (500, "internal_error"))
 
 

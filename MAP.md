@@ -252,6 +252,8 @@ probe's `GET /health` and `GET /metrics` need no login (ADR 0114, 0118). Every a
 against `door/service.schema.json`.
 `relay/facts.py` reshapes the stems' levels, `structure`, and `quality` for `GET /media/{digest}/facts`
 (`FactsRouteChecks` in `test_relay.py`; `SmallCopyChecks` covers the small copies; ADR 0135).
+`relay/swing.py` reads whether a stretch swings from the saved `rhythm`, for `POST /media/{digest}/swing`
+(`SwingChecks` in `test_relay.py`; ADR 0136).
 `relay/practice.py` serves stems and runs renderers; `relay/practice_rubberband.py`
 is the renderer `practice-rubberband` (ADR 0089; tests `relay/tests/test_practice_rubberband.py`).
 Rules: ADR 0054 (Door service), 0056, 0060 (interface and role), 0063 (read
@@ -260,18 +262,18 @@ speed), 0069 (media by digest), 0114 (local health), 0118 (metrics).
 <!-- wf:gen lines relay/relay.py relay/openapi.json relay/tests/test_relay.py -->
 | file | lines |
 |---|---|
-| `relay/relay.py` | 1444 |
-| `relay/openapi.json` | 6595 |
-| `relay/tests/test_relay.py` | 1617 |
+| `relay/relay.py` | 1480 |
+| `relay/openapi.json` | 6864 |
+| `relay/tests/test_relay.py` | 1718 |
 <!-- /wf:gen -->
 
 <!-- wf:gen anchors relay/relay.py#DOOR_ROUTES relay/relay.py#MEDIA_ROUTES relay/relay.py#ROUTES relay/relay.py#Relay relay/relay.py#make_handler relay/relay.py#main -->
-- `relay/relay.py#DOOR_ROUTES`: line 70
-- `relay/relay.py#MEDIA_ROUTES`: line 77
-- `relay/relay.py#ROUTES`: line 93
-- `relay/relay.py#Relay`: line 811
-- `relay/relay.py#make_handler`: line 1110
-- `relay/relay.py#main`: line 1430
+- `relay/relay.py#DOOR_ROUTES`: line 73
+- `relay/relay.py#MEDIA_ROUTES`: line 80
+- `relay/relay.py#ROUTES`: line 97
+- `relay/relay.py#Relay`: line 830
+- `relay/relay.py#make_handler`: line 1144
+- `relay/relay.py#main`: line 1466
 <!-- /wf:gen -->
 
 ## enrich (Python)
