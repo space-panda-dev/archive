@@ -49,7 +49,7 @@ paths = ["door/**", "archive/**", "archive.cabal", "cabal.project"]
 # iReal Pro codec, chart reader, chord grammar and exporter, standard library
 # and World only, with no Door and no prelude. Measured: 0.1 s here.
 [suites.documents]
-run = 'python3 -m unittest discover -s documents/ireal -p "test_*.py" "$@"'
+run = 'python3 -m unittest discover -s documents/ireal -p "test_*.py" "$@" && python3 -m unittest discover -s documents/transcriptions -p "test_*.py" "$@"'
 where = "local"
 timeout_seconds = 60
 parser = "unittest"

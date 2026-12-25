@@ -44,7 +44,7 @@ module is `wf check enrich -- -p test_bank.py` and one test name is
 | check | 1 | 60s | `python3 scripts/check.py "$@"` |
 | docs | 1 | 60s | `wf vet --docs "$@"` |
 | build | 300 | 1800s | `cabal build -v0 lib:archive exe:door exe:archive "$@"` |
-| documents | 5 | 60s | `python3 -m unittest discover -s documents/ireal -p "test_*.py" "$@"` |
+| documents | 5 | 60s | `python3 -m unittest discover -s documents/ireal -p "test_*.py" "$@" && python3 -m unittest discover -s documents/transcriptions -p "test_*.py" "$@"` |
 | haskell | night | 3600s | `n=$#; for a do set -- "$@" "--test-option=$a"; done; shift $n; cabal test all --test-show-details=direct "$@"` |
 | world | night | 3600s | `$PYTHON -m unittest discover --durations 20 -s world/tests "$@"` |
 | relay | 300 | 1800s | `$PYTHON -m unittest discover --durations 20 -s relay/tests "$@"` |
@@ -406,7 +406,8 @@ Rules: ADR 0070; capture proposes, Door commits (INV-2).
 ## documents (Python)
 
 Purpose: importers of outside documents (ADR 0116).
-`documents/documents.py`: the command line, `ireal import|candidates|link`.
+`documents/documents.py`: the command line, `ireal import|candidates|link` and
+`transcription read`.
 `documents/ireal/codec.py`: `decode_playlist`, `chart_link`, `encode_chart`,
 `encode_playlist`, `unscramble`; `chart.py`: `read_chart`, `UnsupportedChart`;
 `symbols.py`: `GRAMMAR_VERSION`, `QUALITIES`, `read_symbol`, `reading_of`,
@@ -420,7 +421,11 @@ contributions, `lead_sheet`); `export.py`:
 exporter `lead-sheet-ireal` 1 (`render`, `playlist`, `page`, `main` as
 `relay/exporting.py` runs an exporter); `stand_in.py`: World's records of a chart
 as the importer reads it, for the exporter's round trip.
-Tests: suite `documents` (tier 5, local; `documents/ireal/test_*.py`,
+`documents/transcriptions/transcription.py`: `Transcription`, `played_order`,
+`played_notes`; `midi.py`: `read_midi`; `gpif.py`: `read_guitar_pro` (versions
+6 to 8); `reading.py`: `read`, `describe` (ADR 0141).
+Tests: suite `documents` (tier 5, local; `documents/ireal/test_*.py` and
+`documents/transcriptions/test_*.py`,
 readings checked with World's `check_reading_v2` and `check_key_reading`);
 suite `documents-door` (tier 30, prelude; `documents/tests`: import, rerun,
 link and candidates through the real Door in a scratch archive);

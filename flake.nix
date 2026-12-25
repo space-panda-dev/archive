@@ -375,7 +375,8 @@
             shadow = suite "shadow" (run python "module" "shadow");
             migration = suite "migration" (run python "module" "migration");
             fixture = suite "fixture" (run python "module" "fixture");
-            documents = suite "documents" (run python "module" "documents/ireal");
+            documents = suite "documents" (run python "module" "documents/ireal" + "\n"
+              + run python "module" "documents/transcriptions");
             documents-door = suite "documents-door" (run python "module" "documents/tests");
             enrich-serial = suite "enrich-serial" (requireEssentia + "\n"
               + "export CI_TEST_PHASE=serial\n"

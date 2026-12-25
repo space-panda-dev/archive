@@ -5,11 +5,14 @@
                                          [--retrieved-at DATE] [--proposals DIR]
     documents/documents.py ireal candidates FILE... --archive DIR --out DIR
     documents/documents.py ireal link DECISIONS --archive DIR [--dry-run] [--operator URN]
+    documents/documents.py transcription read FILE...
 
 Each prints one JSON object. `import` exits 1 when a chart could not be read
 (its document is still admitted) or a step failed; `link` and `candidates`
-exit 1 when refused. 2 means the arguments were not understood. Nothing here
-writes a record: Door admits every batch (INV-2).
+exit 1 when refused. `transcription read` says what MIDI and Guitar Pro files
+hold (ADR 0141), needs no archive, and exits 1 when one could not be read. 2
+means the arguments were not understood. Nothing here writes a record: Door
+admits every batch (INV-2).
 """
 
 from __future__ import annotations
@@ -22,12 +25,14 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE / "transcriptions"))
 sys.path.insert(0, str(HERE / "ireal"))
 sys.path.insert(0, str(HERE.parent / "enrich"))
 
 import adapter  # noqa: E402
 import importer  # noqa: E402
 import links  # noqa: E402
+import reading  # noqa: E402
 from batches import BatchError  # noqa: E402
 
 
@@ -76,7 +81,16 @@ def main(argv: list[str] | None = None) -> int:
     link.add_argument("--dry-run", action="store_true")
     link.add_argument("--proposals", type=Path, help="keep each batch's proposal directory here")
 
+    transcription = formats.add_parser("transcription", help="MIDI and Guitar Pro files (ADR 0141)")
+    read = transcription.add_subparsers(dest="command", required=True).add_parser(
+        "read", help="say what files hold, without an archive")
+    read.add_argument("files", type=Path, nargs="+")
+
     args = parser.parse_args(argv)
+    if args.format == "transcription":
+        answers = [reading.describe(path) for path in args.files]
+        print(json.dumps({"files": answers}, ensure_ascii=False, sort_keys=True))
+        return 1 if any("reason" in answer for answer in answers) else 0
     try:
         env = environment()
         archive = Path(os.path.realpath(args.archive))

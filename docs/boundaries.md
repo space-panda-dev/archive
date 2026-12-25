@@ -94,6 +94,7 @@ python -m migration.legacy_sessions SNAPSHOT --archive ROOT --source-object ID -
                                  inventory legacy grouping and prepare a Door proposal, without admission
 capture/capture.py import        admit a recorder card's new recordings as sessions, then enrich them
 documents/documents.py ireal     import an iReal Pro playlist's charts, list link candidates, propose the operator's links
+documents/documents.py transcription read    say what MIDI and Guitar Pro files hold, without an archive
 enrich/enrich.py align           place a chart's untimed claims on a recording's beats and chords
 enrich/enrich.py align-lyrics    force a lyric document onto a vocal stem and propose timed lyrics
 ```
@@ -192,7 +193,8 @@ claim with World's standard-library contract checks first, the one import
 
 [`documents/`](../documents/README.md) holds importers of outside documents,
 one module per format ([ADR 0116](decisions/0116-ireal-charts.md)); the first
-is iReal Pro. Like `capture/`, it admits content (each chart verbatim) and reads
+is iReal Pro. The second reads MIDI and Guitar Pro files and admits nothing yet
+([ADR 0141](decisions/0141-grooves.md)). Like `capture/`, the first admits content (each chart verbatim) and reads
 it into claims under a run, checking every draft with World's standard-library
 checks first; standard library only.
 

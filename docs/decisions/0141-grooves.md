@@ -2,7 +2,8 @@
 
 Status: accepted (operator, 2026-12-25, by merging the proposal). The rules of
 both contracts and the view are in `world/notes.py` and `world/grooves.py`. No
-release installs the contracts yet, so Door admits neither, and the importer
+release installs the contracts yet, so Door admits neither. The importer's
+readers are in `documents/transcriptions/`; admitting a file, placing its notes
 and Songbook's part are not built.
 
 A player reading a chart wants to see the groove once: the short figure an
