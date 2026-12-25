@@ -10,6 +10,7 @@ import json, os, subprocess, sys, time
 from pathlib import Path
 import numpy as np
 import torch
+_load = torch.load; torch.load = lambda *a, **k: _load(*a, **{**k, "weights_only": True})   # a downloaded model may hold numbers, not code
 from piano_transcription_inference import PianoTranscription
 
 RATE = 16000
