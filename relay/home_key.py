@@ -1,5 +1,5 @@
 """What key a stretch of a recording is in, where the key changes, and which
-3rd, 7th and other degrees it uses, from its saved chords (ADR 0138).
+3rd, 7th and other degrees it uses, from its saved chords (ADRs 0138, 0140).
 
 The `tonal` extractor names a note collection and no tonic, because a
 collection's notes do not say which of them is home. Chords do: which chord
@@ -9,7 +9,9 @@ and no extractor runs.
 
 A key here is a tonic and whether its 3rd is minor. The mode and the degrees
 are measured afterwards, against that tonic. Two keys can fit almost equally
-well: the reading is then `close` and both are given, the better first.
+well: the reading is then `close` and both are given, the better first. A
+client may name a key a person gave: it is measured beside what was heard,
+and changes none of it.
 Pitch classes are integers, C = 0.
 """
 
@@ -85,7 +87,14 @@ class Held(NamedTuple):
     chord: Chord
 
 
-def of(reader: bank.Bank, digest: str, spans: Iterable[tuple[float, float]]) -> list[dict[str, Any]] | None:
+class Span(NamedTuple):
+    """A stretch a client asks about, and the key a person gave it, if any."""
+    start: float
+    end: float
+    given: tuple[int, bool] | None = None
+
+
+def of(reader: bank.Bank, digest: str, spans: Iterable[Span]) -> list[dict[str, Any]] | None:
     """A reading of each span of this content, in order, or None when its
     chords are not measured. Without sections it is read from chords alone."""
     entry = reader.entry(digest, CHORDS)
@@ -94,17 +103,19 @@ def of(reader: bank.Bank, digest: str, spans: Iterable[tuple[float, float]]) -> 
     structure = reader.entry(digest, SECTIONS) if SECTIONS in reader.catalog.extractors else None
     chords = [(x["start"], x["end"], x["label"]) for x in entry.items("chords")]
     sections = [] if structure is None else [(x["start"], x["end"]) for x in structure.items("sections")]
-    return [{"start": start, "end": end, **read(chords, sections, start, end)} for start, end in spans]
+    return [{"start": s.start, "end": s.end, **read(chords, sections, *s)} for s in spans]
 
 
 def read(chords: Iterable[tuple[float, float, str]], sections: Iterable[tuple[float, float]],
-         start: float, end: float) -> dict[str, Any]:
+         start: float, end: float, given: tuple[int, bool] | None = None) -> dict[str, Any]:
     """`key`, the one key that fits the whole stretch best; `regions`, the
     same for each part of it that keeps one key; and `sections`, the degrees
-    heard in each section against its region's keys."""
+    heard in each section against its region's keys. With a `given` key, also
+    `given`: that key and its sections, measured over the whole stretch."""
     held = within(chords, start, end)
     if len(held) < LEAST_CHORDS or sum(h.end - h.start for h in held) < LEAST_SECONDS:
-        return {"key": {"reading": None, "keys": []}, "regions": [], "sections": []}
+        found: dict[str, Any] = {"key": {"reading": None, "keys": []}, "regions": [], "sections": []}
+        return found if given is None else {**found, "given": {"key": described([], given, start, end), "sections": []}}
     parts = [(max(a, start), min(b, end)) for a, b in sections if a < end and b > start]
     scores = evidence(held, [a for a, _ in sections if start <= a < end])
     regions = []
@@ -115,15 +126,16 @@ def read(chords: Iterable[tuple[float, float, str]], sections: Iterable[tuple[fl
         regions.append({"start": begins, "end": ends, "reading": found[0],
                         "keys": [described(held, state, begins, ends) for state in found[1]]})
     whole, states = ranked(scores)
-    inside = []
-    for a, b in parts:
-        for region in regions:
-            begins, ends = max(a, region["start"]), min(b, region["end"])
-            if ends - begins >= LEAST_SECONDS:
-                inside.append({"start": begins, "end": ends, "keys": [
-                    described(held, (key["tonic"], key["minor"]), begins, ends) for key in region["keys"]]})
-    return {"key": {"reading": whole, "keys": [described(held, state, start, end) for state in states]},
-            "regions": regions, "sections": inside}
+    inside = [section for region in regions for section in
+              measured(held, parts, region["start"], region["end"],
+                       [(key["tonic"], key["minor"]) for key in region["keys"]])]
+    found = {"key": {"reading": whole, "keys": [described(held, state, start, end) for state in states]},
+             "regions": regions, "sections": inside}
+    if given is not None:
+        against = measured(held, parts, start, end, [given])
+        found["given"] = {"key": described(held, given, start, end),
+                          "sections": [{"start": s["start"], "end": s["end"], "key": s["keys"][0]} for s in against]}
+    return found
 
 
 # -- the chords ---------------------------------------------------------------
@@ -309,15 +321,48 @@ def described(held: list[Held], state: tuple[int, bool], start: float, end: floa
     for name, (low, high) in DEGREES.items():
         both = sounding[low] + sounding[high]
         degrees[name] = round(sounding[high] / both, 2) if both and both >= HEARD * whole else None
-    return {"tonic": tonic, "minor": minor, "mode": mode_of(minor, degrees), "degrees": degrees}
+    return {"tonic": tonic, "minor": minor, "mode": mode_of(minor, degrees), "degrees": degrees,
+            "sides": {name: side_of(share) for name, share in degrees.items()}}
+
+
+def measured(held: list[Held], parts: Iterable[tuple[float, float]], start: float, end: float,
+             states: list[tuple[int, bool]]) -> list[dict[str, Any]]:
+    """The parts that lie from `start` to `end`, each with these keys measured
+    in it. `differs` names the degrees whose side there is not the one these
+    parts play for most of their time."""
+    found = []
+    for a, b in parts:
+        begins, ends = max(a, start), min(b, end)
+        if ends - begins >= LEAST_SECONDS:
+            found.append({"start": begins, "end": ends, "keys": [described(held, s, begins, ends) for s in states]})
+    for index in range(len(states)):
+        usual = {}
+        for name in DEGREES:
+            time: dict[str, float] = {}
+            for part in found:
+                side = part["keys"][index]["sides"][name]
+                if side is not None:
+                    time[side] = time.get(side, 0.0) + part["end"] - part["start"]
+            usual[name] = max(time, key=time.__getitem__) if time else None
+        for part in found:
+            key = part["keys"][index]
+            key["differs"] = [name for name in DEGREES if usual[name] in ("low", "high")
+                              and key["sides"][name] not in (None, usual[name])]
+    return found
+
+
+def side_of(share: float | None) -> str | None:
+    """Which version of a degree is used, from the share of its higher one."""
+    if share is None:
+        return None
+    return "high" if share >= ONE_VERSION else "low" if share <= 1 - ONE_VERSION else "both"
 
 
 def mode_of(minor: bool, degrees: dict[str, float | None]) -> str | None:
     """The mode these degrees make, by ADR 0080's names, or None where a
     degree that would decide it is not heard or is heard both ways."""
     def side(name: str) -> bool | None:
-        share = degrees[name]
-        return None if share is None or 1 - ONE_VERSION < share < ONE_VERSION else share >= ONE_VERSION
+        return {"high": True, "low": False}.get(side_of(degrees[name]) or "")
 
     second, fourth, sixth, seventh = (side(name) for name in ("second", "fourth", "sixth", "seventh"))
     if not minor:

@@ -26,7 +26,9 @@ label was checked by ear. Each song was scored with settings chosen without it:
 With the settings below, chosen on all of them, 16, 7, and 48. The rule for a
 dominant seventh that is home was added after one of the operator's songs
 failed, so that row is the least independent. All six covers missed are one
-song, whose label is in doubt.
+song. The operator confirms it is minor, so they are errors: its chords sit
+as easily in the relative major, and no general rule tried put it right
+without spoiling others.
 
 ## Decision
 

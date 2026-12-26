@@ -1913,6 +1913,27 @@
                 "end": {
                   "type": "number",
                   "exclusiveMinimum": 0
+                },
+                "given": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "tonic",
+                    "minor"
+                  ],
+                  "description": "A key a person gave this stretch, to measure beside what is heard (ADR 0140).",
+                  "properties": {
+                    "tonic": {
+                      "description": "Its home note as a pitch class, C = 0.",
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 11
+                    },
+                    "minor": {
+                      "description": "Whether its 3rd is minor.",
+                      "type": "boolean"
+                    }
+                  }
                 }
               }
             }
@@ -1926,7 +1947,8 @@
           "tonic",
           "minor",
           "mode",
-          "degrees"
+          "degrees",
+          "sides"
         ],
         "properties": {
           "tonic": {
@@ -2005,6 +2027,104 @@
                 "minimum": 0,
                 "maximum": 1
               }
+            }
+          },
+          "sides": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "second",
+              "third",
+              "fourth",
+              "sixth",
+              "seventh"
+            ],
+            "description": "Which version of each degree is used: low, high, or both; null when neither is heard enough.",
+            "properties": {
+              "second": {
+                "enum": [
+                  "low",
+                  "high",
+                  "both",
+                  null
+                ]
+              },
+              "third": {
+                "enum": [
+                  "low",
+                  "high",
+                  "both",
+                  null
+                ]
+              },
+              "fourth": {
+                "enum": [
+                  "low",
+                  "high",
+                  "both",
+                  null
+                ]
+              },
+              "sixth": {
+                "enum": [
+                  "low",
+                  "high",
+                  "both",
+                  null
+                ]
+              },
+              "seventh": {
+                "enum": [
+                  "low",
+                  "high",
+                  "both",
+                  null
+                ]
+              }
+            }
+          }
+        }
+      },
+      "SectionKey": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tonic",
+          "minor",
+          "mode",
+          "degrees",
+          "sides",
+          "differs"
+        ],
+        "description": "A HeardKey measured in one section.",
+        "properties": {
+          "tonic": {
+            "$ref": "#/components/schemas/HeardKey/properties/tonic"
+          },
+          "minor": {
+            "$ref": "#/components/schemas/HeardKey/properties/minor"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/HeardKey/properties/mode"
+          },
+          "degrees": {
+            "$ref": "#/components/schemas/HeardKey/properties/degrees"
+          },
+          "sides": {
+            "$ref": "#/components/schemas/HeardKey/properties/sides"
+          },
+          "differs": {
+            "description": "The degrees whose side here is not the one most of the region plays, or most of the stretch for a given key.",
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "enum": [
+                "second",
+                "third",
+                "fourth",
+                "sixth",
+                "seventh"
+              ]
             }
           }
         }
@@ -2137,7 +2257,46 @@
                         "type": "array",
                         "maxItems": 2,
                         "items": {
-                          "$ref": "#/components/schemas/HeardKey"
+                          "$ref": "#/components/schemas/SectionKey"
+                        }
+                      }
+                    }
+                  }
+                },
+                "given": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "key",
+                    "sections"
+                  ],
+                  "description": "Only for a stretch asked about with a given key: that key measured over the whole stretch, and in each of its sections. What was heard is the same with it or without.",
+                  "properties": {
+                    "key": {
+                      "$ref": "#/components/schemas/HeardKey"
+                    },
+                    "sections": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "start",
+                          "end",
+                          "key"
+                        ],
+                        "properties": {
+                          "start": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "end": {
+                            "type": "number",
+                            "exclusiveMinimum": 0
+                          },
+                          "key": {
+                            "$ref": "#/components/schemas/SectionKey"
+                          }
                         }
                       }
                     }
