@@ -2191,7 +2191,7 @@
                     "reading",
                     "keys"
                   ],
-                  "description": "The one key that fits the whole stretch best.",
+                  "description": "The key the stretch is in for the longest, over all its regions in that key, read and measured only there; the earlier of two equals. More than one region means the key changes.",
                   "properties": {
                     "reading": {
                       "description": "clear: one key leads, and keys holds it. close: too close to call, and keys holds two, the likelier first. null: too few chords to say, and keys is empty.",

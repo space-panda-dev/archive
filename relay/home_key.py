@@ -108,10 +108,11 @@ def of(reader: bank.Bank, digest: str, spans: Iterable[Span]) -> list[dict[str, 
 
 def read(chords: Iterable[tuple[float, float, str]], sections: Iterable[tuple[float, float]],
          start: float, end: float, given: tuple[int, bool] | None = None) -> dict[str, Any]:
-    """`key`, the one key that fits the whole stretch best; `regions`, the
-    same for each part of it that keeps one key; and `sections`, the degrees
-    heard in each section against its region's keys. With a `given` key, also
-    `given`: that key and its sections, measured over the whole stretch."""
+    """`regions`, the key of each part of the stretch that keeps one; `key`,
+    the one the stretch is in for the longest, read and measured only where it
+    is; and `sections`, the degrees heard in each section against its region's
+    keys. With a `given` key, also `given`: that key and its sections, measured
+    over the whole stretch."""
     held = within(chords, start, end)
     if len(held) < LEAST_CHORDS or sum(h.end - h.start for h in held) < LEAST_SECONDS:
         found: dict[str, Any] = {"key": {"reading": None, "keys": []}, "regions": [], "sections": []}
@@ -125,11 +126,14 @@ def read(chords: Iterable[tuple[float, float, str]], sections: Iterable[tuple[fl
         found = ranked(scores[first:last], chosen[first])
         regions.append({"start": begins, "end": ends, "reading": found[0],
                         "keys": [described(held, state, begins, ends) for state in found[1]]})
-    whole, states = ranked(scores)
+    home = longest(held, chosen)
+    there = [i for i, state in enumerate(chosen) if state == home]
+    whole, states = ranked(scores[there], home)
+    heard = [held[i] for i in there]
     inside = [section for region in regions for section in
               measured(held, parts, region["start"], region["end"],
                        [(key["tonic"], key["minor"]) for key in region["keys"]])]
-    found = {"key": {"reading": whole, "keys": [described(held, state, start, end) for state in states]},
+    found = {"key": {"reading": whole, "keys": [described(heard, state, start, end) for state in states]},
              "regions": regions, "sections": inside}
     if given is not None:
         against = measured(held, parts, start, end, [given])
@@ -289,6 +293,16 @@ def path(scores: Any) -> list[int]:
 def runs(states: list[int]) -> list[tuple[int, int]]:
     edges = [i for i in range(1, len(states)) if states[i] != states[i - 1]]
     return list(zip([0, *edges], [*edges, len(states)]))
+
+
+def longest(held: list[Held], states: list[int]) -> int:
+    """The key whose parts last longest together, the earlier of two equals.
+    Adding up the evidence of parts in different keys would favor a key
+    between them, which no part is in."""
+    lasts: dict[int, float] = {}
+    for first, last in runs(states):
+        lasts[states[first]] = lasts.get(states[first], 0.0) + held[last - 1].end - held[first].start
+    return max(lasts, key=lasts.__getitem__)
 
 
 def ranked(scores: Any, best: int | None = None) -> tuple[str, list[tuple[int, bool]]]:

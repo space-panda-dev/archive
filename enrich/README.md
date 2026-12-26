@@ -979,6 +979,13 @@ otherwise the asker reads with other parameters, and the request is
 reported and kept: the relay's `bank_parameters` must be the configuration's
 `parameters`.
 
+**Stopped** by a signal, `--follow` starts nothing more and waits for the
+running jobs. With `--leave-running` it leaves them running, noted in
+`<bank>/left-running.json`, and ends; the next start takes them on, or stops
+those whose extractor or parameters have changed. The unit must then not kill
+its children (`KillMode=process`). A `propose --all` under way ends after the
+recording it is on (ADR 0112, amendment of 2026-12-26).
+
 **The plan.** For every Artifact with an audio stream claim whose content
 is here, each unit of the configuration (an extractor on the content, or
 `--from` a file feature of it; by default the 0.0.10 set: `stems`,
