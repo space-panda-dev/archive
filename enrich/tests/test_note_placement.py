@@ -4,28 +4,23 @@ invented recording of it, and the command against a scratch archive."""
 
 from __future__ import annotations
 
-import io
 import json
-import os
 import random
 import subprocess
 import sys
 import unittest
-from contextlib import redirect_stdout
 from fractions import Fraction as F
 from pathlib import Path
-from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "enrich"), str(ROOT)]
 
 import adapter  # noqa: E402
-import enrich  # noqa: E402
 import note_placement as method  # noqa: E402
 import note_placement_command as command  # noqa: E402
 import support  # noqa: E402
 from support import needs_door  # noqa: E402
-from world import form, notes as rules  # noqa: E402
+from world import form, notes as rules, view_records, world  # noqa: E402
 
 sys.path.append(str(command.READERS))   # as the command does when it reads a document
 from transcription import Note  # noqa: E402
@@ -225,9 +220,8 @@ def midi(bars: list, parts: list) -> bytes:
 
 @needs_door
 class Command(unittest.TestCase):
-    """The recording's machine claims are admitted through Door. No released
-    specification installs notes version 2, so the placement is reported and
-    the proposal is refused."""
+    """The recording's machine claims are admitted through Door,
+    and the placement after them."""
 
     def setUp(self) -> None:
         self.tmp = support.scratch(self, "place-")
@@ -277,7 +271,7 @@ class Command(unittest.TestCase):
              *extra], capture_output=True, text=True, env=self.env)
         return completed.returncode, json.loads(completed.stdout or completed.stderr)
 
-    def test_it_reports_a_placement_and_proposes_nothing_without_notes_2(self) -> None:
+    def test_a_report_proposes_nothing(self) -> None:
         before = support.head(self.root)
         about = ("--artifact", self.objects["mix"]["object_id"], "--document", self.objects["document"]["object_id"])
         code, answer = self.enrich("align-notes", *about, "--report")
@@ -285,42 +279,34 @@ class Command(unittest.TestCase):
         self.assertEqual((answer["placed_bars"], answer["claims"]), (16, 4))
         self.assertEqual([p["track"] for p in answer["parts"]], ["bass", "piano", "drums"])
         self.assertGreater(answer["parts"][0]["heard"], 0.9)
-        code, answer = self.enrich("align-notes", *about)
-        self.assertEqual((code, answer["status"]), (1, "failed"), answer)
-        self.assertIn("archive.claim/notes version 2", answer["detail"])
         self.assertEqual(support.head(self.root), before)
 
     def test_door_admits_a_placement_and_a_rerun_is_unchanged(self) -> None:
-        # As version 1 and without what only version 2 holds, until a
-        # specification installs version 2: the run, its pins and the rerun.
-        made = method.notes_payloads
-
-        def older(*args) -> list:
-            return [(name, {**{k: v for k, v in payload.items() if k != "track"},
-                            "notes": [n for n in payload["notes"] if "pitch" in n]}) for name, payload in made(*args)]
-
-        arguments = ["align-notes", "--archive", str(self.root), "--door", support.DOOR, "--archive-command",
-                     support.ARCHIVE, "--staging", str(self.tmp / "staging"), "--artifact",
-                     self.objects["mix"]["object_id"], "--document", self.objects["document"]["object_id"]]
-
-        def run() -> tuple[int, dict]:
-            out = io.StringIO()
-            with mock.patch.object(command, "NOTES_V2", command.NOTES_V1), redirect_stdout(out), \
-                    mock.patch.object(method, "notes_payloads", older), mock.patch.dict(os.environ, self.env):
-                code = enrich.main(arguments)
-            return code, json.loads(out.getvalue())
-
-        code, answer = run()
+        about = ("--artifact", self.objects["mix"]["object_id"], "--document", self.objects["document"]["object_id"])
+        code, answer = self.enrich("align-notes", *about)
         self.assertEqual((code, answer["status"], len(answer["outputs"])), (0, "committed", 4), answer)
         records = support.export(self.root)["records"]
         placed = [r for r in records if any(ref["role"] == "run" and ref["revision_id"] == answer["run"]["revision_id"]
                                             for ref in r["refs"])]
         self.assertEqual({tuple(sorted(ref["role"] for ref in r["refs"])) for r in placed},
                          {("derived_from", "document", "run", "source", "stream")})
+        self.assertEqual({r["payload"]["track"] for r in placed if "track" in r["payload"]}, {"bass", "piano", "drums"})
         [run_record] = [r for r in records if r["revision_id"] == answer["run"]["revision_id"]]
         self.assertEqual(sum(ref["role"] == "used" for ref in run_record["refs"]), 7)
-        code, again = run()
+        code, again = self.enrich("align-notes", *about)
         self.assertEqual((code, again["status"]), (0, "unchanged"), again)
+        # What Songbook asks for: World reads the claims, and the view finds each part.
+        projection = world.build_projection(support.export(self.root))
+        self.assertEqual(world.unread_claims(projection), 0)
+        pin = lambda r: {"id": r["object_id"], "revision_id": r["revision_id"]}
+        [meter] = [r for r in placed if "layers" in r["payload"]]
+        subject = {role: {k: v for k, v in ref.items() if k != "role"} for ref in meter["refs"]
+                   for role in [ref["role"]] if role in ("source", "stream")}
+        grooves = view_records.answer(projection, {"view": "archive.view/grooves", "version": "1",
+                                                   "subject": {**subject, "meter": pin(meter)}})["answer"]
+        read = {t["track"]: t["status"] for t in grooves["stretches"][0]["tracks"]}
+        self.assertEqual({name for name, status in read.items() if status == "read"} & {"piano", "drums"},
+                         {"piano", "drums"}, read)
 
 
 if __name__ == "__main__":

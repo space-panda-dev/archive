@@ -1,8 +1,7 @@
 """Note events per part, and melody at two levels (ADR 0086): payload rules
 and the views that read them.
 
-Three contracts, each version 1, decided by ADR 0086 and not yet installed by
-any specification release:
+Three contracts, each version 1, decided by ADR 0086 (specification 0.0.10):
 
 - `archive.claim/notes`: one asserter's notes of one part of one recording,
   at integer samples of that recording's stream;
@@ -11,11 +10,13 @@ any specification release:
 - `archive.claim/melody_spans`: which part's notes carry a recording's tune,
   span by span, citing those notes claims.
 
-ADR 0141 adds two for grooves, also not yet installed: `archive.claim/notes`
+ADR 0141 adds two for grooves (specification 0.0.14): `archive.claim/notes`
 version 2, which can name the separated track, who plays it, and a note with
 no pitch (a muted hit, or one of which only the rhythm was read), and
 `archive.claim/groove` version 1, a person's choice of the bars where one
-part's groove is played. `world/grooves.py` has the view that reads them.
+part's groove is played. Door holds those two only to their form, references
+and times (D-24), so for them the checks here are the only musical ones.
+`world/grooves.py` has the view that reads them.
 
 ADR 0113 adds two more for the editing of lead sheets: `archive.claim/melody`
 version 2, whose pitch items may be unmeasured (a sketch), and

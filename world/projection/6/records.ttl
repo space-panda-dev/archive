@@ -150,6 +150,8 @@ wsh:Revision a sh:NodeShape ;
   sh:property [ sh:path arch:rights_holder ; sh:nodeKind sh:IRI ; rdfs:comment "rights 1 (revision 6)." ] ;
   sh:property [ sh:path arch:rights_subject ; sh:nodeKind sh:IRI ; rdfs:comment "rights 1 (revision 6)." ] ;
   sh:property [ sh:path arch:track_recording ; sh:nodeKind sh:IRI ; rdfs:comment "tracklist 1 (revision 6)." ] ;
+  sh:property [ sh:path arch:groove_meter ; sh:nodeKind sh:IRI ; rdfs:comment "groove 1 (revision 12)." ] ;
+  sh:property [ sh:path arch:groove_notes ; sh:nodeKind sh:IRI ; rdfs:comment "groove 1 (revision 12)." ] ;
   sh:property [ sh:path arch:tune_notes ; sh:nodeKind sh:IRI ; rdfs:comment "melody_spans 1 (revision 6)." ] ;
   sh:property [ sh:path arch:writer ; sh:nodeKind sh:IRI ; rdfs:comment "work_origin 1 (revision 6)." ] ;
   sh:property [ sh:path arch:written_in_band ; sh:nodeKind sh:IRI ; rdfs:comment "work_origin 1 (revision 6)." ] .

@@ -897,9 +897,9 @@ no feature bank. The method and its limits are at the head of
 parameters Artifact holds.
 
 It proposes one timed `meter_layers` claim, the bars it placed, and one
-`notes` version 2 claim for each part of each placed stretch. **No released
-specification installs `notes` version 2, so today every archive refuses
-the proposal.** `--report` places the document and prints the answer without
+`notes` version 2 claim for each part of each placed stretch. An archive
+below specification 0.0.14 has no `notes` version 2, and the command is
+refused there. `--report` places the document and prints the answer without
 proposing. In the answer, `parts` says for each part how many of its notes the
 machine also heard, in place (`heard`) and at most when moved (`heard_moved`).
 A part the recording does not have, or one the file has wrong, is placed with

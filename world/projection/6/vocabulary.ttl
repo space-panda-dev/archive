@@ -398,3 +398,14 @@ arch:key_third a rdf:Property ; rdfs:comment "key_sequence 2: major or minor, th
 
 # A claim World set aside (ADR 0142)
 arch:unread a rdf:Property ; rdfs:comment "Why World could not read a claim: its record is here, and it has no graph of its own (revision 11). Minted by World." .
+
+# Notes with a track, and a groove's bars (ADR 0141, specification 0.0.14)
+arch:instrument_track a rdf:Property ; rdfs:comment "notes 2: the separated track the part is heard in: vocals, drums, bass, guitar, piano, or other (revision 12)." .
+arch:played_by a rdf:Property ; rdfs:comment "notes 2: the instrument, where it is known more exactly than its track (revision 12)." .
+arch:rearranged a rdf:Property ; rdfs:comment "notes 2: true where the document rewrites the song for this instrument, so it does not say what the recording's instrument plays (revision 12)." .
+arch:muted a rdf:Property ; rdfs:comment "notes 2: true for a muted hit, which has no pitch (revision 12)." .
+arch:pitch_unread a rdf:Property ; rdfs:comment "notes 2: true for a note of which only the rhythm was read (revision 12)." .
+arch:groove_notes a rdf:Property ; rdfs:comment "groove 1: the notes claim revision whose figure this is (revision 12)." .
+arch:groove_meter a rdf:Property ; rdfs:comment "groove 1: the timed meter claim revision whose bars are counted (revision 12)." .
+arch:groove_start_bar a rdf:Property ; rdfs:comment "groove 1: the first bar, an index from 0 into the layer (revision 12)." .
+arch:groove_bars a rdf:Property ; rdfs:comment "groove 1: how many bars the figure is (revision 12)." .

@@ -67,7 +67,7 @@ data InitResult = InitResult
   } deriving (Eq, Show)
 
 archiveVersion :: Text
-archiveVersion = "archive/0.0.13"
+archiveVersion = "archive/0.0.14"
 
 archiveProgram :: Text
 archiveProgram = "pkg:hackage/archive@0.0.1.0"
@@ -103,13 +103,13 @@ loadResources :: IO Resources
 loadResources = do
   versionPath <- getDataFileName "spec/VERSION"
   specificationPath <- getDataFileName "spec/archive-spec.md"
-  contextPath <- getDataFileName "spec/0.0.13/context.jsonld"
+  contextPath <- getDataFileName "spec/0.0.14/context.jsonld"
   contractDirectory <- getDataFileName "spec/contracts"
   versionBytes <- LazyByteString.readFile versionPath
   specificationBytes <- LazyByteString.readFile specificationPath
   contextBytes <- LazyByteString.readFile contextPath
-  if versionBytes /= "0.0.13\n"
-    then failIO "installed VERSION does not select archive/0.0.13"
+  if versionBytes /= "0.0.14\n"
+    then failIO "installed VERSION does not select archive/0.0.14"
     else pure ()
   context <- decodeResource contextBytes
   _ <- ioEither (validateCoreContextForSpecification archiveVersion context)

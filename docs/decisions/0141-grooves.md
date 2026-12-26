@@ -1,8 +1,9 @@
 # 0141. A groove for each part of a section is a view of its notes, and a person may choose the bars
 
 Status: accepted (operator, 2026-12-25, by merging the proposal). The rules of
-both contracts and the view are in `world/notes.py` and `world/grooves.py`. No
-release installs the contracts yet, so Door admits neither. The importer's
+both contracts and the view are in `world/notes.py` and `world/grooves.py`. Both
+contracts are specification 0.0.14: Door checks their form, references and
+times, and World alone the musical rules (D-24). Both are member contracts. The importer's
 readers and the admission of files are in `documents/transcriptions/`, and
 placing their notes is `enrich align-notes`, in `enrich/note_placement.py`.
 Songbook's part is not in this repository.

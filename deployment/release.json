@@ -1,6 +1,6 @@
 {
-  "targetSpecification": "0.0.13",
-  "targetReleaseDigest": "8d98957a7063997ee3fc7b16839e348b0ade61189e7ff98b67a57786bcb7538b",
+  "targetSpecification": "0.0.14",
+  "targetReleaseDigest": "2da372ca40c80ef06c19b41f0a614b34d348c60ac185e8f851b2cf7df54eafc0",
   "targetContracts": [
     {
       "id": "archive.assessment/judgment",
@@ -123,6 +123,11 @@
       "digest": "2d2c99f8fef2f8e1307498d75dd42ff7559f5be379ff2a023a4e8c4bbce12a32"
     },
     {
+      "id": "archive.claim/groove",
+      "version": "1",
+      "digest": "2a51e65e8585b56001becae1e7dae99e7baef231eb75ba08fb725de4f0135eb4"
+    },
+    {
       "id": "archive.claim/key_regions",
       "version": "1",
       "digest": "23479544c3a347c8cc2486f106463df7f3702ec336db610b39cd71d47d2b3926"
@@ -181,6 +186,11 @@
       "id": "archive.claim/notes",
       "version": "1",
       "digest": "de1cb0696ac75b368600b14cc385e3785d8f751b525043747b1bf5060995c6c6"
+    },
+    {
+      "id": "archive.claim/notes",
+      "version": "2",
+      "digest": "e9366c6a8f0092a2ed0e50e8a6b47e0670c33435521cdb1eb2c83ce9e4e2ada2"
     },
     {
       "id": "archive.claim/performance_work",

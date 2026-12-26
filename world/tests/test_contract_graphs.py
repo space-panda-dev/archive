@@ -32,7 +32,7 @@ def catalog(version):
             json.loads((ROOT / "spec" / version / "contracts.json").read_text())["contracts"]}
 
 
-NEW = catalog("0.0.11") - catalog("0.0.9") | catalog("0.0.13") - catalog("0.0.12")
+NEW = catalog("0.0.11") - catalog("0.0.9") | catalog("0.0.14") - catalog("0.0.12")
 
 
 def cites(record):
@@ -89,6 +89,33 @@ class Projected(unittest.TestCase):
                     self.assertEqual(typed, [])
                 else:
                     self.assertEqual([q.object for q in typed], [NamedNode(ARCH + "Claim")])
+
+    def test_notes_by_track_and_their_groove(self):
+        track = self.named(("archive.claim/notes", "fixture-notes-track"))
+        said = {q.predicate.value.removeprefix(ARCH): q.object.value for q in self.quads(track, self.graph(track))}
+        self.assertEqual((said["instrument_track"], said["played_by"]), ("piano", "clavinet"))
+        muted = NamedNode(self.graph(track).value + ":note=1")
+        self.assertEqual([q.object for q in self.quads(track, muted, ARCH + "muted")], [Literal(True)])
+        self.assertEqual(self.quads(track, muted, ARCH + "midi_pitch"), [])
+        groove = self.named(("archive.claim/groove", "fixture-groove"))
+        [notes] = self.quads(groove, self.graph(groove), ARCH + "groove_notes")
+        self.assertEqual(notes.object, self.graph(track))
+
+    def test_the_musical_rules_door_leaves_out_are_checked_here(self):
+        lookups = contract_graphs.Lookups({r["revision_id"]: r for r in self.export["records"]},
+                                          lambda _: None, lambda: None)
+        for name, change in (
+                (("archive.claim/notes", "fixture-notes-track"), lambda p: p.update(track="kazoo")),
+                (("archive.claim/notes", "fixture-notes-track"), lambda p: p["notes"][0].update(pitch=200)),
+                (("archive.claim/notes", "fixture-notes-track"), lambda p: p["notes"][1].pop("muted")),
+                (("archive.claim/notes", "fixture-notes-track"), lambda p: p["notes"].reverse()),
+                (("archive.claim/groove", "fixture-groove"), lambda p: p.update(start_bar=9)),
+                (("archive.claim/groove", "fixture-groove"), lambda p: p.update(select="loudest"))):
+            record = copy.deepcopy(self.named(name))
+            contract_graphs.recheck(record, cites(record), lookups)
+            change(record["payload"])
+            with self.subTest(name), self.assertRaises(contract_graphs.UnreadClaim):
+                contract_graphs.recheck(record, cites(record), lookups)
 
     def test_an_index_names_the_node_it_counts(self):
         form = self.named(("archive.claim/form", "world-w-form-segno"))
@@ -212,6 +239,10 @@ class Refused(unittest.TestCase):
             "claim/document_source", "claim/sensitivity", "claim/rights", "claim/tracklist", "claim/recording_audio",
             "claim/catalogue_correspondence", "claim/work_origin", "claim/sharing_consent", "claim/export",
             "transition/publication_approval", "transition/publication_withdrawal")})
+
+    def test_a_groove_past_the_meters_bars(self):
+        record = self.mutate(("archive.claim/groove", "fixture-groove"), lambda r: r["payload"].update(start_bar=9))
+        self.assertUnread(record, "start_bar")
 
     def test_a_lead_sheet_asserted_by_software(self):
         record = self.mutate(("archive.claim/lead_sheet", "world-fixture-lead-sheet"),

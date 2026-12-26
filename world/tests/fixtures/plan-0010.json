@@ -2132,6 +2132,132 @@
      ]
     }
    ]
+  },
+  {
+   "name": "world 0.0.14: an arrangement's notes",
+   "command": "admit",
+   "records": [
+    {
+     "key": "w-notes-arranged",
+     "namespace": "archive.claim/notes",
+     "name": "world-w-notes-arranged",
+     "shape": "claim",
+     "contracts": [
+      {
+       "id": "archive.claim/notes",
+       "version": "2"
+      }
+     ],
+     "payload": {
+      "sample_rate": 8000,
+      "part": "Guitar 1",
+      "track": "guitar",
+      "arrangement": true,
+      "alignment": {
+       "method": "manual"
+      },
+      "range": {
+       "start_sample": 0,
+       "end_sample": 4000
+      },
+      "notes": [
+       {
+        "onset_sample": 0,
+        "offset_sample": 400,
+        "muted": true,
+        "locator": {
+         "bar": 1
+        }
+       },
+       {
+        "onset_sample": 0,
+        "offset_sample": 400,
+        "pitch": 52,
+        "locator": {
+         "bar": 1,
+         "at": {
+          "count": 0,
+          "unit": 4
+         },
+         "duration": {
+          "count": 1,
+          "unit": 4
+         }
+        }
+       },
+       {
+        "onset_sample": 2000,
+        "offset_sample": 2100,
+        "pitch_unread": true
+       }
+      ]
+     },
+     "refs": [
+      {
+       "role": "source",
+       "pin": "recording"
+      },
+      {
+       "role": "stream",
+       "pin": "stream"
+      },
+      {
+       "role": "document",
+       "pin": "chart"
+      },
+      {
+       "role": "corrects",
+       "pin": "w-notes"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "world 0.0.14: a groove in a second layer",
+   "command": "admit",
+   "records": [
+    {
+     "key": "w-groove",
+     "namespace": "archive.claim/groove",
+     "name": "world-w-groove",
+     "shape": "claim",
+     "contracts": [
+      {
+       "id": "archive.claim/groove",
+       "version": "1"
+      }
+     ],
+     "payload": {
+      "sample_rate": 8000,
+      "start_bar": 0,
+      "bars": 1,
+      "layer": 1
+     },
+     "refs": [
+      {
+       "role": "source",
+       "pin": "recording"
+      },
+      {
+       "role": "stream",
+       "pin": "stream"
+      },
+      {
+       "role": "notes",
+       "pin": "w-notes-arranged"
+      },
+      {
+       "role": "meter",
+       "pin": "meter-chart"
+      },
+      {
+       "role": "corrects",
+       "pin": "groove"
+      }
+     ]
+    }
+   ]
   }
  ]
 }

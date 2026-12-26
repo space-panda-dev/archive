@@ -17,7 +17,7 @@ song for its instrument, which nothing in a file tells. The answer's `parts`
 gives each part's track and how many of its notes the machine also heard, in
 place and moved, so a person can see which to doubt.
 
-No released specification installs notes version 2 yet. Against an archive
+Specification 0.0.14 installs notes version 2. Against an archive
 without it the command is refused; `--report` places the document and prints
 the answer all the same, and proposes nothing.
 

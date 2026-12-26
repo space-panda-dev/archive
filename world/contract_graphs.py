@@ -60,6 +60,9 @@ METER_LAYERS_3 = form.METER_LAYERS_V3
 MELODY_2 = notes.MELODY_V2
 UNDERLAY = notes.UNDERLAY
 LEAD_SHEET_2 = lead_sheets.LEAD_SHEET_V2
+# Specification 0.0.14's (ADR 0141).
+NOTES_2 = notes.NOTES_V2
+GROOVE = notes.GROOVE
 SECOND_VERSIONS = frozenset({CHORD_STACKS_2, CHORD_SEQUENCE_2, METER_LAYERS_2, JUDGMENT_2, METER_LAYERS_3})
 # Meter layers version 3 is version 2's payload: one set of projection rules.
 METER_LAYERS = (METER_LAYERS_2, METER_LAYERS_3)
@@ -82,8 +85,8 @@ class UnreadClaim(ContractGraphError):
 # fails until it is named here.
 SET_ASIDE = frozenset("archive." + name for name in (
     "claim/chord_stacks", "claim/chord_sequence", "claim/meter_layers", "claim/key_sequence", "claim/key_regions",
-    "claim/tuning", "claim/form", "claim/form_spans", "claim/notes", "claim/melody", "claim/melody_spans",
-    "claim/underlay", "claim/timed_lyrics", "claim/lead_sheet", "claim/contribution", "claim/span_annotation",
+    "claim/tuning", "claim/form", "claim/form_spans", "claim/notes", "claim/groove", "claim/melody",
+    "claim/melody_spans", "claim/underlay", "claim/timed_lyrics", "claim/lead_sheet", "claim/contribution", "claim/span_annotation",
     "assessment/judgment"))
 
 
@@ -241,6 +244,18 @@ def _lead_sheet(record: dict[str, Any], lookups: Lookups, version: str = "1") ->
             lead_sheets.check_lead_sheet_revision(record_view(previous), record_view(record))
 
 
+def _groove(record: dict[str, Any], lookups: Lookups) -> None:
+    """ADR 0141's groove, with the notes and the meter it pins. Door checks
+    neither the bars it names nor that the meter is timed: they are here."""
+    pinned = {}
+    for role in ("notes", "meter"):
+        found = _pinned(record, role, lookups)
+        if len(found) != 1:
+            raise ContractGraphError(f"{GROOVE[0]} {record['revision_id']} must pin one {role} claim World holds")
+        pinned[role] = contracted_view(found[0])
+    notes.check_groove(record_view(record), _stream(record, lookups, GROOVE), pinned["notes"], pinned["meter"])
+
+
 def _melody_spans(record: dict[str, Any], lookups: Lookups) -> None:
     pinned_notes = {r["revision_id"]: pinned_view(r) for r in _pinned(record, "notes", lookups)}
     notes.check_melody_spans(record_view(record), _stream(record, lookups, ("archive.claim/melody_spans", "1")),
@@ -282,7 +297,7 @@ def _with_operator(check: Callable[..., Any], contract: tuple[str, str]) -> Call
                                          _operator(lookups, contract))
 
 
-# Every contract specification 0.0.10, 0.0.11 or 0.0.13 adds, and how World re-checks it. The
+# Every contract specification 0.0.10, 0.0.11, 0.0.13 or 0.0.14 adds, and how World re-checks it. The
 # conformance tests enumerate the catalogs against this table, so a contract
 # a release adds cannot be projected unchecked.
 RECHECKS: dict[tuple[str, str], Callable[[dict[str, Any], Lookups], Any]] = {
@@ -332,6 +347,11 @@ RECHECKS: dict[tuple[str, str], Callable[[dict[str, Any], Lookups], Any]] = {
     LEAD_SHEET_2: lambda r, l: _lead_sheet(r, l, "2"),
     # Specification 0.0.11 (ADR 0116, decision E).
     exports.EXPORT_V2: lambda r, l: exports.check_export(record_view(r), targets(r, l.records), "2"),
+    # Specification 0.0.14 (ADR 0141). Door holds these two to their form, their
+    # references and their times; every musical rule is checked only here.
+    NOTES_2: lambda r, l: notes.check_notes(
+        record_view(r), _stream(r, l, NOTES_2), _one(r, "tuning", l), version="2"),
+    GROOVE: _groove,
 }
 
 

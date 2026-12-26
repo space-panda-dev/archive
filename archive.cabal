@@ -19,6 +19,7 @@ data-files:
   , spec/0.0.11/context.jsonld
   , spec/0.0.12/context.jsonld
   , spec/0.0.13/context.jsonld
+  , spec/0.0.14/context.jsonld
   , spec/0.0.1/contracts.json
   , spec/0.0.2/contracts.json
   , spec/0.0.3/contracts.json
@@ -32,6 +33,7 @@ data-files:
   , spec/0.0.11/contracts.json
   , spec/0.0.12/contracts.json
   , spec/0.0.13/contracts.json
+  , spec/0.0.14/contracts.json
   , spec/contracts/*.json
 
 library

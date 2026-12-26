@@ -174,11 +174,11 @@ run by `planTransition` on today's UTC date, never on replay; pure checks in
 
 ## Spec: what every archive must satisfy, copied into each
 
-- `spec/VERSION` (current `0.0.13`); `spec/archive-spec.md`
-  is a byte copy of `spec/0.0.13/archive-spec.md`. Navigate by
+- `spec/VERSION` (current `0.0.14`); `spec/archive-spec.md`
+  is a byte copy of `spec/0.0.14/archive-spec.md`. Navigate by
   heading: `rg -n '^##' spec/archive-spec.md` (section 6, "Reading
   commands", is most of it; D-18 holds 0.0.10's contracts, D-19 0.0.11's).
-  Release notes: [0.0.13](docs/releases/0.0.13.md), [0.0.12](docs/releases/0.0.12.md), [docs/releases/0.0.11.md](docs/releases/0.0.11.md),
+  Release notes: [0.0.14](docs/releases/0.0.14.md), [0.0.13](docs/releases/0.0.13.md), [0.0.12](docs/releases/0.0.12.md), [docs/releases/0.0.11.md](docs/releases/0.0.11.md),
   [docs/releases/0.0.10.md](docs/releases/0.0.10.md).
 - `spec/<version>/contracts.json` lists
   `{id, version, digest}`; each digest names `spec/contracts/sha256-<hex>.json`.
@@ -300,7 +300,7 @@ bank. Doc: [enrich/README.md](enrich/README.md) (one section per command,
 | `enrich/adapter.py` | `propose`: a tool result to a Door proposal (ADR 0064); `ArchiveReader`, an export read through a `RecordIndex` |
 | `enrich/propose.py`, `proposers.py` | `enrich propose` (per-region runs where the whole read lacks a feature; `Context.region`, `shift_of`); `PROPOSERS` (registry at the end): bank features as claims, the bass line and vocal bleed filter (`bass_line`, `read_bass_line`, `drop_bleed`), lines built from `f0-pesto` (`build_line`), forced alignment declared and refused `not_yet` (it runs through `enrich align-lyrics`); `propose_transcript` (ADR 0104), whose `Document` the adapter admits beside its claims (`Content`), checked by `check_planned` |
 | `enrich/align.py`, `align_command.py` | `enrich align` (ADR 0116 section 6): `chart_of` (World's played bars, `beats_of`), `machine_of`, `place` (DP over played bar and beat, twelve transpositions, `Refused` when unsure), `payloads` (timed meter, chord stacks, form spans); the command reads the archive and proposes one run; tests `enrich/tests/test_align.py` (suite `enrich-tests`) |
-| `enrich/note_placement.py`, `note_placement_command.py` | `enrich align-notes` (ADR 0141 section 1): `track_of`, `place` (local alignment of the file's beats and the machine's by bass, harmony and strikes; `Refused` when unsure), `meter_payload`, `notes_payloads` (notes version 2 for each part of each stretch); the command reads the document with `documents/transcriptions` and proposes one run, refused until a specification installs notes version 2; tests `enrich/tests/test_note_placement.py` (suite `enrich-tests`) |
+| `enrich/note_placement.py`, `note_placement_command.py` | `enrich align-notes` (ADR 0141 section 1): `track_of`, `place` (local alignment of the file's beats and the machine's by bass, harmony and strikes; `Refused` when unsure), `meter_payload`, `notes_payloads` (notes version 2 for each part of each stretch); the command reads the document with `documents/transcriptions` and proposes one run, refused on an archive below specification 0.0.14; tests `enrich/tests/test_note_placement.py` (suite `enrich-tests`) |
 | `enrich/lyrics_align.py`, `aligners/align-wav2vec2/` | `enrich align-lyrics` (ADR 0085, amendment of 2026-11-27): `load_aligner` (an `archive-extractor/1` manifest outside the catalog), `run_aligner` (the extractor request plus `document`, run and checked as an extractor, nothing banked), `timed_payload` (locators and samples on the stream), `carry` (carried-by rule, per voice); the aligner program `align_wav2vec2.py` (`tokens`, `syllables_of`, `assemble`; torch only in `Model`); tests `enrich/test_lyrics_align.py` (suite `enrich`) |
 | `enrich/enrichment_requests.py` | configured scoped requests through composition and Bank, exact admitted-note readiness; tests `enrich/test_enrichment_requests.py` |
 | `enrich/pesto_fast.py` | PESTO's encoder in less arithmetic, for the `f0-pesto` and `vocal-contour` extractors; tests `enrich/test_f0.py` (with `ARCHIVE_TEST_F0_PYTHON`) |
