@@ -42,6 +42,23 @@ RULES: dict[str, str | None] = {
     "bar_placement": "bar_placement",    # a tune that does not fit the bars it is laid on
     "passes": "passes",           # passes the repeats do not have
     "word_placement": "word_placement",  # words that share or cross notes, or are on no note
+    # Notes version 2, grooves and lead sheets (ADR 0145).
+    "track": None,                # a track World does not know, or a bass stem's part that says no bass
+    "arrangement": None,          # an arrangement of no document
+    "part_source": None,          # a part said to be read from two sources
+    "pitch": "pitch",             # a pitch out of range, or a note that does not say whether it has one
+    "cents": "cents",             # cents with nothing to count from, or out of range
+    "velocity": None,             # a loudness outside 1 to 127
+    "articulation": None,         # marks World does not know, repeated, or measured by a machine
+    "confidence": "confidence",   # a confidence with no scale, a scale with none, or no number
+    "strings": "strings",         # open strings or a capo that no instrument has, or no document states
+    "written_place": "written_place",  # a place in a document that is not pinned, or that no document has
+    "sample_rate": None,          # a groove that states another rate than its recording's; its bars are counted
+    "groove_bars": "figure",      # bars the pinned meter does not have, or has no times for
+    "groove_length": None,        # a groove of more than 32 bars
+    "groove_notes": "figure",     # bars its notes claim did not read
+    "select": "line",             # which note to follow, in a word World does not know
+    "sketch": None,               # a lead sheet whose tune is not finished
 }
 
 _noted: ContextVar[list[dict[str, Any]] | None] = ContextVar("noted", default=None)
@@ -67,6 +84,17 @@ def pinned() -> Iterator[None]:
         return
     with noting():
         yield
+
+
+@contextmanager
+def strict() -> Iterator[None]:
+    """Check strictly, noting or not: a contract whose musical rules are all
+    Door's breaks none in an archive Door wrote."""
+    token = _noted.set(None)
+    try:
+        yield
+    finally:
+        _noted.reset(token)
 
 
 @contextmanager

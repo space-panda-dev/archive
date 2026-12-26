@@ -354,7 +354,8 @@ RECHECKS: dict[tuple[str, str], Callable[[dict[str, Any], Lookups], Any]] = {
     # Specification 0.0.11 (ADR 0116, decision E).
     exports.EXPORT_V2: lambda r, l: exports.check_export(record_view(r), targets(r, l.records), "2"),
     # Specification 0.0.14 (ADR 0141). Door holds these two to their form, their
-    # references and their times; every musical rule is checked only here.
+    # references and their times; every musical rule is checked only here, and a
+    # claim that breaks one is shown with a caveat (ADR 0145).
     NOTES_2: lambda r, l: notes.check_notes(
         record_view(r), _stream(r, l, NOTES_2), _one(r, "tuning", l), version="2"),
     GROOVE: _groove,
@@ -566,6 +567,8 @@ def _fields(graph: _Graph, owner: NamedNode, value: dict[str, Any], path: str, r
         if special:
             continue
         predicate, entry = graph.term(here, key)
+        if entry.get("@type") == "xsd:decimal" and isinstance(item, str) and not notes.DECIMAL.fullmatch(item):
+            continue  # it is no number, and a caveat says so (ADR 0145)
         if (contract[0], here) in OPAQUE:
             graph.add(owner, predicate, Literal(json.dumps(item, sort_keys=True, separators=(",", ":")),
                                                 datatype=NamedNode(RDF_JSON)))

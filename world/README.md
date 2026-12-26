@@ -115,7 +115,7 @@ further passes, ADR 0113):
 | `chords_current` | `source` | `rule`, `segments` (`chosen`, `stack`, `names`, `held`, `bass_from`, or `conflict`; `why`, `others`; `spelling` with a key), `unresolved_runs` |
 | `lead_sheet_current` | `work`, optional `recording` | `by`, `chosen` or `conflict`, `others`, a band's `members` |
 | `folded_chart` | `form_spans` (a pin) | `view`, `precision`, `chart` (folded repeats with their passes, count, `difference`, bars, variants and endings; everything else written out with why), `rule` (ADR 0113) |
-| `grooves` | `source`, `meter` (a pin), optional `form_spans` (a pin) or `spans` | `stretches`, each with `bars` and `tracks`: per separated track a `state` (`read`, `silent`, `not_read`), what is `unread`, and `grooves` (`notes_claim`, `part`, `played_by`, `from`, `bars`, `loop`, `feel`, `returns`, `notes` of `bar`, `at`, `duration`, `pitch` or `muted` or `pitch_unread`, `name`, `line`, `share`); `arrangements_left_out` (ADR 0141) |
+| `grooves` | `source`, `meter` (a pin), optional `form_spans` (a pin) or `spans` | `stretches`, each with `bars` and `tracks`: per separated track a `state` (`read`, `silent`, `not_read`), what is `unread`, and `grooves` (`notes_claim`, `part`, `played_by`, `from`, `bars`, `loop`, `feel`, `returns`, `notes` of `bar`, `at`, `duration`, `pitch` or `muted` or `pitch_unread`, `name`, `line`, `share`); `arrangements_left_out`; `groove_claims_left_out`, where a chosen groove has no `figure` (ADR 0141, 0145) |
 | `standing` | `claim` (a pin) | `verdict`, `conflict`, `judgments`, `why` |
 | `reach` | `object` | `labelled`, `rights`, `furthest`, `why` |
 | `readable_set` | `circle` (`destination`, `members`, optional `band`) | `revisions`, `withheld`, `why`; with a `reader`, `readable` |
@@ -481,8 +481,9 @@ written, with its graph, and says on the record what does not add up
 
 `at` is a JSON Pointer into the claim's payload. `withholds` names what World
 leaves blank because it cannot be worked out: `played_order`, `tempo_change`,
-`chord_position`, `bar_placement`, `passes`, or `word_placement`. `RULES` in
-`caveats.py` lists the rules. `says` is for a developer; an application shows
+`chord_position`, `bar_placement`, `passes`, or `word_placement`; of a part's
+notes, `pitch`, `cents`, `confidence`, `strings`, or `written_place`; and of a
+groove, `figure` or `line` (revision 15). `RULES` in `caveats.py` lists the rules. `says` is for a developer; an application shows
 its own words for a `rule`. A named view gives `caveats` beside its `answer`, by
 claim revision, for each claim it names and each claim those pin.
 

@@ -67,7 +67,7 @@ class Caveats(unittest.TestCase):
 
     def test_every_rule_is_used_and_every_use_is_a_rule(self):
         root = Path(caveats.__file__).parent
-        used = {name for file in ("form", "harmony", "notes", "tonality")
+        used = {name for file in ("form", "harmony", "lead_sheets", "notes", "tonality")
                 for name in re.findall(r'(?:judged|remark)\("(\w+)"', (root / f"{file}.py").read_text())}
         self.assertEqual(used, set(caveats.RULES))
 

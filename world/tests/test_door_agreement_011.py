@@ -280,19 +280,17 @@ class Agreement011(unittest.TestCase):
                 self.assertTrue(door, f"Door: {door_reason}")
                 world, world_reason = self.world_admits(record)
                 self.assertFalse(world, "World admitted a record D-19 says World refuses")
-                if key != "lead-sheet-v2":
-                    agreement.assert_shown(self, record)
+                agreement.assert_shown(self, record)
 
     def test_one_door_admits_and_world_cannot_read_stops_nothing(self):
         """ADRs 0142 and 0145, end to end: of two claims only World refuses,
-        a refresh sets aside the one that is no music and shows the other
-        with a caveat, and one committed after them is still read."""
+        a refresh sets aside the one that names no section of its form and shows
+        the other with a caveat, and one committed after them is still read."""
         store = self.tmp / "world-store"
         with patch.dict(os.environ, self.environment):
             rebuild_store(self.root, store, archive_command=self.archive)
             changes = {label: (key, change) for key, label, change in WORLD_ONLY}
-            key, change = changes["a sketch pinned as the melody (E.3)"]
-            odd = self.commit(key, "odd", change)
+            odd = self.commit("form-spans-passes", "odd", set_in(at("spans", 0), "section", 99))
             key, change = changes["a syllable on a rest"]
             rest = self.commit(key, "rest", change)
             after = refresh_store(self.root, store, archive_command=self.archive)

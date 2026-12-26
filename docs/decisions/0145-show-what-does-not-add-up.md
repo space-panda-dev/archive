@@ -43,13 +43,43 @@ rule raises, so a tool's own check before it proposes is as strict as before.
 World's projection keeps it as a caveat and goes on.
 
 **What is still set aside** (ADR 0142): a claim whose form is wrong, and a
-claim of a contract whose rules have not been given this treatment. Those are
-notes version 2 and grooves, whose musical rules D-24 lists, and judgments and
-lead sheets.
+claim that points at something a claim it pins does not hold: a form section, a
+sequence entry, or, for timed lyrics and melody spans, a note.
+(Notes version 2, grooves, and lead sheets were here until the amendment below.)
 
 This needs no specification release. D-24 and D-25 say a reader must not serve
 a claim that breaks a reader rule *as what it says*. World serves it as what
 was written, with the rule it breaks.
+
+## Amendment of 2026-12-26: parts, grooves, and lead sheets
+
+Projection revision 15 gives the same treatment to `notes` version 2, `groove`,
+and `lead_sheet` version 2:
+
+| the claim | what is shown | what is left blank |
+|---|---|---|
+| a track World does not know, or a bass stem's part that does not say bass | the part, under the track its other fields say, else `other` | nothing |
+| an arrangement of no document, a part read from two sources, a loudness outside 1 to 127, marks World does not know | as written; an arrangement is still not what the instrument plays | nothing |
+| a pitch out of range, or a note that does not say whether it has one | the note's rhythm | `pitch` |
+| cents with nothing to count from, a confidence with no scale, strings or a capo no document states | the notes | `cents`, `confidence`, `strings` |
+| a place in a document that is not pinned | the notes, as long as they sound | `written_place` |
+| a groove whose bars the meter does not have or time | the claim | `figure` |
+| a groove its notes claim did not read | the claim | `figure` |
+| a groove that follows a note by an unknown rule | the figure | `line` |
+| a groove longer than 32 bars, or stating another sample rate | the figure | nothing |
+| a lead sheet whose tune is a sketch | the sheet and the sketch | nothing |
+| a lead sheet whose timed words are carried by notes it does not show | the sheet and the words | `word_placement` |
+
+The `grooves` view reads such a part with what is withheld taken out. A chosen
+groove with no `figure` is named in `groove_claims_left_out`, and the view's own
+rule answers in its place.
+
+**What cannot be shown in part.** The other rules of a lead sheet, and every
+rule of a judgment, are form: who asserts it, what it pins, what part of a claim
+it judges. Door checks them all, so an archive Door wrote breaks none. Version 1
+of notes is the same, and stays strict. Text that is no decimal, given as
+`cents` or a confidence, stays in the claim's payload and gets no number in its
+graph.
 
 ## Consequences
 

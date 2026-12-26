@@ -104,18 +104,19 @@ class Projected(unittest.TestCase):
     def test_the_musical_rules_door_leaves_out_are_checked_here(self):
         lookups = contract_graphs.Lookups({r["revision_id"]: r for r in self.export["records"]},
                                           lambda _: None, lambda: None)
-        for name, change in (
-                (("archive.claim/notes", "fixture-notes-track"), lambda p: p.update(track="kazoo")),
-                (("archive.claim/notes", "fixture-notes-track"), lambda p: p["notes"][0].update(pitch=200)),
-                (("archive.claim/notes", "fixture-notes-track"), lambda p: p["notes"][1].pop("muted")),
-                (("archive.claim/notes", "fixture-notes-track"), lambda p: p["notes"].reverse()),
-                (("archive.claim/groove", "fixture-groove"), lambda p: p.update(start_bar=9)),
-                (("archive.claim/groove", "fixture-groove"), lambda p: p.update(select="loudest"))):
+        track, groove = ("archive.claim/notes", "fixture-notes-track"), ("archive.claim/groove", "fixture-groove")
+        for name, change, rule in (
+                (track, lambda p: p.update(track="kazoo"), "track"),
+                (track, lambda p: p["notes"][0].update(pitch=200), "pitch"),
+                (track, lambda p: p["notes"][1].pop("muted"), "pitch"),
+                (track, lambda p: p["notes"].reverse(), "order"),
+                (groove, lambda p: p.update(start_bar=9), "groove_bars"),
+                (groove, lambda p: p.update(select="loudest"), "select")):
             record = copy.deepcopy(self.named(name))
-            contract_graphs.recheck(record, cites(record), lookups)
+            self.assertEqual(contract_graphs.recheck(record, cites(record), lookups), [])
             change(record["payload"])
-            with self.subTest(name), self.assertRaises(contract_graphs.UnreadClaim):
-                contract_graphs.recheck(record, cites(record), lookups)
+            with self.subTest(name, rule=rule):
+                self.assertEqual({c["rule"] for c in contract_graphs.recheck(record, cites(record), lookups)}, {rule})
 
     def test_an_index_names_the_node_it_counts(self):
         form = self.named(("archive.claim/form", "world-w-form-segno"))
@@ -189,6 +190,17 @@ class Refused(unittest.TestCase):
         self.assertEqual(unread_claims(projection), 1)
         return projection
 
+    def assertShown(self, record, caveats):
+        """Shown as written, in a graph that keeps every shape."""
+        projection = build_projection(self.export)
+        self.assertEqual(unread_claims(projection), 0)
+        [found] = [r for r in view_records.records(projection) if r["revision_id"] == record["revision_id"]]
+        self.assertEqual([(c["rule"], c["at"], c.get("withholds")) for c in found["caveats"]], caveats)
+        self.assertEqual(found["payload"], record["payload"])
+        graph = NamedNode(projection.archive_id + "#revision=" + record["revision_id"])
+        self.assertTrue(list(projection.store.quads_for_pattern(None, None, None, graph)))
+        self.assertEqual(conformance.check_store(projection.store, projection.archive_id, PROJECTION_VERSION).problems, [])
+
     def test_the_unmutated_drafts_project(self):
         self.assertEqual(unread_claims(build_projection(self.export)), 0)
 
@@ -240,9 +252,16 @@ class Refused(unittest.TestCase):
             "claim/catalogue_correspondence", "claim/work_origin", "claim/sharing_consent", "claim/export",
             "transition/publication_approval", "transition/publication_withdrawal")})
 
-    def test_a_groove_past_the_meters_bars(self):
+    def test_a_groove_past_the_meters_bars_is_shown(self):
         record = self.mutate(("archive.claim/groove", "fixture-groove"), lambda r: r["payload"].update(start_bar=9))
-        self.assertUnread(record, "start_bar")
+        self.assertShown(record, [("groove_bars", "/start_bar", "figure")])
+
+    def test_a_part_whose_notes_do_not_add_up_is_shown(self):
+        def change(record):
+            record["payload"]["notes"][0].update(pitch=200, cents="a little", velocity=0)
+        record = self.mutate(("archive.claim/notes", "fixture-notes-track"), change)
+        self.assertShown(record, [("pitch", "/notes/0", "pitch"), ("cents", "/notes/0/cents", "cents"),
+                                  ("velocity", "/notes/0/velocity", None)])
 
     def test_a_lead_sheet_asserted_by_software(self):
         record = self.mutate(("archive.claim/lead_sheet", "world-fixture-lead-sheet"),
