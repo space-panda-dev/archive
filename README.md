@@ -176,10 +176,9 @@ repository.
   [release readiness note](docs/proposals/v2-migration-release-readiness.md).
   [ADR 0046](docs/decisions/0046-world-release-before-v2-migration.md)
   places that migration release after the World releases.
-- **Cutover** from the V2 importer has a
-  [proposed plan](docs/proposals/cutover-plan.md): what must be true before the
-  V2 system stops importing and the relay commits, the order, rollback, and
-  where Archive stands against each V2 capability.
+- **Cutover** from the V2 importer has happened. Its
+  [plan](docs/proposals/cutover-plan.md) says what was checked, what is left,
+  how to roll back, and where Archive stands against each V2 capability.
 - **Commands beyond the accepted core** remain provisional: `archive plan`,
   `apply`, and `views`.
 
