@@ -45,9 +45,6 @@ proposals are doing. Without the directory (a spool behind `ssh` or
 
 from __future__ import annotations
 
-import os
-import signal
-import subprocess
 import threading
 import time
 from dataclasses import dataclass, field
@@ -71,6 +68,29 @@ class BackfillError(Exception):
     pass
 
 
+@dataclass(frozen=True)
+class Left:
+    """A process that may outlive the backfill that started it: its id, and
+    the boot and clock tick it started at, so another process that got the
+    same id later is not taken for it."""
+    pid: int
+    started: str
+
+    @classmethod
+    def of(cls, pid: int) -> "Left | None":
+        """The process now, or None when it has ended (or this machine has no
+        /proc to say)."""
+        try:
+            boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+            fields = Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()
+        except OSError:
+            return None
+        return None if fields[0] in "ZX" else cls(pid, f"{boot}/{fields[19]}")
+
+    def alive(self) -> bool:
+        return Left.of(self.pid) == self
+
+
 @dataclass(eq=False)
 class Job:
     recording: "Recording"
@@ -92,8 +112,7 @@ class Job:
     tier: str = "background"
     requests: list[str] = field(default_factory=list)  # the request keys this job makes good
     given_up: bool = False  # its spool task was given up to run here; the task may still be taken
-    process: subprocess.Popen | None = None  # its `extract.py run`, while that runs here
-    interrupted: bool = False  # stopped before its end: neither made nor failed
+    left: "Left | None" = None  # its `extract.py run`, while that runs here
     leased_at: float | None = None  # when the worker leased its task (epoch seconds), when seen
 
     @property
@@ -146,9 +165,9 @@ class Runner:
 
     With `intake` (`--follow`), it does not stop when the plan is done: it
     asks `intake` for new jobs every `poll_seconds` until `stop` says so.
-    A stop starts nothing and waits for the running jobs until `cut_short`,
-    asked on every turn from then on, says their time is up: they are stopped
-    and left pending, for the next start to make.
+    A stop starts nothing and waits for the running jobs, unless `leave`,
+    given those still running, answers that they may be left: they file
+    their own entries, and the next start takes them on (`adopt`).
     `tick` is called on every turn, outside the lock (the proposals);
     `settled` with each job that ends, inside it."""
 
@@ -158,14 +177,14 @@ class Runner:
                  spool: remote.Spool | None = None, config: str | None = None, *,
                  intake: Callable[[], list[Job]] | None = None, stop: Callable[[], bool] | None = None,
                  tick: Callable[[], None] | None = None, hold_background: Callable[[], bool] | None = None,
-                 settled: Callable[[Job], None] | None = None, cut_short: Callable[[], bool] | None = None):
+                 settled: Callable[[Job], None] | None = None, leave: Callable[[list[Job]], bool] | None = None):
         self.jobs, self.planner, self.schedule, self.shape = jobs, planner, schedule, shape
         self.cores, self.memory_gb, self.mode, self.note = cores, memory_gb, mode, note
         self.run_unit, self.spool, self.config = run_unit, spool, config
         self.intake, self.stop, self.tick = intake, stop or (lambda: False), tick or (lambda: None)
         self.hold_background = hold_background or (lambda: False)
         self.settled = settled or (lambda job: None)
-        self.cut_short = cut_short or (lambda: False)
+        self.leave = leave
         self.changed = threading.Condition()
         self.free_cores, self.free_memory = cores, memory_gb
         self.copies: dict[str, int] = {}
@@ -523,7 +542,14 @@ class Runner:
 
     def work(self, job: Job) -> None:
         try:
-            answer, cpu = self.run_unit(job)
+            if job.left is not None:  # adopted: it files its entry itself
+                while job.left.alive():
+                    time.sleep(1.0)
+                job.left = None
+            if self.planner.state(job.recording, job.unit, job.region)[0] == DONE:
+                answer, cpu = {"status": "ok"}, 0.0
+            else:
+                answer, cpu = self.run_unit(job)
         except Exception as exc:  # noqa: BLE001  (the job fails; the backfill goes on)
             answer, cpu = {"status": "failed", "detail": f"{type(exc).__name__}: {exc}"}, 0.0
         state = self.planner.state(job.recording, job.unit, job.region)[0] if answer.get("status") == "ok" else None
@@ -534,12 +560,6 @@ class Runner:
             self.copies[job.unit.extractor] -= 1
             if state == DONE:
                 self.end(job, "done")
-            elif job.interrupted:
-                job.status = "pending"
-                self.note(step="stopped before its end; the next start makes it", **job.describe(),
-                          s=round(job.wall_s, 1))
-                self.changed.notify_all()
-                return
             else:
                 self.end(job, "failed", first_error(answer) if state is None
                          else f"ran, but the bank has no entry ({state})")
@@ -548,17 +568,21 @@ class Runner:
                       error=job.detail if job.status == "failed" else None)
             self.changed.notify_all()
 
-    def interrupt(self) -> None:
-        """Inside the lock: stop every job running here, once each."""
-        for job in self.jobs:
-            process = job.process
-            if job.status != "running" or job.interrupted or process is None or process.returncode is not None:
-                continue
-            job.interrupted = True
-            try:
-                os.kill(process.pid, signal.SIGTERM)  # not `terminate`, which could reap it before `run_extract` does
-            except ProcessLookupError:
-                pass
+    def adopt(self, job: Job, left: "Left") -> None:
+        """Before `run`: a run an earlier backfill left (`leave`) is this job
+        under way, so it takes its cores and memory now, whatever its tier."""
+        with self.changed:
+            job.left = left
+            self.start(job)
+
+    def leaving(self) -> bool:
+        """Inside the lock, on a stop: whether nothing is left to wait for.
+        With `leave`, the runs still going here outlive this process once it
+        has taken them; a job between two states is waited for, briefly."""
+        running = [j for j in self.jobs if j.status in ("running", "putting")]
+        if not running:
+            return True
+        return self.leave is not None and all(j.left is not None for j in running) and self.leave(running)
 
     def run(self) -> None:
         """Run the plan. With a spool, a collector beside the pool files what
@@ -593,8 +617,6 @@ class Runner:
                         self.end(job, "blocked", "what it measures was not made")
                         self.note(step="blocked", **job.describe())
                 stopping = self.intake is not None and self.stop()
-                if stopping and self.cut_short():
-                    self.interrupt()
                 held = self.hold_background()
                 started = 0
                 if not stopping:
@@ -622,7 +644,7 @@ class Runner:
                         last_intake = time.monotonic()
                 finally:
                     self.changed.acquire()
-                if stopping and not running:
+                if stopping and self.leaving():
                     return
                 if not active and self.intake is None:
                     return

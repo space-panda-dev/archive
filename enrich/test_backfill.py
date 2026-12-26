@@ -57,6 +57,17 @@ def schedule(units: tuple[Unit, ...] = (STEMS, RHYTHM, STRUCTURE, MELODY, BASS_T
                                                         for u in units], **numbers}}, CATALOG)
 
 
+RESULT = {"contract": "archive-extractor-result/1", "outputs": {"value": {"value": 1}}}
+# An extractor that notes each start and runs until it is let go.
+HELD = """import json, os, sys, time
+open({starts!r}, "a").write({version!r} + "\\n")
+while not os.path.exists({go!r}):
+    time.sleep(0.02)
+request = json.load(open(sys.argv[1]))
+json.dump({result!r}, open(os.path.join(request["output_dir"], "result.json"), "w"))
+"""
+
+
 class FakePlanner:
     """States by (recording, unit); a unit run makes it done, and stems make
     what measures them runnable."""
@@ -739,51 +750,6 @@ class Tiers(unittest.TestCase):
                         intake=lambda: [], stop=lambda: bool(stopped), tick=tick).run()
         self.assertEqual(ticks, [False])
 
-    def stopped_run(self, seconds: float, cut_short) -> tuple[Job, list[dict], float]:
-        """A stop while one job of `seconds` runs, in a process of its own."""
-        planner, sched, notes = FakePlanner(), schedule((RHYTHM,), poll_seconds=0.01), []
-        stopped, settled = threading.Event(), []
-        job = Job(recording("a"), RHYTHM, 0)
-
-        def run_unit(job: Job):
-            process = subprocess.Popen(["sleep", str(seconds)])
-            job.process = process
-            stopped.set()
-            _, status, _ = os.wait4(process.pid, 0)
-            process.returncode = os.waitstatus_to_exitcode(status)
-            if process.returncode == 0:
-                planner.made(job.recording, job.unit, job.region)
-            return {"status": "ok" if process.returncode == 0 else "failed"}, 0.0
-
-        began = time.monotonic()
-        backfill.Runner([job], planner, sched, shape(sched), 1, 8.0, "eager", lambda **e: notes.append(e), run_unit,
-                        intake=lambda: [], stop=stopped.is_set, cut_short=cut_short, settled=settled.append).run()
-        self.assertEqual(settled, [job] if job.status == "done" else [])
-        return job, notes, time.monotonic() - began
-
-    def test_a_stop_ends_a_long_job_once_its_time_is_up_and_leaves_it_to_make(self) -> None:
-        job, notes, took = self.stopped_run(60, lambda: True)
-        self.assertLess(took, 10)
-        self.assertEqual((job.status, job.interrupted), ("pending", True))  # not failed: the next start makes it
-        self.assertEqual([n["step"] for n in notes], ["stopped before its end; the next start makes it"])
-
-    def test_a_stop_lets_a_job_end_within_its_time(self) -> None:
-        job, notes, _ = self.stopped_run(0.5, lambda: False)
-        self.assertEqual((job.status, job.interrupted), ("done", False))
-
-    def test_only_a_signal_cuts_jobs_short(self) -> None:
-        steps = argparse.Namespace(stop=lambda: None)
-        args = argparse.Namespace(follow_seconds=0.0)
-        planning = argparse.Namespace(schedule=schedule(stop_grace_seconds=0.05))
-        follow = backfill.Follow(planning, args, None, steps, lambda **e: None, Path("/nonexistent"), {}, [],
-                                 lambda *a: ([], []), lambda r: None, lambda *a: None)
-        self.assertTrue(follow.stop())
-        self.assertFalse(follow.cut_short())  # its --follow-seconds passed: nothing waits on it
-        follow.stopped = True
-        self.assertFalse(follow.cut_short())
-        time.sleep(0.06)
-        self.assertTrue(follow.cut_short())
-
     def test_a_request_goes_ahead_of_the_background_and_of_the_fast_tier(self) -> None:
         recs = [recording(n) for n in "abcd"]
         request = {"key": None, "content": recs[3].digest, "region": None, "feature": None,
@@ -1184,6 +1150,115 @@ class Spool(unittest.TestCase):
         self.assertEqual(sum(1 for _, u in self.ran if u == STEMS), 2)
 
 
+@unittest.skipUnless(Path("/proc/self/stat").exists(), "leaving a run needs /proc to know it again")
+class LeftRunning(unittest.TestCase):
+    """ADR 0112, amendment of 2026-12-26: a stopped `--follow --leave-running`
+    leaves its extractions running, and the next start takes them on."""
+
+    def setUp(self) -> None:
+        self.dir = Path(tempfile.mkdtemp(prefix="left-"))
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.root, self.notes = self.dir / "bank", []
+        self.root.mkdir()
+        self.rec = recording("a")
+        self.rec.path = self.dir / "take.wav"
+        self.rec.path.write_bytes(b"RIFF")
+        self.rec.digest = bank.file_digest(self.rec.path)
+        self.addCleanup(self.let_go)  # nothing outlives a failed test for long
+        self.planner = self.release("1")
+
+    def let_go(self) -> None:
+        (self.dir / "go").touch()
+
+    def release(self, version: str) -> backfill.Planner:
+        """A release whose one extractor counts its starts and runs until let go."""
+        directory = self.dir / f"release-{version}" / "held"
+        directory.mkdir(parents=True)
+        (directory / "extractor.json").write_text(json.dumps({
+            "contract": "archive-extractor/1", "id": "held", "version": version, "command": ["${python}", "held.py"],
+            "accepts": ["audio/*"], "outputs": {"value": {"kind": "scalar"}}}))
+        (directory / "held.py").write_text(
+            HELD.format(starts=str(self.dir / "starts"), go=str(self.dir / "go"), version=version, result=RESULT))
+        (directory.parent / "config.json").write_text(json.dumps({"extractors": [str(directory.parent)]}))
+        return backfill.Planner(bank.Catalog.load([directory.parent]), self.root, {}, {"python": sys.executable})
+
+    def starts(self) -> list[str]:
+        path = self.dir / "starts"
+        return path.read_text().split() if path.exists() else []
+
+    def runner(self, planner: backfill.Planner, version: str, **given) -> tuple[Job, backfill.Runner]:
+        job = Job(self.rec, Unit("held"), 0)
+        config = str(self.dir / f"release-{version}" / "config.json")
+        return job, backfill.Runner(
+            [job], planner, schedule((RHYTHM,), poll_seconds=0.01),
+            {"held": {"threads": 1, "cores": 1, "memory_gb": 1.0, "copies": 1}}, 1, 8.0, "eager",
+            lambda **e: self.notes.append(e), lambda job: backfill.run_extract(job, self.root, config), **given)
+
+    def leave(self) -> backfill.Left:
+        """A backfill stopped while its extraction runs."""
+        leaving = lambda jobs: backfill.leave_running(jobs, self.planner, self.root, lambda **e: None)
+        job, runner = self.runner(self.planner, "1", intake=lambda: [], stop=lambda: bool(self.starts()),
+                                  leave=leaving)
+        began = time.monotonic()
+        runner.run()
+        self.assertLess(time.monotonic() - began, 20)
+        self.assertEqual(job.status, "running")
+        assert job.left is not None
+        return job.left
+
+    def test_the_next_start_takes_on_what_was_left_and_runs_nothing_twice(self) -> None:
+        left = self.leave()
+        self.assertTrue(left.alive())
+        job, runner = self.runner(self.planner, "1", hold_background=lambda: False)
+        backfill.adopt_left(runner, self.planner, self.root, lambda **e: self.notes.append(e))
+        self.assertEqual((job.status, job.left, runner.free_cores), ("running", left, 0))  # its cores are taken
+        self.assertFalse((self.root / backfill.LEFT).exists())
+        threading.Timer(0.3, self.let_go).start()
+        runner.run()
+        self.assertEqual(job.status, "done")
+        self.assertEqual(self.starts(), ["1"])
+        self.assertEqual(self.planner.state(self.rec, Unit("held"))[0], DONE)
+
+    def test_two_upgrades_during_one_run_still_lose_nothing(self) -> None:
+        left = self.leave()
+        leaving = lambda jobs: backfill.leave_running(jobs, self.planner, self.root, lambda **e: None)
+        job, runner = self.runner(self.planner, "1", intake=lambda: [], stop=lambda: True, leave=leaving)
+        backfill.adopt_left(runner, self.planner, self.root, lambda **e: None)
+        runner.run()
+        [record] = json.loads((self.root / backfill.LEFT).read_text())
+        self.assertEqual((record["pid"], record["started"]), (left.pid, left.started))
+
+    def test_a_run_whose_extractor_changed_is_stopped_and_made_by_the_new_one(self) -> None:
+        left = self.leave()
+        newer = self.release("2")
+        job, runner = self.runner(newer, "2")
+        backfill.adopt_left(runner, newer, self.root, lambda **e: self.notes.append(e))
+        self.assertEqual(job.status, "pending")
+        deadline = time.monotonic() + 10
+        while left.alive():
+            self.assertLess(time.monotonic(), deadline, "the unwanted run went on")
+            time.sleep(0.02)
+        self.assertEqual(self.planner.state(self.rec, Unit("held"))[0], TODO)  # stopped, not failed
+        self.let_go()
+        runner.run()
+        self.assertEqual((job.status, self.starts()), ("done", ["1", "2"]))
+
+    def test_a_left_run_that_ended_without_an_entry_is_made_again(self) -> None:
+        left = self.leave()
+        job, runner = self.runner(self.planner, "1", hold_background=lambda: False)
+        backfill.adopt_left(runner, self.planner, self.root, lambda **e: None)
+        os.kill(left.pid, signal.SIGTERM)
+        self.let_go()
+        runner.run()
+        self.assertEqual((job.status, self.starts()), ("done", ["1", "1"]))
+
+    def test_another_process_with_the_same_id_is_not_the_one_left(self) -> None:
+        now = backfill.Left.of(os.getpid())
+        assert now is not None
+        self.assertTrue(now.alive())
+        self.assertFalse(backfill.Left(now.pid, "another-boot/1").alive())
+
+
 class SimSpool:
     """A spool and its workers in miniature, read as `remote.Spool.tasks`
     reads one: tasks leased in task-id order (as Spool does, whatever the
@@ -1516,6 +1591,53 @@ class ScratchBackfill(unittest.TestCase):
 
     def step(self, events: list[dict], name: str) -> dict:
         return [e for e in events if e["step"] == name][-1]
+
+
+@needs_door
+@unittest.skipUnless(Path("/proc/self/stat").exists(), "leaving a run needs /proc to know it again")
+class Upgrading(ScratchBackfill):
+    def test_a_long_run_goes_on_while_the_backfill_around_it_is_replaced(self) -> None:
+        # Each stop signals the backfill alone, as systemd's KillMode=process does.
+        starts, go = self.tmp / "starts", self.tmp / "go"
+        self.addCleanup(go.touch)
+        directory = self.tmp / "extractors" / "held"
+        directory.mkdir(parents=True)
+        (directory / "extractor.json").write_text(json.dumps({
+            "contract": "archive-extractor/1", "id": "held", "version": "1", "command": ["${python}", "held.py"],
+            "accepts": ["audio/*"], "outputs": {"value": {"kind": "scalar"}}}))
+        (directory / "held.py").write_text(HELD.format(starts=str(starts), go=str(go), version="1", result=RESULT))
+        self.config.write_text(json.dumps({"extractors": [str(HERE / "extractors"), str(directory.parent)], "backfill": {
+            "units": [["held"]], "poll_seconds": 0.1}}))
+
+        def begin(log: Path) -> subprocess.Popen:
+            process = subprocess.Popen([sys.executable, str(HERE / "enrich.py"), *self.arguments(
+                "--commit", "--follow", "--leave-running", "--proposers", "beats", "--log", str(log))],
+                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=self.env)
+            self.addCleanup(process.stderr.close)
+            self.addCleanup(process.kill)
+            return process
+
+        def until(what, process: subprocess.Popen) -> None:
+            deadline = time.monotonic() + 60
+            while not what():
+                self.assertIsNone(process.poll(), process.poll() is not None and process.stderr.read())
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(0.05)
+
+        logs = [self.tmp / f"{n}.jsonl" for n in range(2)]
+        first = begin(logs[0])
+        until(lambda: starts.exists() and len(starts.read_text().split()) == 2, first)
+        first.send_signal(signal.SIGTERM)
+        self.assertEqual(first.wait(timeout=60), 0, logs[0].read_text()[-3000:])
+        self.assertEqual(logs[0].read_text().count('"step": "left running"'), 2)
+        self.assertEqual(entries(self.bank), [])
+        second = begin(logs[1])
+        until(lambda: logs[1].exists() and logs[1].read_text().count("taken on") == 2, second)
+        go.touch()
+        until(lambda: len(entries(self.bank)) == 2 and logs[1].read_text().count('"step": "ran"') == 2, second)
+        second.send_signal(signal.SIGTERM)
+        self.assertEqual(second.wait(timeout=60), 0, logs[1].read_text()[-3000:])
+        self.assertEqual(starts.read_text().split(), ["1", "1"])  # each recording was started once
 
 
 @needs_essentia

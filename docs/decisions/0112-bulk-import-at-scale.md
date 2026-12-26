@@ -9,8 +9,8 @@ backfill makes every recording's missing derived media; accepted by the
 operator, 2026-11-27); amended 2026-11-27 (a stopped follow leaves the end
 of the run to the next start; accepted by the operator, 2026-11-27);
 amendments proposed 2026-12-22 (nothing new, nothing run), 2026-12-25 (one
-recording's failure is its own) and 2026-12-26 (a stop does not wait for a
-long job).
+recording's failure is its own) and 2026-12-26 (a stop leaves a
+long job running).
 
 ## Context
 
@@ -810,31 +810,49 @@ recordings and about 29 minutes for 5,000. The reader now keeps an index
 (`adapter.RecordIndex`), made when first asked for and added to by a refresh:
 under a second for the same 5,000. It is in memory only.
 
-## Amendment, 2026-12-26: a stop does not wait for a long job
+## Amendment, 2026-12-26: a stop leaves a long job running
 
 Proposed; accepted when the operator merges it.
 
 A stopped `--follow` waited for every running job to end. Separating a
 93-minute recording takes over an hour, so a reread or an import could hold an
 upgrade that long, and the upgrade gives up waiting after 30 minutes and then
-needs recovery by hand. New code could not go out while a long job ran.
+needs recovery by hand. The operator asked (2026-12-26) that an upgrade be
+possible at any time and be quick, and that it not interrupt work under way.
 
-**A stop gives the running jobs `stop_grace_seconds` (60), then stops them.**
-A job stopped this way is neither made nor failed: it leaves no entry, no
-failure record and nothing half written, and the next start makes it. What is
-lost is the time already spent on the jobs in flight, at most one per copy;
-every finished entry is kept.
+**With `--leave-running`, a stop leaves the running extractions running.** The
+backfill records them in `<bank>/left-running.json` and ends. Each goes on
+under the release that started it and files its entry itself, as it always
+did: it writes only the bank, never the archive, and its key names the
+extractor's version and parameters. Nothing is lost and nothing starts over.
+
+**The next start takes them on.** A run that makes what a planned job would
+(`recipe`: the same content, region and feature, and the same extractors'
+versions and parameters) is that job, already under way: it holds its cores
+and memory, and is not started again. It can be left and taken on again. One
+that ended without an entry is made as usual. **One the new release would not
+run is stopped**: its extractor or parameters changed, so nothing would read
+what it makes. `extract.py`, told to stop, stops its extractor and records no
+failure.
+
+The record is operational. Without it nothing is made twice, since a runner
+holds its entry's lock and a second waits for it; only the new backfill's count
+of free cores is wrong until then. A process is known by its id, the boot and
+the tick it started at.
+
+**What stops the unit must leave its children alone**: under systemd,
+`KillMode=process`. Where the unit kills them, a rerun makes them again. It
+also means that stopping the unit no longer frees the machine at once; the
+extractions left end by themselves, or with SIGTERM to `extract.py`.
+Without the flag a stop waits for the running jobs, as before.
 
 **`propose --all`, told to stop, ends after the recording it is on.** It is
 never cut off inside an admission. It exits 1 and leaves no receipt, so the
 next start proposes the rest. Probing newly admitted recordings also ends
-between two of them.
+between two of them. A World refresh under way, a proposal for one recording
+and a file being encoded for Spool are waited for.
 
-A run that ends on its own (`--follow-seconds`) still waits for its jobs:
-nothing is waiting on it. A World refresh under way, a proposal for one
-recording and a file being encoded for Spool are waited for.
-
-Left out: keeping a job alive across the restart, or resuming it part way.
-Both would save the lost time, at the cost of a job outliving the code that
-started it, or of every extractor writing checkpoints. If upgrades come often
-enough that a long separation never finishes, that is the time to look again.
+Left out: stopping a job and resuming it part way. Every extractor would need
+checkpoints, and some work over the whole recording at once. The cost of
+leaving is that an old release's process may run beside the new one for as
+long as its recording takes.

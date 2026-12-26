@@ -306,9 +306,9 @@ bank. Doc: [enrich/README.md](enrich/README.md) (one section per command,
 | `enrich/regions.py` | song spans by precedence, `regions_of`, `regions_for`, `expensive`, `plan` per mode (ADR 0112); tests `enrich/test_regions.py` |
 | `enrich/finder.py` | a song finder in a folder of its own: `Finder` (run by the bench's `songs try` and by `enrich suggest`), `check_scratch`, `spans_of` (ADR 0132's amendment); the shipped one, `Shipped` and `detect_songs` (`enrich detect --finder songs`, extractor `songs`, ADR 0133); tests `enrich/test_finder.py`, `test_songs.py`, `test_detect_cli.py` |
 | `enrich/remote.py` | extractor runs through Spool: `put` (with a lossless `make_transport` of the content, remembered under `<bank>/tmp/transports/` so `put_again` does not encode it again), `work`, `collect` (ADR 0090) |
-| `enrich/backfill.py` | `enrich backfill` (ADR 0112 and its amendments): `Planning`/`plan` (modes from `regions.plan`, region jobs, requests first, `request_key`), `Schedule.tier` (fast or background), `prioritise`, `projection` (time to usable, with the per-recording proposal, and to done), `Planner.state` (reads the bank through `Bank`, over a region through `Catalog.within`), `unit_order` (probes first), `layout`/`copies` (`DEVICE_SETTINGS`: stems on `cpu-inductor` one thread a copy), `check_remote` (stand-in routing), `unprobed_of`/`discover` (unprobed read from the export); re-exports the two modules below; tests `enrich/test_backfill.py` |
-| `enrich/backfill_queue.py` | the backfill's pool: `Job`, `Runner` (by `Job.priority`, the background held until usable, the Spool window; `interrupt` when stopped), `choose`/`shadow` (backfilling behind a head waiting for cores or memory; reserved outright after `reserve_after_seconds`), `take_here` (overflow of routed work when it ends here sooner), `remote_parameters` |
-| `enrich/backfill_proposals.py` | the backfill's archive-side steps: `Steps` (each `call` knows its outcome), `Proposals` (usable per recording, one `--all` when more than two wait), `Follow` (`--follow` intake), `Steps.current` and `Scan` (what a start and a rescan skip when nothing changed); `Steps.stop` and `Follow.cut_short` end what a stop would wait for |
+| `enrich/backfill.py` | `enrich backfill` (ADR 0112 and its amendments): `Planning`/`plan` (modes from `regions.plan`, region jobs, requests first, `request_key`), `Schedule.tier` (fast or background), `prioritise`, `projection` (time to usable, with the per-recording proposal, and to done), `Planner.state` (reads the bank through `Bank`, over a region through `Catalog.within`), `unit_order` (probes first), `layout`/`copies` (`DEVICE_SETTINGS`: stems on `cpu-inductor` one thread a copy), `check_remote` (stand-in routing), `unprobed_of`/`discover` (unprobed read from the export), `leave_running`/`adopt_left` (runs left across a restart, matched by `recipe`); re-exports the two modules below; tests `enrich/test_backfill.py` |
+| `enrich/backfill_queue.py` | the backfill's pool: `Job`, `Runner` (by `Job.priority`, the background held until usable, the Spool window; `leaving` and `adopt` for runs that outlive a stop), `Left` (such a process), `choose`/`shadow` (backfilling behind a head waiting for cores or memory; reserved outright after `reserve_after_seconds`), `take_here` (overflow of routed work when it ends here sooner), `remote_parameters` |
+| `enrich/backfill_proposals.py` | the backfill's archive-side steps: `Steps` (each `call` knows its outcome), `Proposals` (usable per recording, one `--all` when more than two wait), `Follow` (`--follow` intake), `Steps.current` and `Scan` (what a start and a rescan skip when nothing changed); `Steps.stop` ends a `propose --all` early |
 | `enrich/media.py`, `waveform.py`, `derived.py` | derived media (ADR 0069, 0130): `derived.KINDS`, `COMPLETE`, `derive` |
 | `enrich/media_backfill.py` | the derived media every recording lacks, from an export (`recordings`, `plan`, `run`; ADR 0129); tests `enrich/tests/test_media_backfill.py` (suite `enrich-tests`) |
 | `enrich/track_copies.py` | the small copies of separated tracks (`plan`, `run`; ADR 0135); tests `enrich/tests/test_track_copies.py` (suite `enrich-tests`) |
@@ -359,7 +359,7 @@ shipped extractors").
 <!-- wf:gen lines enrich/README.md enrich/enrich.py enrich/adapter.py enrich/proposers.py enrich/detector.py enrich/cover.py enrich/extract.py enrich/bank.py enrich/remote.py enrich/backfill.py enrich/backfill_queue.py enrich/extractors/stems/stems.py enrich/extractors/quality/quality.py enrich/extractors/tonal/tonal.py enrich/extractors/structure/structure.py enrich/extractors/rhythm/meter.py enrich/test_bank.py docs/feature-bank.md -->
 | file | lines |
 |---|---|
-| `enrich/README.md` | 1501 |
+| `enrich/README.md` | 1503 |
 | `enrich/enrich.py` | 803 |
 | `enrich/adapter.py` | 690 |
 | `enrich/proposers.py` | 1358 |
@@ -368,8 +368,8 @@ shipped extractors").
 | `enrich/extract.py` | 1136 |
 | `enrich/bank.py` | 1498 |
 | `enrich/remote.py` | 707 |
-| `enrich/backfill.py` | 1408 |
-| `enrich/backfill_queue.py` | 643 |
+| `enrich/backfill.py` | 1480 |
+| `enrich/backfill_queue.py` | 665 |
 | `enrich/extractors/stems/stems.py` | 755 |
 | `enrich/extractors/quality/quality.py` | 1317 |
 | `enrich/extractors/tonal/tonal.py` | 993 |

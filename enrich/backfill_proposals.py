@@ -413,7 +413,9 @@ class Proposals:
     def finish(self, stopping: bool = False) -> None:
         """Wait for the proposal under way, and for the usable round to end
         when the pool has stopped first (a plan with no background); when
-        stopping, only for the proposal under way."""
+        stopping, only for the proposal under way, asked to end early."""
+        if stopping:
+            self.steps.stop()
         if self.thread is not None:
             self.thread.join()
         while not stopping and self.runner is not None and (self.waiting or self.requested_waiting or self.outstanding):
@@ -464,23 +466,11 @@ class Follow:
         self.until = time.monotonic() + args.follow_seconds if args.follow_seconds is not None else None
         self.request_ready = request_ready
         self.stopped = False
-        self.stopped_at: float | None = None
         self.last_scan = time.monotonic()
         self.reported: set[str] = set()
 
     def stop(self) -> bool:
         return self.stopped or (self.until is not None and time.monotonic() >= self.until)
-
-    def cut_short(self) -> bool:
-        """Whether running jobs have had their time: `stop_grace_seconds` after
-        the unit was stopped. Never for a run that ends on its own
-        (`--follow-seconds`), which nothing is waiting on."""
-        if not self.stopped:
-            return False
-        if self.stopped_at is None:
-            self.stopped_at = time.monotonic()
-        self.steps.stop()
-        return time.monotonic() - self.stopped_at >= self.planning.schedule.stop_grace_seconds
 
     def intake(self) -> list[Job]:
         added: list[Job] = []

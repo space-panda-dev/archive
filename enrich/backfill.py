@@ -3,7 +3,7 @@ what it holds (ADR 0112; ADR 0090 for the Spool fan-out).
 
     enrich.py backfill --archive <dir> --bank <dir> [--config <file>]
         [--mode songs|eager|on-demand | --songs | --eager | --on-demand] [--cores n] [--memory-gb n]
-        [--spool "<spool> --dir <dir>"] [--commit [--follow [--follow-seconds s]]] [--retry-failed]
+        [--spool "<spool> --dir <dir>"] [--commit [--follow [--follow-seconds s] [--leave-running]]] [--retry-failed]
         [--proposers a,b,...] [--world-store <dir> [--world-python <python>]
         [--conformance-python <python>]] [--log <file>]
         [--door door] [--archive-command archive] [--staging <dir>] [--ffmpeg ..] [--ffprobe ..]
@@ -63,10 +63,10 @@ for good, or could not put, runs here.
 
 `--follow` keeps it running: new bank requests every `poll_seconds`, first
 in the queue; new admissions every `rescan_seconds`; until stopped (SIGTERM,
-SIGINT) or `--follow-seconds` pass. Stopped, it gives the running jobs
-`stop_grace_seconds` to end, then stops them, unmade and not failed, for the
-next start to make; a `propose --all` under way ends after the recording it
-is on. A request is planned only when the key
+SIGINT) or `--follow-seconds` pass. Stopped, it waits for the running jobs;
+with `--leave-running` it leaves them running and ends, and the next start
+takes them on (`adopt_left`). A `propose --all` under way ends after the
+recording it is on. A request is planned only when the key
 this configuration gives what it asks for is the request's key (the relay's
 `bank_parameters` must be this configuration's `parameters`); otherwise it
 is reported, kept, and not made.
@@ -129,7 +129,7 @@ import proposers  # noqa: E402
 import regions  # noqa: E402
 import remote  # noqa: E402
 from backfill_proposals import Follow, Proposals, Scan, Steps  # noqa: E402,F401
-from backfill_queue import DONE, RANKS, BackfillError, Job, Runner, first_error, remote_parameters  # noqa: E402,F401
+from backfill_queue import DONE, RANKS, BackfillError, Job, Left, Runner, first_error, remote_parameters  # noqa: E402,F401
 from regions import Region  # noqa: E402
 
 STREAM = "archive.claim/audio_stream"
@@ -230,9 +230,6 @@ SCHEDULE = {
     # 2.4 s a run. Proposed recording by recording behind the fast pass, it
     # adds about one of these to time-to-usable (`projection`).
     "propose_seconds_per_recording": 12.0,
-    # --follow, stopped by a signal: how long the running jobs have to end
-    # before they are stopped too, to be made again at the next start.
-    "stop_grace_seconds": 60.0,
 }
 THREAD_VARIABLES = ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NUMEXPR_NUM_THREADS",
                     "VECLIB_MAXIMUM_THREADS", "NUMBA_NUM_THREADS")
@@ -271,7 +268,6 @@ class Schedule:
     reserve_after_seconds: float = 1200.0
     propose_seconds_per_recording: float = 12.0
     lease_fresh_seconds: float = 300.0
-    stop_grace_seconds: float = 60.0
 
     def setting(self, extractor_id: str) -> dict[str, Any]:
         return {**DEFAULT_SETTING, **self.settings.get(extractor_id, {})}
@@ -360,7 +356,7 @@ def schedule_of(config: dict[str, Any], catalog: bank.Catalog) -> Schedule:
                     int(numbers["spool_in_flight"]), bool(numbers["overflow"]),
                     float(numbers["propose_every_seconds"]), float(numbers["rescan_seconds"]),
                     float(numbers["reserve_after_seconds"]), float(numbers["propose_seconds_per_recording"]),
-                    float(numbers["lease_fresh_seconds"]), float(numbers["stop_grace_seconds"]))
+                    float(numbers["lease_fresh_seconds"]))
 
 
 def device_of(parameters: dict[str, Any]) -> str | None:
@@ -973,8 +969,9 @@ def run_extract(job: Job, root: Path, config: str | None, ffmpeg: str | None = N
     environment = {**os.environ, **thread_environment(job.threads)}
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         process = subprocess.Popen(command, stdout=out, stderr=err, stdin=subprocess.DEVNULL, env=environment)
-        job.process = process
+        job.left = Left.of(process.pid)
         _, status, usage = os.wait4(process.pid, 0)
+        job.left = None
         process.returncode = os.waitstatus_to_exitcode(status)
         out.seek(0)
         err.seek(0)
@@ -986,6 +983,73 @@ def run_extract(job: Job, root: Path, config: str | None, ffmpeg: str | None = N
     if process.returncode != 0 and answer.get("status") == "ok":
         answer["status"] = "failed"
     return answer, usage.ru_utime + usage.ru_stime
+
+
+LEFT = "left-running.json"  # in the bank: what a stopped backfill left running (operational)
+
+
+def recipe(job: Job, planner: Planner) -> str:
+    """What a job makes, by everything that decides it: the content, region
+    and feature it measures, and the version and parameters of each extractor
+    it runs. A run an older release left under way is worth waiting for only
+    when this release would run the same."""
+    catalog = planner.catalog
+    needed = [job.unit.extractor, *([job.unit.producer] if job.unit.producer else [])]
+    return bank.digest_of(bank.canonical({
+        "content": job.recording.digest, "source": job.unit.source,
+        "region": job.region.as_json() if job.region else None,
+        "extractors": [[name, catalog[name].version, catalog.parameters(name, planner.parameters)]
+                       for name in catalog.order([*needed, *(p["input"].split("/", 1)[0]
+                                                             for p in catalog[job.unit.extractor].prefers)])]}))
+
+
+def leave_running(running: list[Job], planner: Planner, root: Path, note: Callable[..., None]) -> bool:
+    """Record the runs this backfill leaves, for `adopt_left`. Without the
+    record nothing is made twice either (a runner holds its entry's lock);
+    only the next start's reservations would be wrong."""
+    records = []
+    for job in running:
+        left = job.left
+        if left is not None:
+            records.append({"pid": left.pid, "started": left.started, "recipe": recipe(job, planner)})
+            note(step="left running", **job.describe())
+    partial = root / f".{LEFT}.{os.getpid()}.partial"
+    try:
+        partial.write_text(json.dumps(records) + "\n", encoding="utf-8")
+        os.replace(partial, root / LEFT)
+    except OSError as exc:
+        note(step="left running, but not recorded", error=str(exc)[-300:])
+    return True
+
+
+def adopt_left(runner: Runner, planner: Planner, root: Path, note: Callable[..., None]) -> None:
+    """Take on what a stopped backfill left running: a run that makes what a
+    planned job would is that job; any other (its extractor or parameters
+    have changed since) is stopped, as nothing would read what it makes."""
+    path = root / LEFT
+    try:
+        records = [(Left(int(r["pid"]), str(r["started"])), r["recipe"])
+                   for r in json.loads(path.read_text(encoding="utf-8"))]
+    except FileNotFoundError:
+        return
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        note(step="left-running record unreadable", error=str(exc)[-300:])
+        records = []
+    path.unlink(missing_ok=True)
+    planned = {recipe(job, planner): job for job in runner.jobs if job.status == "pending"} if records else {}
+    for left, made in records:
+        if not left.alive():
+            continue
+        job = planned.pop(made, None)
+        if job is not None:
+            note(step="still running from before; taken on", **job.describe())
+            runner.adopt(job, left)
+        else:
+            note(step="left running, but no longer wanted; stopped", pid=left.pid)
+            try:
+                os.kill(left.pid, signal.SIGTERM)  # `extract.py` stops its extractor and records no failure
+            except ProcessLookupError:
+                pass
 
 
 def check_remote(catalog: bank.Catalog, root: Path, parameters: dict[str, Any], schedule: Schedule) -> None:
@@ -1067,6 +1131,10 @@ def add_arguments(command: argparse.ArgumentParser) -> None:
     command.add_argument("--log", help="append every event, one JSON line each, to this file")
     command.add_argument("--follow", action="store_true",
                          help="keep running: make bank requests as they arrive and new admissions (needs --commit)")
+    command.add_argument("--leave-running", action="store_true",
+                         help="with --follow, when stopped by a signal, leave the running extractions running for the "
+                              "next start to take on; whatever stops this must not kill its children (systemd: "
+                              "KillMode=process)")
     command.add_argument("--follow-seconds", type=float,
                          help="with --follow, stop after this many seconds (default: until stopped)")
 
@@ -1223,6 +1291,8 @@ def _main(args: argparse.Namespace, env: dict[str, str] | None = None,
         raise BackfillError("--commit and --dry-run cannot go together; a backfill is a dry run by default")
     if args.follow and not args.commit:
         raise BackfillError("--follow makes what arrives, so it needs --commit")
+    if args.leave_running and not args.follow:
+        raise BackfillError("--leave-running says what a stopped --follow does, so it needs --follow")
     note = Log(args.log)
     started = time.monotonic()
     try:
@@ -1338,9 +1408,11 @@ def _main(args: argparse.Namespace, env: dict[str, str] | None = None,
         runner = Runner(planned.jobs, planner, schedule, shape, cores, memory_gb, args.mode, note,
                         run_unit or (lambda job: run_extract(job, root, args.config, args.ffmpeg)), spool,
                         args.config, intake=follow.intake if follow else None, stop=follow.stop if follow else None,
-                        cut_short=follow.cut_short if follow else None,
+                        leave=(lambda running: follow.stopped and leave_running(running, planner, root, note))
+                        if follow and args.leave_running else None,
                         tick=proposals.tick, hold_background=proposals.hold_background, settled=settled)
         proposals.runner = runner
+        adopt_left(runner, planner, root, note)
         proposals.start(present, planned.jobs, current=bool(names) and steps.current())
         made_from = time.monotonic()
         try:
@@ -1358,7 +1430,7 @@ def _main(args: argparse.Namespace, env: dict[str, str] | None = None,
         audio = sum(s for s in complete.values() if s)
         cost: dict[str, dict[str, float]] = {}
         for job in planned.jobs:
-            if job.status == "done" and not job.routed and job.seconds:
+            if job.status == "done" and not job.routed and job.seconds and job.cpu_s:  # not one taken on
                 item = cost.setdefault(job.unit.extractor, {"cpu_s": 0.0, "audio_s": 0.0})
                 item["cpu_s"] += job.cpu_s
                 item["audio_s"] += job.seconds

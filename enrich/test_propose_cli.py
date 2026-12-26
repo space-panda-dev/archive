@@ -225,7 +225,7 @@ class ProposeCommand(unittest.TestCase):
         import enrich
         args = argparse.Namespace(archive=str(self.root), archive_command=support.ARCHIVE, door=support.DOOR,
                                   all=True, artifact=None, stream=None, region=None, proposers="chords-chordino",
-                                  bank=str(self.bank), config=None, dry_run=True, staging=None)
+                                  bank=str(self.bank), config=None, dry_run=True, staging=None, export=None)
         done = []
         one = lambda *given: done.append(propose_artifact(*given)) or done[-1]
         propose_artifact = propose.propose_artifact
