@@ -16,7 +16,8 @@ per document format; standard library only.
 file and a decisions template (never inside the repository or the archive);
 `ireal link DECISIONS --archive A` asserts what the operator confirmed;
 `transcription read FILE...` says what MIDI and Guitar Pro files hold, with no
-archive.
+archive; `transcription import FILE... --archive A --staging S` admits them as
+documents.
 `tests/` runs them through the real Door (suite `documents-door`).
 ADR 0116 is accepted; [boundaries](../docs/boundaries.md) lists this
 directory and its command.

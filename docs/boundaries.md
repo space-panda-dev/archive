@@ -95,7 +95,9 @@ python -m migration.legacy_sessions SNAPSHOT --archive ROOT --source-object ID -
 capture/capture.py import        admit a recorder card's new recordings as sessions, then enrich them
 documents/documents.py ireal     import an iReal Pro playlist's charts, list link candidates, propose the operator's links
 documents/documents.py transcription read    say what MIDI and Guitar Pro files hold, without an archive
+documents/documents.py transcription import  admit MIDI and Guitar Pro files as documents
 enrich/enrich.py align           place a chart's untimed claims on a recording's beats and chords
+enrich/enrich.py align-notes     place a MIDI or Guitar Pro document's notes on a recording and propose them
 enrich/enrich.py align-lyrics    force a lyric document onto a vocal stem and propose timed lyrics
 ```
 

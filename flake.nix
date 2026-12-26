@@ -213,6 +213,11 @@
           cp -r ${self}/world ${self}/relay ${self}/fixture ${self}/enrich ${self}/capture ${self}/migration ${self}/spec ${self}/LICENSES $out/share/archive/
           cp ${self}/fleet.toml $out/share/archive/fleet.toml
           chmod -R u+w $out/share/archive
+          # `enrich align-notes` reads documents with the transcription readers.
+          mkdir -p $out/share/archive/documents
+          cp -r ${self}/documents/transcriptions $out/share/archive/documents/
+          chmod -R u+w $out
+          rm -f $out/share/archive/documents/transcriptions/test_*.py
           rm -f $out/share/archive/fixture/test_*.py $out/share/archive/enrich/test_*.py $out/share/archive/enrich/support.py \
             $out/share/archive/capture/test_*.py $out/share/archive/migration/test_*.py
           rm -rf $out/share/archive/world/tests $out/share/archive/relay/tests $out/share/archive/enrich/tests

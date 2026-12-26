@@ -21,6 +21,7 @@ here writes a record: Door decides every revision.
 | [`enrich.py`](enrich.py) | The `enrich` command that runs a tool against an archive's records |
 | [`propose.py`](propose.py), [`proposers.py`](proposers.py), [`chord_labels.py`](chord_labels.py) | `enrich propose`: the proposers, which read the feature bank's entries of one recording as claims, and the chord labels they read ([ADR 0079](../docs/decisions/0079-machine-harmony-claims.md)) |
 | [`align.py`](align.py), [`align_command.py`](align_command.py) | `enrich align`: a chart's untimed claims placed on a recording's machine beats and chords ([ADR 0116](../docs/decisions/0116-ireal-charts.md) section 6, proposed) |
+| [`note_placement.py`](note_placement.py), [`note_placement_command.py`](note_placement_command.py) | `enrich align-notes`: a MIDI or Guitar Pro document's notes placed on a recording ([ADR 0141](../docs/decisions/0141-grooves.md) section 1) |
 | [`bank.py`](bank.py), [`extract.py`](extract.py), [`remote.py`](remote.py), [`extractors/`](extractors/frames/extractor.json) | The feature bank's format and reader, the runner that fills it, the same run through Spool on another machine ([ADR 0090](../docs/decisions/0090-extractor-runs-travel-through-spool.md)), and the extractors (one table under [`extract.py`: the feature bank](#extractpy-the-feature-bank) says what each writes): `frames`, `loudness-r128`, `rhythm`, `tonal`, `melody`, `structure`, `quality`, `colour`, `stems`, `stems-6s`, `beats-beatthis`, `chords-jiang`, `chords-chordino`, `notes-basic-pitch`, `f0-pesto`, `f0-torchcrepe`, `vocal-contour`, `talk-vibe`, and `asr-whisper` ([ADR 0073](../docs/decisions/0073-feature-bank.md), [ADR 0074](../docs/decisions/0074-extractor-contract.md), [ADR 0075](../docs/decisions/0075-stems-as-content.md)) |
 | [`hue_range.py`](hue_range.py) | The `colour` extractor's centroid hue limits taken from a set of recordings' `frames` entries, printed as a `--config` ([its README](extractors/colour/README.md#the-hue-range)) |
 | [`media.py`](media.py), [`waveform.py`](waveform.py), [`derived.py`](derived.py) | Derived media, a standalone tool that never touches an archive; the waveform peaks' format and decode; and the layout ([ADR 0069](../docs/decisions/0069-derived-media.md)) |
@@ -879,6 +880,40 @@ The answer adds `transposition`, `placed_bars`, `placed_beats`, `passes`,
 
 For selecting features, opportunistic methods or result production, see
 [composing enrichment](../docs/enrichment-composition.md).
+
+## `enrich align-notes`
+
+```sh
+enrich/enrich.py align-notes --archive <dir> --artifact <object id> --document <object id> [--stream <claim id>]
+                 [--beats <claim id>] [--arrangement] [--report] [--staging <annex>] [--dry-run]
+```
+
+Places a MIDI or Guitar Pro document's notes on a recording
+([ADR 0141](../docs/decisions/0141-grooves.md) section 1). It reads what the
+archive already holds about the mix's stream: one machine beat claim, every
+machine chord claim and every machine notes claim. It runs no model and needs
+no feature bank. The method and its limits are at the head of
+`note_placement.py`; its choices are in `PARAMETERS`, which the run's
+parameters Artifact holds.
+
+It proposes one timed `meter_layers` claim, the bars it placed, and one
+`notes` version 2 claim for each part of each placed stretch. **No released
+specification installs `notes` version 2, so today every archive refuses
+the proposal.** `--report` places the document and prints the answer without
+proposing. In the answer, `parts` says for each part how many of its notes the
+machine also heard, in place (`heard`) and at most when moved (`heard_moved`).
+A part the recording does not have, or one the file has wrong, is placed with
+the others: those two numbers are what tells them apart. A file cannot say it
+is one instrument covering the whole band, so the operator does, with
+`--arrangement`.
+
+Exit 3 with `code` `low_confidence` means the file was not placed, and why.
+
+Tried on 25 December 2026 on 23 private files with a recording: 19 placed and
+4 refused, each of the 19 in the key a trial with audio measurements had also found.
+Most bars fell within 0.35 seconds of the trial's place in 17; in one the two
+readings of a repeating song differ by whole rounds, and in one a third of the
+bars do. The limits were chosen on these same files.
 
 ## `enrich align-lyrics`
 

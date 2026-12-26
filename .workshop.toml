@@ -97,7 +97,7 @@ timeout_seconds = 1800
 parser = "unittest"
 prelude = true
 tier = 30
-paths = ["enrich/**", "world/**", "fixture/**", "door/**", "archive/**", "spec/**", "archive.cabal", "cabal.project"]
+paths = ["enrich/**", "documents/transcriptions/**", "world/**", "fixture/**", "door/**", "archive/**", "spec/**", "archive.cabal", "cabal.project"]
 
 # Measured: 54 s.
 [suites.shadow]
