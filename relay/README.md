@@ -178,7 +178,7 @@ versions served.
 | `POST /door/admit-dry-run`, `/door/transition-dry-run` | `{"manifest", "records"}` | `{"door": ...}`, Door's answer |
 | `POST /door/admit`, `/door/transition` | the same | `{"door": ..., "world": {"status": "refreshed" \| "stale", ...}}`; refused unless `writes` is `commit` |
 | `GET /world/views` | | `{views}`: every named view and version World serves |
-| `POST /world/view` | `{"view", "version", "subject", "parameters"?}` | `{snapshot, projection, view, version, subject, parameters, answer, withheld, unread?}` |
+| `POST /world/view` | `{"view", "version", "subject", "parameters"?}` | `{snapshot, projection, view, version, subject, parameters, answer, withheld, unread?, caveats?}` |
 | `GET /media/{digest}/peaks` | | the waveform peaks, `application/octet-stream` |
 | `GET /media/{digest}/overview` | | the peaks at about a second a pixel, `application/octet-stream` (ADR 0130) |
 | `GET /media/{digest}/listen` | | the listening copy, `audio/mp4` |

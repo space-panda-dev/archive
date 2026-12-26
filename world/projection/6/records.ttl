@@ -46,6 +46,8 @@ wsh:Revision a sh:NodeShape ;
   sh:property [ sh:path arch:source ; sh:maxCount 1 ; sh:datatype rdf:JSON ] ;
   sh:property [ sh:path arch:unread ; sh:maxCount 1 ; sh:datatype xsd:string ;
                 rdfs:comment "Why World could not read this claim. It has no graph of its own (revision 11)." ] ;
+  sh:property [ sh:path arch:caveats ; sh:maxCount 1 ; sh:datatype rdf:JSON ;
+                rdfs:comment "What does not add up in a claim that is shown as written: a list of {rule, at, says, withholds?} (revision 14)." ] ;
   sh:property [ sh:path arch:contracts ; sh:maxCount 1 ; sh:datatype rdf:JSON ] ;
   sh:property [ sh:path dcterms:conformsTo ; sh:nodeKind sh:IRI ;
                 sh:pattern "#world:contract:[^:]+:[^:]+$" ;

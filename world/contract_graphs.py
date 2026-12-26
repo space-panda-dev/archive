@@ -38,6 +38,7 @@ from pyoxigraph import Literal, NamedNode, Quad, Store
 
 from world import (catalogue, circle, documents, envelope_rules, exports, form, harmony, judgments, lead_sheets, notes,
                    tonality)
+from world.caveats import noting
 
 ARCH = "urn:uuid:3e8b29f8-70c9-403e-bb4c-2280d59eca7f#"
 RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
@@ -368,14 +369,17 @@ RECHECKS: dict[tuple[str, str], Callable[[dict[str, Any], Lookups], Any]] = {
 }
 
 
-def recheck(record: dict[str, Any], contract: tuple[str, str], lookups: Lookups) -> None:
-    """Re-check one record by its contract's module; raise ContractGraphError,
+def recheck(record: dict[str, Any], contract: tuple[str, str], lookups: Lookups) -> list[dict[str, Any]]:
+    """Re-check one record by its contract's module. Returns its caveats: the
+    musical rules it breaks, with which World still shows it as written
+    (ADR 0145, `world/caveats.py`). Raises ContractGraphError,
     or UnreadClaim when the module cannot read a claim World may set aside.
     A pin World does not hold and a broken envelope rule are never set aside:
     Door checks both, so either means the export is not what Door admitted."""
     where = f"{contract[0]} version {contract[1]} {record['revision_id']}"
     try:
-        RECHECKS[contract](record, lookups)
+        with noting() as caveats:
+            RECHECKS[contract](record, lookups)
     except ContractGraphError:
         raise
     except (ValueError, LookupError, TypeError, AttributeError, ArithmeticError) as exc:
@@ -385,6 +389,7 @@ def recheck(record: dict[str, Any], contract: tuple[str, str], lookups: Lookups)
         envelope_rules.check(record, contract, lookups.entity_kind, lookups.records)
     except envelope_rules.EnvelopeRuleError as exc:
         raise ContractGraphError(f"{where}: {exc}") from exc
+    return caveats
 
 
 # ---------------------------------------------------------------------------
@@ -503,10 +508,12 @@ class _Graph:
 def project(store: Store, claim: NamedNode, record: dict[str, Any], contract: tuple[str, str],
             core_terms: dict[str, Any], contract_terms: dict[str, Any], lookups: Lookups,
             record_uri: Callable[[str], NamedNode], object_uri: Callable[[str], NamedNode],
-            domain_graph: NamedNode) -> None:
-    """Re-check `record` by its contract's rules, then add its graph."""
-    recheck(record, contract, lookups)
+            domain_graph: NamedNode) -> list[dict[str, Any]]:
+    """Re-check `record` by its contract's rules, then add its graph.
+    Returns its caveats."""
+    caveats = recheck(record, contract, lookups)
     emit(store, claim, record, contract, core_terms, contract_terms, record_uri, object_uri, domain_graph)
+    return caveats
 
 
 def emit(store: Store, claim: NamedNode, record: dict[str, Any], contract: tuple[str, str],
@@ -623,6 +630,10 @@ INDEXES: dict[tuple[tuple[str, str], str], tuple[tuple[str | None, str], ...]] =
 }
 
 
+# Where a claim holds the items its own indices name.
+OWN_ITEMS = {"entry": "entries", "layer": "layers", "section": "sections"}
+
+
 def _special(graph: _Graph, owner: NamedNode, path: str, key: str, value: Any, record: dict[str, Any]) -> bool:
     """The values that name a node, of this claim or of a claim it pins, so
     a reader follows them as it follows 0.0.9's placed entries, and the
@@ -641,11 +652,15 @@ def _special(graph: _Graph, owner: NamedNode, path: str, key: str, value: Any, r
 
     for role, item in INDEXES.get((contract, path), ()):
         base = node_of(role)
+        if role is None and isinstance(value, int) and value >= len(record["payload"][OWN_ITEMS[item]]):
+            return True  # it names nothing in this claim, and a caveat says so (ADR 0145)
         if base is not None and isinstance(value, int) and not isinstance(value, bool):
             graph.add(owner, graph.term(path, key)[0], NamedNode(f"{base}:{item}={value}"))
             return True
     if contract in METER_LAYERS and path == "modulations.*.bar":
-        layer = _item(owner, record, "modulations")["layer"]
+        layer, layers = _item(owner, record, "modulations")["layer"], record["payload"]["layers"]
+        if layer >= len(layers) or value >= len(layers[layer].get("bars", [])):
+            return True
         graph.add(owner, TERMS[(contract[0], path)], NamedNode(f"{claim.value}:layer={layer}:bar={value}"))
         return True
     if contract in METER_LAYERS and path == "layers.*.bars.*.placed" and node_of("meter") is not None:

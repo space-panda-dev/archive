@@ -12,7 +12,7 @@ pinning a sketch, a lead sheet's timed lyrics carried by notes no pinned
 melody spans selects, an underlay's items and passes against its melody,
 form, and meter, and form spans' passes against the pinned form. The cases
 in WORLD_ONLY show that split as it is stated: Door admits each and World
-cannot read it, so a change on either side that moves a rule is seen here.
+does not take it as said, so a change on either side that moves a rule is seen here.
 """
 
 from __future__ import annotations
@@ -250,6 +250,8 @@ class Agreement011(unittest.TestCase):
                 self.assertEqual(door, admitted is not False, f"Door: {door_reason}")
                 world, world_reason = self.world_admits(record)
                 self.assertEqual(world, admitted is True, f"World: {world_reason}")
+                if admitted == READER:
+                    agreement.assert_shown(self, record)
 
     def test_form_and_form_spans_version_2(self):
         self.agree(FORM)
@@ -278,15 +280,21 @@ class Agreement011(unittest.TestCase):
                 self.assertTrue(door, f"Door: {door_reason}")
                 world, world_reason = self.world_admits(record)
                 self.assertFalse(world, "World admitted a record D-19 says World refuses")
+                if key != "lead-sheet-v2":
+                    agreement.assert_shown(self, record)
 
     def test_one_door_admits_and_world_cannot_read_stops_nothing(self):
-        """ADR 0142, end to end: a claim only World refuses is committed, a
-        refresh sets it aside, and one committed after it is still read."""
+        """ADRs 0142 and 0145, end to end: of two claims only World refuses,
+        a refresh sets aside the one that is no music and shows the other
+        with a caveat, and one committed after them is still read."""
         store = self.tmp / "world-store"
         with patch.dict(os.environ, self.environment):
             rebuild_store(self.root, store, archive_command=self.archive)
-            key, _, change = next(case for case in WORLD_ONLY if case[1] == "a syllable on a rest")
+            changes = {label: (key, change) for key, label, change in WORLD_ONLY}
+            key, change = changes["a sketch pinned as the melody (E.3)"]
             odd = self.commit(key, "odd", change)
+            key, change = changes["a syllable on a rest"]
+            rest = self.commit(key, "rest", change)
             after = refresh_store(self.root, store, archive_command=self.archive)
             self.assertEqual((after.mode, unread_claims(after.projection)), ("incremental", 1))
             good = self.commit("form-open", "good", keep)
@@ -297,6 +305,9 @@ class Agreement011(unittest.TestCase):
         read = {r["revision_id"]: r for r in view_records.records(full)}
         self.assertIn("unread", read[odd])
         self.assertNotIn("unread", read[good])
+        self.assertNotIn("unread", read[rest])
+        self.assertEqual([(c["rule"], c["at"], c["withholds"]) for c in read[rest]["caveats"]],
+                         [("word_placement", "/lines/0/words/1/syllables/1/items", "word_placement")])
 
     def commit(self, key: str, name: str, change: Change) -> str:
         """Admit a changed copy of a fixture record for good; its revision."""

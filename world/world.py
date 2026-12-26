@@ -46,6 +46,7 @@ if __name__ in ("__main__", "world"):
     __path__ = [str(Path(__file__).resolve().parent)]
     sys.modules.setdefault("world", sys.modules[__name__])
 from world import contract_graphs, contributions, envelope_rules, harmony  # noqa: E402
+from world.caveats import noting  # noqa: E402
 
 
 PROV = "http://www.w3.org/ns/prov#"
@@ -61,7 +62,7 @@ PROJECTION_VERSION = 6
 # build writes, so each addition raises the version's revision. A generation
 # built at an earlier revision is rebuilt in full rather than extended, or its
 # older records would lack what the addition projects.
-PROJECTION_REVISIONS = {6: 13}
+PROJECTION_REVISIONS = {6: 14}
 XSD = "http://www.w3.org/2001/XMLSchema#"
 UTC_INSTANT = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.([0-9]+))?Z\Z")
 DECIMAL = re.compile(r"-?(0|[1-9][0-9]*)(\.[0-9]+)?\Z")
@@ -82,6 +83,7 @@ OWL_RATIONAL = "http://www.w3.org/2002/07/owl#rational"
 ORG = "http://www.w3.org/ns/org#"
 # Why World could not read a claim it set aside, on the claim's record.
 UNREAD = contract_graphs.ARCH + "unread"
+CAVEATS = contract_graphs.ARCH + "caveats"
 
 
 class ProjectionError(Exception):
@@ -433,16 +435,22 @@ def _project(store: Store, data: ExportData, known_object: Any = None) -> None:
             raise ProjectionError(str(reason)) from reason
         _add(store, records_graph, _record_uri(archive_id, claim["revision_id"]), UNREAD, Literal(str(reason)))
 
+    def note_caveats(claim: dict[str, Any], caveats: list[dict[str, Any]]) -> None:
+        # What does not add up in a claim that is shown as written (ADR 0145).
+        if caveats:
+            _add(store, records_graph, _record_uri(archive_id, claim["revision_id"]), CAVEATS,
+                 json_literal(caveats))
+
     for claim in records:
         contract_0010 = contract_graphs.contract_of(claim)
         if claim.get("shape") in {"claim", "assessment"} and contract_0010 in contract_graphs.RECHECKS:
             # Specification 0.0.10's contracts (revision 6): re-checked by
             # their modules, then projected in their own graphs.
             try:
-                contract_graphs.project(store, _record_uri(archive_id, claim["revision_id"]), claim,
-                                        contract_0010, core_terms, contract_contexts[contract_0010], lookups,
-                                        lambda revision: _record_uri(archive_id, revision), _object_uri,
-                                        domain_graph)
+                note_caveats(claim, contract_graphs.project(
+                    store, _record_uri(archive_id, claim["revision_id"]), claim, contract_0010, core_terms,
+                    contract_contexts[contract_0010], lookups, lambda revision: _record_uri(archive_id, revision),
+                    _object_uri, domain_graph))
             except contract_graphs.UnreadClaim as exc:
                 set_aside(claim, exc)
                 continue
@@ -479,8 +487,10 @@ def _project(store: Store, data: ExportData, known_object: Any = None) -> None:
         _project_derivation_claim(store, archive_id, core_terms, contract_contexts, claim, cited,
                                   records_by_revision)
         try:
-            _project_music_claim(store, archive_id, core_terms, contract_contexts, claim, cited,
-                                 records_by_revision, domain_graph)
+            with noting() as caveats:
+                _project_music_claim(store, archive_id, core_terms, contract_contexts, claim, cited,
+                                     records_by_revision, domain_graph)
+            note_caveats(claim, caveats)
         except contract_graphs.UnreadClaim as exc:
             set_aside(claim, exc)
             continue
@@ -1422,8 +1432,11 @@ def _project_music_claim(store: Store, archive_id: str, core_terms: dict[str, An
             _add(store, claim_ref, node, RDF + "value", Literal(index))
             # `kind` is a core term, so World mints the link's own.
             _add(store, claim_ref, node, arch("modulation_kind"), Literal(link["kind"]))
-            _add(store, claim_ref, node, term(contract, "layer"), layer_nodes[link["layer"]])
-            _add(store, claim_ref, node, arch("modulated_bar"), bar_nodes[(link["layer"], link["bar"])])
+            # A link to a layer or bar the claim does not have has a caveat, and no edge (ADR 0145).
+            if link["layer"] in layer_nodes:
+                _add(store, claim_ref, node, term(contract, "layer"), layer_nodes[link["layer"]])
+            if (link["layer"], link["bar"]) in bar_nodes:
+                _add(store, claim_ref, node, arch("modulated_bar"), bar_nodes[(link["layer"], link["bar"])])
             sides = ("before", "after") if link["kind"] == "equation" else ("pulse_before", "pulse_after")
             for side in sides:
                 note(contract, node, term(contract, side), side, link[side])

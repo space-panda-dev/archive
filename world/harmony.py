@@ -29,6 +29,8 @@ from fractions import Fraction
 from itertools import combinations, product
 from typing import Any
 
+from world.caveats import judged, noting, pinned
+
 CHORD_STACKS = ("archive.claim/chord_stacks", "1")
 CHORD_SEQUENCE = ("archive.claim/chord_sequence", "1")
 METER_LAYERS = ("archive.claim/meter_layers", "1")
@@ -257,7 +259,8 @@ def _check_chord_stacks(claim: dict[str, Any], stream_claim: dict[str, Any],
         if sequence_claim.get("revision_id", by_role["sequence"][0]["revision_id"]) \
                 != by_role["sequence"][0]["revision_id"]:
             raise HarmonyError(f"{where} was given a sequence claim other than the one it pins")
-        entries = sequence(sequence_claim)
+        with pinned():
+            entries = sequence(sequence_claim)
     if extra:
         check_lineage(payload, by_role, where)
     spans = _list(payload["spans"], f"{where} spans", 1, max_spans)
@@ -277,7 +280,7 @@ def _check_chord_stacks(claim: dict[str, Any], stream_claim: dict[str, Any],
             _check_locator(span["locator"], has_document, {"bar", "beat"}, at)
         readings = _list(span["readings"], f"{at} readings", 1, MAX_READINGS)
         for number, candidate in enumerate(readings):
-            reading(candidate, weighted, f"{at} reading {number}")
+            reading(candidate, weighted, f"{at} reading {number}", f"/spans/{index}/readings/{number}")
         if len({_canonical(candidate) for candidate in readings}) != len(readings):
             raise HarmonyError(f"{at} repeats a reading")
     # A held end is the importer's, so the claim says by what rule it held.
@@ -299,8 +302,9 @@ def _canonical(value: Any) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"))
 
 
-def check_reading(reading: Any, weighted: bool, where: str = "reading") -> str:
-    """Check one reading; return its form: `stack`, `no_chord`, or `text`."""
+def check_reading(reading: Any, weighted: bool, where: str = "reading", path: str = "") -> str:
+    """Check one reading; return its form: `stack`, `no_chord`, or `text`.
+    `path` is the reading's JSON Pointer, for a caveat (`world/caveats.py`)."""
     if not isinstance(reading, dict):
         raise HarmonyError(f"{where} must be an object")
     if weighted != ("weight" in reading):
@@ -333,23 +337,26 @@ def check_reading(reading: Any, weighted: bool, where: str = "reading") -> str:
                 raise HarmonyError(f"{at} present must be exactly_one or maybe")
             low = 2 if group["present"] == "exactly_one" else 1
             classes = set(_ascending_pitch_classes(group["pitch_classes"], f"{at} pitch_classes", low))
-            if classes & (tones | {bass} | unsure):
-                raise HarmonyError(f"{at} names a pitch class that is already certain or in another group")
+            with judged("chord_tones", f"{path}/uncertain/{index}"):
+                if classes & (tones | {bass} | unsure):
+                    raise HarmonyError(f"{at} names a pitch class that is already certain or in another group")
             unsure |= classes
         keys = [group["pitch_classes"] for group in groups]
-        if keys != sorted(keys):
-            raise HarmonyError(f"{where} uncertain groups must be in ascending order of their pitch classes")
+        with judged("chord_tones", f"{path}/uncertain"):
+            if keys != sorted(keys):
+                raise HarmonyError(f"{where} uncertain groups must be in ascending order of their pitch classes")
     if "voicing" in reading:
         notes = _list(reading["voicing"], f"{where} voicing", 1, MAX_VOICING)
         for index, note in enumerate(notes):
             _int(note, f"{where} voicing[{index}]", 0, 127)
         if any(a >= b for a, b in zip(notes, notes[1:])):
             raise HarmonyError(f"{where} voicing must be distinct notes in ascending order")
-        if notes[0] % 12 != bass:
-            raise HarmonyError(f"{where} voicing's lowest note is not the bass")
-        above = {note % 12 for note in notes[1:]}
-        if not tones <= above or not above <= tones | unsure:
-            raise HarmonyError(f"{where} voicing's upper notes disagree with its tones")
+        with judged("voicing", f"{path}/voicing"):
+            if notes[0] % 12 != bass:
+                raise HarmonyError(f"{where} voicing's lowest note is not the bass")
+            above = {note % 12 for note in notes[1:]}
+            if not tones <= above or not above <= tones | unsure:
+                raise HarmonyError(f"{where} voicing's upper notes disagree with its tones")
     return "stack"
 
 
@@ -410,7 +417,7 @@ def _check_chord_sequence(claim: dict[str, Any], *, where: str, roles: dict[str,
             previous = position
         readings = _list(entry["readings"], f"{at} readings", 1, MAX_READINGS)
         for number, candidate in enumerate(readings):
-            reading(candidate, weighted, f"{at} reading {number}")
+            reading(candidate, weighted, f"{at} reading {number}", f"/entries/{index}/readings/{number}")
         if len({_canonical(candidate) for candidate in readings}) != len(readings):
             raise HarmonyError(f"{at} repeats a reading")
     ranges = []
@@ -590,8 +597,11 @@ def stack_names(bass: int, tones: set[int] | frozenset[int] | list[int], root: i
 def reading_names(reading: dict[str, Any]) -> list[tuple[frozenset[int], list[Name]]]:
     """Names for each way a stack reading's uncertain tones could resolve:
     (the tones above the bass, the names). An `exactly_one` group contributes
-    one of its pitch classes; a `maybe` group contributes none or one."""
-    check_reading(reading, "weight" in reading)
+    one of its pitch classes; a `maybe` group contributes none or one. A
+    reading whose voicing or groups disagree with its tones is named by its
+    bass and tones, as it is shown (ADR 0145)."""
+    with noting():
+        check_reading(reading, "weight" in reading)
     if "bass" not in reading:
         return []
     choices = []
@@ -654,15 +664,14 @@ def check_meter_layers(claim: dict[str, Any], stream_claim: dict[str, Any]) -> l
         _closed(layer, {"bars"}, {"label", "role"}, at)
         previous_end = 0
         for index, bar in enumerate(_list(layer["bars"], f"{at} bars", 1, MAX_BARS)):
-            previous_end = _check_bar(bar, previous_end, count, has_document, f"{at} bar {index}")
+            previous_end = _check_bar(bar, previous_end, count, has_document, f"{at} bar {index}",
+                                      path=f"/layers/{number}/bars/{index}")
     roles = {layer.get("role") for layer in layers}
     if "felt" in roles and "written" not in roles:
         raise HarmonyError(f"{where} has a felt layer but no written layer for it to be felt against")
-    seen = []
-    for index, link in enumerate(_list(payload.get("modulations", []), f"{where} modulations", 0, MAX_BARS)):
-        seen.append(_check_modulation(link, layers, f"{where} modulation {index}"))
-    if seen != sorted(set(seen)):
-        raise HarmonyError(f"{where} modulations must be distinct and in order of layer and bar")
+    seen = [_check_modulation(link, layers, f"{where} modulation {index}", path=f"/modulations/{index}")
+            for index, link in enumerate(_list(payload.get("modulations", []), f"{where} modulations", 0, MAX_BARS))]
+    _check_modulation_order(seen, where)
     return layers
 
 
@@ -687,11 +696,19 @@ def _check_beat_layer(layer: dict[str, Any], count: int, where: str, unusual: bo
         note_value(layer["beat_unit"], f"{where} beat_unit", unusual)
 
 
-def _check_modulation(link: Any, layers: list[dict[str, Any]], where: str, unusual: bool = False) -> tuple[int, int]:
+def _check_modulation_order(seen: list[tuple[int, int]], where: str) -> None:
+    with judged("order", "/modulations"):
+        if seen != sorted(set(seen)):
+            raise HarmonyError(f"{where} modulations must be distinct and in order of layer and bar")
+
+
+def _check_modulation(link: Any, layers: list[dict[str, Any]], where: str, unusual: bool = False,
+                      path: str = "", timed: bool = True) -> tuple[int, int]:
     """A link between adjacent bars of a bars layer. An `equation` says a note
     value before lasts as long as one after, so the tempo changes by their
     ratio; a `regrouping` keeps every note value's length and moves the felt
-    pulse from one note value to another."""
+    pulse from one note value to another. Untimed bars (`timed` false) are
+    adjacent by position."""
     if not isinstance(link, dict) or link.get("kind") not in MODULATION_KINDS:
         raise HarmonyError(f"{where} kind must be one of {MODULATION_KINDS}")
     if link["kind"] == "equation":
@@ -700,16 +717,20 @@ def _check_modulation(link: Any, layers: list[dict[str, Any]], where: str, unusu
         note_value(link["after"], f"{where} after", unusual)
     else:
         _closed(link, {"layer", "bar", "kind", "pulse_before", "pulse_after"}, set(), where)
-        if note_value(link["pulse_before"], f"{where} pulse_before", unusual) == \
-                note_value(link["pulse_after"], f"{where} pulse_after", unusual):
-            raise HarmonyError(f"{where} is a regrouping whose pulse does not move")
-    layer = _int(link["layer"], f"{where} layer", 0, len(layers) - 1)
-    if "bars" not in layers[layer]:
-        raise HarmonyError(f"{where} joins bars of a layer that has only beats")
-    bars = layers[layer]["bars"]
-    bar = _int(link["bar"], f"{where} bar", 1, len(bars) - 1)
-    if bars[bar - 1]["end_sample"] != bars[bar]["start_sample"]:
-        raise HarmonyError(f"{where} joins bars that are not adjacent")
+        pulses = [note_value(link[side], f"{where} {side}", unusual) for side in ("pulse_before", "pulse_after")]
+        with judged("pulse", path):
+            if pulses[0] == pulses[1]:
+                raise HarmonyError(f"{where} is a regrouping whose pulse does not move")
+    layer = _int(link["layer"], f"{where} layer", 0)
+    bar = _int(link["bar"], f"{where} bar", 1)
+    with judged("tempo_change", path):
+        _int(layer, f"{where} layer", 0, len(layers) - 1)
+        if "bars" not in layers[layer]:
+            raise HarmonyError(f"{where} joins bars of a layer that has only beats")
+        bars = layers[layer]["bars"]
+        _int(bar, f"{where} bar", 1, len(bars) - 1)
+        if timed and bars[bar - 1]["end_sample"] != bars[bar]["start_sample"]:
+            raise HarmonyError(f"{where} joins bars that are not adjacent")
     return layer, bar
 
 
@@ -723,8 +744,17 @@ def tempo_ratio(link: dict[str, Any]) -> Fraction:
     return note_value(link["before"], "before", True) / note_value(link["after"], "after", True)
 
 
+def _check_grouping(bar: dict[str, Any], where: str, most: int, path: str) -> None:
+    grouping = _list(bar["grouping"], f"{where} grouping", 1, most)
+    for index, group in enumerate(grouping):
+        _int(group, f"{where} grouping[{index}]", 1)
+    with judged("grouping", f"{path}/grouping"):
+        if sum(grouping) != bar["numerator"]:
+            raise HarmonyError(f"{where} grouping does not add up to its numerator")
+
+
 def _check_bar(bar: Any, previous_end: int, count: int, has_document: bool, where: str,
-               unusual: bool = False) -> int:
+               unusual: bool = False, path: str = "") -> int:
     _closed(bar, {"start_sample", "end_sample", "numerator", "denominator"}, {"grouping", "beats", "locator"}, where)
     start, end = _check_span_bounds(bar["start_sample"], bar["end_sample"], previous_end, count, where)
     most = MAX_COUNT if unusual else 64
@@ -732,18 +762,16 @@ def _check_bar(bar: Any, previous_end: int, count: int, has_document: bool, wher
     _check_denominator(bar["denominator"], where, unusual)
     beat_count = numerator
     if "grouping" in bar:
-        grouping = _list(bar["grouping"], f"{where} grouping", 1, most)
-        for index, group in enumerate(grouping):
-            _int(group, f"{where} grouping[{index}]", 1)
-        if sum(grouping) != numerator:
-            raise HarmonyError(f"{where} grouping does not add up to its numerator")
-        beat_count = len(grouping)
+        _check_grouping(bar, where, most, path)
+        beat_count = len(bar["grouping"])
     if "beats" in bar:
-        beats = _list(bar["beats"], f"{where} beats", beat_count, beat_count)
+        beats = _list(bar["beats"], f"{where} beats", 1, most)
         for index, beat in enumerate(beats):
             _int(beat, f"{where} beats[{index}]", 0)
-        if beats[0] != start or any(a >= b for a, b in zip(beats, beats[1:])) or beats[-1] >= end:
-            raise HarmonyError(f"{where} beats must start on the downbeat and rise within the bar")
+        with judged("beats", f"{path}/beats"):
+            _list(beats, f"{where} beats", beat_count, beat_count)
+            if beats[0] != start or any(a >= b for a, b in zip(beats, beats[1:])) or beats[-1] >= end:
+                raise HarmonyError(f"{where} beats must start on the downbeat and rise within the bar")
     if "locator" in bar:
         _check_locator(bar["locator"], has_document, {"bar"}, where)
     return end
@@ -878,11 +906,11 @@ def is_bass_only(reading: Any) -> bool:
     return isinstance(reading, dict) and "bass" in reading and "tones" not in reading
 
 
-def check_reading_v2(reading: Any, weighted: bool, where: str = "reading") -> str:
+def check_reading_v2(reading: Any, weighted: bool, where: str = "reading", path: str = "") -> str:
     """Check one reading of a version 2 claim; return its form: `bass_only`,
     or what version 1's `check_reading` returns for the other three."""
     if not is_bass_only(reading):
-        return check_reading(reading, weighted, where)
+        return check_reading(reading, weighted, where, path)
     _closed(reading, {"bass"}, {"root", "text", "weight"}, where)
     if weighted != ("weight" in reading):
         raise HarmonyError(f"{where} has a weight exactly when the claim states a weight_scale")

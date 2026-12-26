@@ -12,7 +12,8 @@ two cannot agree by both being wrong or by both refusing everything.
 
 The cases aim at D-18's profile rules, which Door evaluates in its own
 modules and World in its own code. A case marked READER breaks a rule that is
-only World's since D-25: Door admits it, and World does not serve it. The cross-claim checks D-18 leaves to
+only World's since D-25: Door admits it, a strict check refuses it, and World
+shows it with a caveat (ADR 0145). The cross-claim checks D-18 leaves to
 World (a section or entry index within a pinned form or sequence, a placed
 bar's time signature, a tune fitting its meter, a melody span within its
 notes range) are not compared here: Door does not refuse them.
@@ -619,6 +620,8 @@ class Agreement010(unittest.TestCase):
                 if world_too:
                     world, world_reason = self.world_admits(record)
                     self.assertEqual(world, admitted is True, f"World: {world_reason}")
+                    if admitted == READER:
+                        agreement.assert_shown(self, record)
 
     def test_harmony_version_2(self):
         self.agree(HARMONY)

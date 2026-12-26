@@ -1,7 +1,8 @@
 # 0144. Door checks a claim's form and does not judge its music
 
-Status: proposed (the operator chose the direction on 2026-12-26; merging this
-accepts it). It amends the bundles' rules in ADRs
+Status: proposed (amended by [0145](0145-show-what-does-not-add-up.md): World
+shows a claim that does not add up instead of setting it aside; the operator
+chose the direction on 2026-12-26; merging this accepts it). It amends the bundles' rules in ADRs
 [0077](0077-chord-stacks-and-meter.md), [0080](0080-key-and-tuning.md),
 [0083](0083-form-and-work-meter.md) and
 [0113](0113-editing-lead-sheets.md), and follows

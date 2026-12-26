@@ -220,28 +220,29 @@ Rules: World owns no facts and presents competing claims without choosing
 version served beside the old for 90 days (ADR 0059); incomplete or
 unsupported input fails, never an empty answer (INV-24), but one reading of
 music World cannot read is set aside with `arch:unread` (`SET_ASIDE` in
-`contract_graphs.py`; ADR 0142); refresh must equal a
+`contract_graphs.py`; ADR 0142), and one that only breaks a musical rule is
+shown with `arch:caveats` (`world/caveats.py`; ADR 0145); refresh must equal a
 full rebuild (ADR 0055).
 
 <!-- wf:gen lines world/world.py world/harmony.py world/contributions.py world/documents.py world/notes.py world/circle.py world/tests/test_world.py -->
 | file | lines |
 |---|---|
-| `world/world.py` | 2213 |
-| `world/harmony.py` | 1074 |
+| `world/world.py` | 2226 |
+| `world/harmony.py` | 1102 |
 | `world/contributions.py` | 810 |
 | `world/documents.py` | 1285 |
-| `world/notes.py` | 1861 |
+| `world/notes.py` | 1884 |
 | `world/circle.py` | 777 |
 | `world/tests/test_world.py` | 1010 |
 <!-- /wf:gen -->
 
 <!-- wf:gen anchors world/world.py#_main world/world.py#_project world/world.py#_project_review_claim world/world.py#_project_derivation_claim world/world.py#_project_music_claim world/world.py#refresh_store -->
-- `world/world.py#_main`: line 2100
-- `world/world.py#_project`: line 277
-- `world/world.py#_project_review_claim`: line 646
-- `world/world.py#_project_derivation_claim`: line 919
-- `world/world.py#_project_music_claim`: line 1164
-- `world/world.py#refresh_store`: line 1881
+- `world/world.py#_main`: line 2113
+- `world/world.py#_project`: line 279
+- `world/world.py#_project_review_claim`: line 656
+- `world/world.py#_project_derivation_claim`: line 929
+- `world/world.py#_project_music_claim`: line 1174
+- `world/world.py#refresh_store`: line 1894
 <!-- /wf:gen -->
 
 ## Music (Python): what the measurements say; stores nothing; no model runs

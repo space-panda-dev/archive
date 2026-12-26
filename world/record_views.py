@@ -285,10 +285,9 @@ def _sections(world: list[dict[str, Any]], subject: dict[str, Any], version: str
     further passes (ADR 0113)."""
     claim = _record(world, subject["form"], {FORM} if version == "1" else FORMS, "a form")
     try:
-        form.FORM_CHECKS[_contract(claim)](_view(claim))
         order = form.form_order(claim["payload"], marked=True)
     except ValueError as error:
-        raise _fail(error) from None
+        raise _bad(f"the order played cannot be worked out: {error}") from None
     sections = claim["payload"]["sections"]
     return {"played": [{"section": index, "label": sections[index]["label"],
                         **({"kind": sections[index]["kind"]} if "kind" in sections[index] else {}),
@@ -333,7 +332,7 @@ def _bars(world: list[dict[str, Any]], subject: dict[str, Any], params: dict[str
     try:
         order = form.bar_order(layers[params["layer"]], form_payload, marked=True)
     except ValueError as error:
-        raise _fail(error) from None
+        raise _bad(f"the order played cannot be worked out: {error}") from None
     bars = layers[params["layer"]]["bars"]
     return {"form": pinned[0]["revision_id"] if pinned else None,
             "played": [{"bar": index, **{k: bars[index][k] for k in ("section", "numerator", "denominator")

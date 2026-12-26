@@ -467,6 +467,25 @@ SELECT ?claim ?why WHERE { GRAPH ?records {
 `SET_ASIDE` in `contract_graphs.py` names the contracts. A claim that limits or
 permits anything, such as a sensitivity limit or a consent, is never set aside.
 
+A claim that breaks only a musical rule is not set aside: World shows it as
+written, with its graph, and says on the record what does not add up
+([ADR 0145](../docs/decisions/0145-show-what-does-not-add-up.md), revision 14).
+`arch:caveats` is a JSON list, and a claim that adds up has none:
+
+```json
+[{"rule": "grouping", "at": "/layers/0/bars/3/grouping",
+  "says": "meter layers v4 layer 0 bar 3 grouping does not add up to its numerator"},
+ {"rule": "tempo_change", "at": "/modulations/0", "withholds": "tempo_change",
+  "says": "meter layers v4 modulation 0 bar must be an integer in 1..5"}]
+```
+
+`at` is a JSON Pointer into the claim's payload. `withholds` names what World
+leaves blank because it cannot be worked out: `played_order`, `tempo_change`,
+`chord_position`, `bar_placement`, `passes`, or `word_placement`. `RULES` in
+`caveats.py` lists the rules. `says` is for a developer; an application shows
+its own words for a `rule`. A named view gives `caveats` beside its `answer`, by
+claim revision, for each claim it names and each claim those pin.
+
 ## Tests
 
 ```sh

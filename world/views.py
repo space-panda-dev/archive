@@ -51,6 +51,7 @@ from typing import Any, Callable
 from world import form as forms
 from world import grooves
 from world import judgments as judging
+from world.caveats import noting
 from world.exports import transpose_key, transpose_reading
 from world.harmony import HarmonyError, check_reading_v2, is_bass_only, reading_names, stack_names
 from world.tonality import check_key_reading, region_at, spell_name
@@ -288,9 +289,11 @@ def catalogue() -> list[dict[str, str]]:
 def _check_any_reading(reading: Any, where: str) -> str:
     """A reading of any form chord stacks version 2 holds (ADR 0079's check),
     weighted exactly when it carries a weight, since a request has no
-    claim to state a scale."""
+    claim to state a scale. One whose voicing or groups disagree with its
+    tones is named as it is shown (ADR 0145)."""
     try:
-        return check_reading_v2(reading, isinstance(reading, dict) and "weight" in reading, where)
+        with noting():
+            return check_reading_v2(reading, isinstance(reading, dict) and "weight" in reading, where)
     except HarmonyError as error:
         raise _bad(str(error)) from None
 
@@ -888,7 +891,9 @@ def folded_chart(world: list[dict[str, Any]], subject: dict[str, Any], params: d
     `form.folded_chart`, whose rules this version names). The chord shown is
     the first current rule's (`chords_current`, ADR 0082) for the chosen
     person: at each bar's downbeat of the named timed meter layers claim
-    about the same recording, or, with no meter, at each change of chord."""
+    about the same recording, or, with no meter, at each change of chord.
+    A form whose repeats cannot be followed folds nothing, and a span whose passes its
+    form does not have is read as naming none (ADR 0145)."""
     claim = _pinned_record(world, subject["form_spans"], FORM_SPANS, "a form spans claim")
     sources, streams = _refs(claim, "source"), _refs(claim, "stream")
     if len(sources) != 1 or len(streams) != 1:
@@ -898,16 +903,24 @@ def folded_chart(world: list[dict[str, Any]], subject: dict[str, Any], params: d
     form_claim = _pinned_record(world, forms_pinned[0], FORMS, "a form") if forms_pinned else None
     view = {"payload": claim.get("payload"), "refs": claim.get("refs", []), "revision_id": claim["revision_id"]}
     try:
-        checked_form = None
+        checked_form, followed = None, True
         if form_claim is not None:
             checked_form = {"payload": form_claim["payload"], "refs": form_claim.get("refs", []),
                             "revision_id": form_claim["revision_id"]}
-            forms.FORM_CHECKS[_contract(form_claim)](checked_form)
+            with noting() as found:
+                forms.FORM_CHECKS[_contract(form_claim)](checked_form)
+            followed = all(caveat["rule"] != "repeats" for caveat in found)
         stream_view = {"payload": stream.get("payload"), "refs": stream.get("refs", []),
                        "revision_id": stream["revision_id"]}
-        forms.FORM_SPANS_CHECKS[_contract(claim)](view, stream_view, checked_form)
+        with noting() as found:
+            forms.FORM_SPANS_CHECKS[_contract(claim)](view, stream_view, checked_form)
+        unplaced = {int(caveat["at"].rsplit("/", 1)[1]) for caveat in found if caveat["rule"] == "passes"}
     except (ValueError, KeyError, TypeError) as error:
         raise _bad(f"a record the view reads is malformed: {error}") from None
+    if unplaced:
+        view["payload"] = {**view["payload"], "spans": [
+            {key: value for key, value in span.items() if key != "passes"} if index in unplaced else span
+            for index, span in enumerate(view["payload"]["spans"])]}
     source = {"id": sources[0]["id"], "revision_id": sources[0]["revision_id"]}
     segments = chords_current(world, {"source": source}, {
         "person": params["person"], "machine_order": params["machine_order"], "transpose": 0, "key": None,
@@ -942,7 +955,7 @@ def folded_chart(world: list[dict[str, Any]], subject: dict[str, Any], params: d
         return shown
 
     sample_count = stream["payload"].get("sample_count") if isinstance(stream.get("payload"), dict) else None
-    return {**forms.folded_chart(form_claim["payload"] if form_claim else None, view, chords, sample_count),
+    return {**forms.folded_chart(form_claim["payload"] if form_claim and followed else None, view, chords, sample_count),
             "rule": "the first current rule's chord for the chosen person, "
                     + ("at each bar's downbeat" if downbeats is not None else "at each change")}
 
@@ -1035,11 +1048,31 @@ def run_view(request: Any, world: list[dict[str, Any]], *, caller: str | None = 
     For the same reason it states, as `unread`, how many of the given claims
     World could not read (ADR 0142). A view of music does not see those. The
     views of `EVERY_RECORD` do: they say what is judged, limited, or readable,
-    and one that left a record out could widen exposure."""
+    and one that left a record out could widen exposure.
+
+    A claim that does not add up is read as written, and the answer gives
+    what is wrong with it as `caveats`, by revision, for each such claim the
+    request or the answer names, or that one of those pins (ADR 0145)."""
     checked = check_request(request, caller)
     handler = HANDLERS[(checked["view"], checked["version"])]
     unread = sum("unread" in record for record in world)
     if unread and checked["view"] not in EVERY_RECORD:
         world = [record for record in world if "unread" not in record]
-    return {**checked, "answer": handler(world, checked["subject"], checked["parameters"]),
-            "withheld": withheld, **({"unread": unread} if unread else {})}
+    answer = {**checked, "answer": handler(world, checked["subject"], checked["parameters"])}
+    noted = {record["revision_id"]: record["caveats"] for record in world if record.get("caveats")}
+    if noted:
+        named = _texts(answer)
+        named |= {ref["revision_id"] for record in world if record["revision_id"] in named
+                  for ref in record.get("refs", []) if "revision_id" in ref}
+        noted = {revision: noted[revision] for revision in sorted(noted.keys() & named)}
+    return {**answer, "withheld": withheld, **({"unread": unread} if unread else {}),
+            **({"caveats": noted} if noted else {})}
+
+
+def _texts(value: Any) -> set[str]:
+    """Every text in a JSON value, its keys included."""
+    if isinstance(value, str):
+        return {value}
+    if isinstance(value, dict):
+        return set(value).union(*map(_texts, value.values()))
+    return set().union(*map(_texts, value)) if isinstance(value, (list, tuple)) else set()
