@@ -1003,6 +1003,16 @@ class KeyChecks(Fixture):
         regions = self.heard(loop * 4 + up * 4)["regions"]
         self.assertEqual([(r["start"], self.names(r["keys"])) for r in regions], [(0, [(1, False)]), (32, [(2, False)])])
 
+    def test_the_key_of_a_stretch_that_changes_is_the_one_it_is_in_longest(self) -> None:
+        in_d, in_f = "D:maj G:maj A:7 D:maj ", "F:maj Bb:maj C:7 F:maj "
+        for chords, tonic in ((in_d * 4 + in_f * 4, 2), (in_d * 4 + in_f * 6, 5), (in_d * 4 + in_f * 6 + in_d * 4, 2)):
+            with self.subTest(chords):
+                found = self.heard(chords)
+                self.assertGreater(len(found["regions"]), 1)
+                self.assertEqual((found["key"]["reading"], self.names(found["key"]["keys"])), ("clear", [(tonic, False)]))
+                # The other key's notes are not measured against this one.
+                self.assertEqual(found["key"]["keys"][0]["degrees"]["third"], 1)
+
     def test_a_borrowed_chord_is_no_change_of_key(self) -> None:
         self.assertEqual(len(self.heard("C:maj F:maj F:min C:maj D:7 G:7 C:maj Bb:maj C:maj " * 3)["regions"]), 1)
 
