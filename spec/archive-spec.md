@@ -1,6 +1,6 @@
 # Archive Specification
 
-Version: 0.0.13
+Version: 0.0.14
 Status: draft
 
 This is the contract an archive is governed by. It is copied into every archive
@@ -2881,3 +2881,58 @@ reading, and pins no anchor, `document`, or `run`. World projects `third` as
 `arch:key_third`. No projection chooses between two people's keys, or between
 a person's and what a machine heard. The member contracts of D-18 include
 version 2. A lead sheet's `key` still pins version 1 of either contract.
+
+### D-24. Notes by track, and a groove's bars (0.0.14, ADR 0141)
+
+Specification 0.0.14 adds `archive.claim/notes` version 2 and
+`archive.claim/groove` version 1 beside every 0.0.13 contract with its exact
+bytes. The core context and layout are unchanged; adoption is additive under
+D-15. Version 1 of notes keeps its meaning and its rules.
+
+**What admission checks.** For these two contracts the bundle, and so
+admission, holds a claim to its form and no more: its field names, types and
+sizes; its references, their number, their contracts, and that a pinned
+stream, tuning, notes or meter claim is about the same source revision; and
+its times, which are whole samples, each start before its end, within the
+stream and within the claim's `range`, and for notes at the stream's
+`sample_rate`. The rules below marked **reader** are musical, or join a claim
+to what another one says. An asserter MUST keep them. Admission does not check
+them, so a reader MUST check them, MUST NOT serve a claim that breaks one as
+what it says, and MUST NOT let such a claim keep it from reading the others.
+
+**Notes version 2** is version 1 (D-18) with these additions. `corrects` pins
+notes version 1 or 2 Claim revisions.
+
+- `track`, optional: the separated track the part is heard in. Reader: one of
+  `vocals`, `drums`, `bass`, `guitar`, `piano`, `other`. `part` stays the
+  asserter's own name for it.
+- `played_by`, optional: the instrument, where it is known more exactly.
+- `arrangement`, optional, `true`: the document rewrites the song for this
+  instrument. Reader: only with a pinned `document`. A reader MUST NOT serve
+  such a part as what the recording's instrument plays.
+- A note's `pitch` is optional. Reader: a note without one says why with
+  exactly one of `muted: true`, a muted hit, and `pitch_unread: true`, where
+  only the rhythm was read, and has no `cents`; a note with a pitch has
+  neither. A reader MUST NOT supply a pitch.
+
+Reader: every other rule D-18 gives notes version 1 holds for version 2, among
+them the range of a pitch, of `cents` and of a velocity, the articulation
+names, `strings` and `capo`, when a claim states an `alignment`, a `locator`,
+`bass` or a confidence, and the order of the notes, where a note without a
+pitch comes before those it sounds with.
+
+**A groove** is one person's or tool's choice of the bars where one part's
+figure is played. It copies no note. It pins one `source`, one `stream`, one
+`notes` claim (version 1 or 2) and one `meter` claim (meter layers version 1,
+2 or 3), and MAY pin a `run`, up to 8 `corrects` groove version 1 Claims, and
+up to 8 `derived_from` Claims. Its payload is `sample_rate`, `start_bar`, an
+index from 0 into the bars of the meter's layer, `bars`, and optionally
+`layer`, an index from 0 with the first layer the default, `select`, and
+`label`. Reader: `sample_rate` is the stream's; the meter is timed; the layer
+and every bar named exist; `bars` is at most 32; the bars lie within the notes
+claim's `range`, where it has one; and `select` is `highest` or `lowest`, the
+note to follow where several start together, `highest` when absent.
+
+Two grooves of one part both stand, and no projection chooses between them.
+The member contracts of D-18 include both contracts. Melody spans version 1,
+timed lyrics version 1, and lead sheets still pin notes version 1 only.

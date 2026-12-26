@@ -745,6 +745,31 @@
          "payload": {"regions": [{"readings": [{"tonic": 11, "third": "minor", "text": "B minor"}]}]},
          "refs": [{"role": "work", "pin": "work-a"}]}
       ]
+    },
+    {
+      "name": "notes by track, and the bars of their groove",
+      "command": "admit",
+      "records": [
+        {"key": "notes-track", "namespace": "archive.claim/notes", "name": "fixture-notes-track", "shape": "claim",
+         "contracts": [{"id": "archive.claim/notes", "version": "2"}],
+         "payload": {"sample_rate": 8000, "part": "Clav", "track": "piano", "played_by": "clavinet",
+                     "notes": [{"onset_sample": 0, "offset_sample": 400, "pitch": 40},
+                               {"onset_sample": 500, "offset_sample": 600, "muted": true},
+                               {"onset_sample": 2000, "offset_sample": 2400, "pitch": 40},
+                               {"onset_sample": 3000, "offset_sample": 3100, "pitch_unread": true}]},
+         "refs": [{"role": "source", "pin": "recording"}, {"role": "stream", "pin": "stream"}]}
+      ]
+    },
+    {
+      "name": "the groove a person chose",
+      "command": "admit",
+      "records": [
+        {"key": "groove", "namespace": "archive.claim/groove", "name": "fixture-groove", "shape": "claim",
+         "contracts": [{"id": "archive.claim/groove", "version": "1"}],
+         "payload": {"sample_rate": 8000, "start_bar": 0, "bars": 1, "select": "lowest", "label": "the clav figure"},
+         "refs": [{"role": "source", "pin": "recording"}, {"role": "stream", "pin": "stream"},
+                  {"role": "notes", "pin": "notes-track"}, {"role": "meter", "pin": "meter-placed"}]}
+      ]
     }
   ]
 }

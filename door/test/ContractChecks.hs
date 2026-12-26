@@ -118,7 +118,7 @@ reviewContractProfileChecks check = do
     (either (const False) (isLeft . validateCoreContextForSpecification "archive/0.0.5") priorContext)
     ExitSuccess "" ""
   (kindCode, kindOutput, kindErrors) <- dryRun
-    (replace "archive/0.0.13" "archive/0.0.4"
+    (replace "archive/0.0.14" "archive/0.0.4"
       (replace "{\"kind\":\"person\"" "{\"kind\":\"recording_session\"" (entityDraft entity)))
   check "specification 0.0.4 refuses the later recording_session kind"
     (kindCode /= ExitSuccess && "entity kind is not defined by the core context" `contains` kindErrors)
@@ -501,7 +501,7 @@ musicAndCreditProfileChecks check = do
       && isLeft (validateCoreContextForSpecification "archive/0.0.8" context))
     ExitSuccess "" ""
   refuses "specification 0.0.8 refuses the later release kind"
-    (replace "archive/0.0.13" "archive/0.0.8" (replace "{\"kind\":\"person\"" "{\"kind\":\"release\"" (entityDraft entity)))
+    (replace "archive/0.0.14" "archive/0.0.8" (replace "{\"kind\":\"person\"" "{\"kind\":\"release\"" (entityDraft entity)))
     "entity kind is not defined by the core context"
   succeeds "specification 0.0.11 keeps the recording kind of 0.0.9"
     (replace "{\"kind\":\"person\"" "{\"kind\":\"recording\"" (entityDraft entity))
@@ -602,6 +602,7 @@ tests = fmap (testGroup "contracts") $ sequence
   , releaseOf "rules011Checks" rules011Checks
   , rowsOf "captureStartChecks" captureStartChecks
   , rowsOf "tonicAndThirdChecks" tonicAndThirdChecks
+  , rowsOf "looseNotesChecks" looseNotesChecks
   , rowsOf "contractCatalogChecks" contractCatalogChecks
   ]
 
@@ -643,3 +644,38 @@ tonicAndThirdChecks check = do
   judge "version 2 refuses a tonic alone" False second [tonic]
   judge "version 2 refuses a third that is a mode" False second [tonic, "third" .= ("dorian" :: Text.Text)]
   judge "version 2 refuses a third beside a mode and notes" False second (minor : dorian)
+
+-- | Notes version 2 and the groove (D-24, ADR 0141) are held to their form.
+-- What is musical is World's to check, so each of these is admitted.
+looseNotesChecks :: Recorder -> IO ()
+looseNotesChecks check = do
+  notes <- installedSchema "spec/contracts/sha256-e9366c6a8f0092a2ed0e50e8a6b47e0670c33435521cdb1eb2c83ce9e4e2ada2.json"
+  groove <- installedSchema "spec/contracts/sha256-2a51e65e8585b56001becae1e7dae99e7baef231eb75ba08fb725de4f0135eb4.json"
+  let pin role = Aeson.object ["role" .= (role :: Text.Text), "id" .= Text.pack entity, "revision_id" .= Text.pack zeroDigest]
+      judge label expected schema roles payload =
+        let found = validateContractInstance schema (Aeson.object ["payload" .= Aeson.object payload, "refs" .= map pin roles])
+        in check label ((found == Right ()) == expected) ExitSuccess (show found) ""
+      text = id :: Text.Text -> Text.Text
+      timed = ["onset_sample" .= (0 :: Int), "offset_sample" .= (10 :: Int)]
+      part more note = ["sample_rate" .= (8000 :: Int), "part" .= text "Clav", "notes" .= [Aeson.object note]] <> more
+      ofNotes label expected more note = judge label expected notes ["source", "stream"] (part more note)
+      bars more = ["sample_rate" .= (8000 :: Int), "start_bar" .= (0 :: Int)] <> more
+      ofGroove label expected = judge label expected groove ["source", "stream", "notes", "meter"]
+  ofNotes "notes 2 admits a pitch" True [] (("pitch" .= (40 :: Int)) : timed)
+  ofNotes "notes 2 admits a muted hit" True [] (("muted" .= True) : timed)
+  ofNotes "notes 2 leaves a pitch no instrument has to World" True [] (("pitch" .= (200 :: Int)) : timed)
+  ofNotes "notes 2 leaves a note that does not say why it has no pitch to World" True [] timed
+  ofNotes "notes 2 leaves an unknown track to World" True ["track" .= text "kazoo"] timed
+  ofNotes "notes 2 leaves an unknown articulation to World" True [] (("articulation" .= [text "scooped"]) : timed)
+  ofNotes "notes 2 leaves cents out of range to World" True [] (("cents" .= text "80") : timed)
+  ofNotes "notes 2 leaves an arrangement with no document to World" True ["arrangement" .= True] timed
+  ofNotes "notes 2 refuses a pitch that is not whole" False [] (("pitch" .= (40.5 :: Double)) : timed)
+  ofNotes "notes 2 refuses an unknown field" False ["colour" .= text "blue"] timed
+  ofNotes "notes 2 refuses a note that ends before it starts" False []
+    ["onset_sample" .= (10 :: Int), "offset_sample" .= (10 :: Int)]
+  judge "notes 2 refuses a claim about no stream" False notes ["source"] (part [] timed)
+  ofGroove "a groove is its bars" True (bars ["bars" .= (2 :: Int)])
+  ofGroove "a groove leaves too many bars to World" True (bars ["bars" .= (900 :: Int)])
+  ofGroove "a groove leaves the note to follow to World" True (bars ["bars" .= (2 :: Int), "select" .= text "loudest"])
+  ofGroove "a groove refuses a negative bar" False ["sample_rate" .= (8000 :: Int), "start_bar" .= (-1 :: Int), "bars" .= (2 :: Int)]
+  judge "a groove refuses to name no meter" False groove ["source", "stream", "notes"] (bars ["bars" .= (2 :: Int)])

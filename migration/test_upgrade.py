@@ -16,9 +16,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class PublicReleaseMetadata(unittest.TestCase):
     def test_deployment_descriptor_matches_complete_published_release(self):
-        pins, digest = upgrade.release('0.0.13')
+        pins, digest = upgrade.release('0.0.14')
         self.assertEqual(json.loads((ROOT / 'deployment/release.json').read_bytes()),
-                         {'targetSpecification': '0.0.13', 'targetReleaseDigest': digest, 'targetContracts': pins})
+                         {'targetSpecification': '0.0.14', 'targetReleaseDigest': digest, 'targetContracts': pins})
 
 
 class UpgradePackage(unittest.TestCase):
@@ -65,7 +65,7 @@ class UpgradePackage(unittest.TestCase):
         manifest = json.loads((self.root / 'archive.json').read_bytes())
         manifest['spec'] = 'archive/' + version
         (self.root / 'archive.json').write_bytes(adapter.canonical(manifest))
-        self.git_run('rm', '-r', '-q', 'spec/0.0.13')
+        self.git_run('rm', '-r', '-q', 'spec/0.0.14')
         shutil.copytree(ROOT / 'spec' / version, self.root / 'spec' / version)
         (self.root / 'spec' / version / 'contracts.json').unlink()
         catalog = json.loads((ROOT / 'spec' / version / 'contracts.json').read_bytes())
@@ -100,7 +100,7 @@ class UpgradePackage(unittest.TestCase):
         self.assertEqual([], [key for key in sorted(set(before) | set(after)) if before.get(key) != after.get(key)])
 
     def cli(self, action='plan', plan=None, env=None):
-        args = [str(self.executable), action, '--config', str(self.config), '--target', '0.0.13', '--json']
+        args = [str(self.executable), action, '--config', str(self.config), '--target', '0.0.14', '--json']
         if plan:
             args += ['--plan-digest', plan['planDigest'], '--source-fingerprint', plan['sourceFingerprint']]
         result = subprocess.run(args, cwd=self.tmp, env=env or self.env, text=True, capture_output=True)
@@ -114,10 +114,10 @@ class UpgradePackage(unittest.TestCase):
         self.assertEqual(code, 0, plan)
         self.assertEqual(plan['status'], 'ready')
         self.assertEqual(plan['currentSpecification'], '0.0.11')
-        self.assertEqual(plan['targetSpecification'], '0.0.13')
+        self.assertEqual(plan['targetSpecification'], '0.0.14')
         self.assert_unchanged(before)
         self.assertTrue(all(p['required'] and p['status'] == 'ok' for p in plan['prerequisites']))
-        self.assertEqual(plan['targetContracts'], upgrade.release('0.0.13')[0])
+        self.assertEqual(plan['targetContracts'], upgrade.release('0.0.14')[0])
         code, receipt = self.cli('apply', plan)
         self.assertEqual(code, 0, receipt)
         self.assertEqual(receipt['status'], 'completed')
@@ -185,7 +185,7 @@ class UpgradePackage(unittest.TestCase):
         self.config.write_text(json.dumps(json.loads(self.config.read_text()), indent=4))
         _, same = self.cli()
         self.assertEqual(plan, same)
-        target = self.root / 'spec/0.0.13/archive-spec.md'
+        target = self.root / 'spec/0.0.14/archive-spec.md'
         target.write_bytes(target.read_bytes() + b'\n')
         before = self.tree()
         code, blocked = self.cli()
@@ -211,9 +211,9 @@ class UpgradePackage(unittest.TestCase):
         self.assertNotEqual(full.head(self.operator)['revision_id'], first['revision_id'])
         code, plan = self.cli(env=dict(self.env, ARCHIVE_UPGRADE_ARCHIVE='/nonexistent/archive'))
         self.assertEqual((code, plan['status']), (0, 'noop'), plan)
-        pins, digest = upgrade.release('0.0.13')
+        pins, digest = upgrade.release('0.0.14')
         self.assertEqual(plan['sourceFingerprint'], upgrade.fingerprint(
-            full, full.snapshot, '0.0.13', upgrade.operator_pin(full, self.operator),
+            full, full.snapshot, '0.0.14', upgrade.operator_pin(full, self.operator),
             plan['semanticConfigDigest'], digest, pins))
 
     def test_another_version_is_still_exported_in_full(self):
@@ -297,7 +297,7 @@ class UpgradePackage(unittest.TestCase):
         after = adapter.ArchiveReader(self.root, self.archive, self.env)
         self.assertIn(oid, after.heads)  # Anchor: the competing real writer did commit.
         self.assertEqual(after.spec, 'archive/0.0.11')
-        self.assertFalse((self.root / 'spec/0.0.13').exists())
+        self.assertFalse((self.root / 'spec/0.0.14').exists())
         upgrade_id = adapter.object_id(reader.archive_id, upgrade.CONTRACT,
             'upgrade-0-0-12-' + plan['sourceFingerprint'])
         self.assertNotIn(upgrade_id, after.heads)
@@ -334,7 +334,7 @@ class UpgradePackage(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(receipt['status'], 'failed')
         self.assertEqual(receipt['durableMutation'], 'committed')
-        self.assertEqual(adapter.ArchiveReader(self.root, self.archive, self.env).spec, 'archive/0.0.13')
+        self.assertEqual(adapter.ArchiveReader(self.root, self.archive, self.env).spec, 'archive/0.0.14')
 
     def test_lost_commit_response_reports_unknown_then_exact_retry_succeeds(self):
         self.earlier()
