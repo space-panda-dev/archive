@@ -11,6 +11,11 @@ plays out the repeats. Tests make their files themselves (suite `documents`).
 prints what each file holds: written and played bars, tracks, and what was
 left out. It needs no archive and changes nothing.
 
+    documents/documents.py transcription import FILE... --archive DIR --staging DIR [--dry-run]
+
+admits each file as a document with its source claim (`admission.py`), and
+nothing of its notes. A file that cannot be read is left out, with the reason.
+
 | Read | Not read |
 |---|---|
 | MIDI formats 0 and 1 | MIDI format 2; times in film frames |
@@ -21,6 +26,6 @@ left out. It needs no archive and changes nothing.
 A file whose bars are on more or fewer staves than its tracks have is refused,
 because its notes could go to the wrong instrument.
 
-Not built: admitting a file, and placing its notes on a recording. Both come
-next. Until a specification release installs notes version 2, Door admits no
-claim that names a track or holds a muted hit.
+Placing the notes on a recording is
+[`enrich align-notes`](../../enrich/README.md#enrich-align-notes). Until a
+specification release installs notes version 2, it can report and not propose.

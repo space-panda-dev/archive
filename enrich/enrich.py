@@ -14,6 +14,8 @@
                    [--proposers <name,...>] [--bank <root>] [--config <file>] [--staging <annex>] [--dry-run]
     enrich align --archive <dir> --artifact <object id> --meter <untimed meter claim> [--stream <claim id>]
                  [--beats <claim id>] [--chords <claim id>] [--staging <annex>] [--dry-run]
+    enrich align-notes --archive <dir> --artifact <object id> --document <object id> [--stream <claim id>]
+                       [--beats <claim id>] [--arrangement] [--report] [--staging <annex>] [--dry-run]
     enrich align-lyrics --archive <dir> --artifact <object id> --document <object id> [--scheme text|lrc]
                         [--notes <claim id>] [--stem stems/vocals] [--bank <root>] [--program <name>=<path>]...
                         [--staging <annex>] [--dry-run]
@@ -679,6 +681,13 @@ def run_align_lyrics(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
                             content_path)
 
 
+def run_align_notes(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
+    import note_placement_command  # a MIDI or Guitar Pro document placed on a recording (ADR 0141)
+    env = environment()
+    return note_placement_command.run(args, env, reader_of(args, env), staging_of(args, env), choose_stream,
+                                      content_path)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="enrich", description="Propose enrichment results to Door")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -747,6 +756,11 @@ def main(argv: list[str] | None = None) -> int:
     import align_command
     align_command.add_arguments(aligning)
     common(aligning)
+    noting = commands.add_parser("align-notes", help="place a MIDI or Guitar Pro document's notes on a recording and "
+                                                     "propose them (ADR 0141)")
+    import note_placement_command
+    note_placement_command.add_arguments(noting)
+    common(noting)
     lyrics = commands.add_parser("align-lyrics", help="force a lyric document onto a recording's vocal stem with an "
                                                      "aligner and propose the timed lyrics (ADR 0085)")
     import lyrics_align
@@ -786,6 +800,9 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "align":
             errors += (align_command.AlignCommandError, ValueError)
             code, answer = run_align(args)
+        elif args.command == "align-notes":
+            errors += (note_placement_command.AlignNotesError,)
+            code, answer = run_align_notes(args)
         elif args.command == "align-lyrics":
             errors += (lyrics_align.AlignLyricsError,)
             code, answer = run_align_lyrics(args)
