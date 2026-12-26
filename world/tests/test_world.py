@@ -3,6 +3,7 @@ import json
 import os
 import shlex
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -713,6 +714,62 @@ class IncrementalRefreshTests(unittest.TestCase):
         self.assertEqual((store / "CURRENT").read_text(), selected)
         self.assertEqual([p.name for p in store.iterdir() if p.name.startswith(".world-build-")], [])
         self.assertEqual([p.name for p in (store / "versions").iterdir()], [selected.strip()])
+
+    def generations(self, store, ages, version=PROJECTION_VERSION):
+        """Stand-ins for earlier generations, each built `age` seconds ago."""
+        names = []
+        for number, age in enumerate(ages):
+            path = store / "versions" / f"{number:040x}-p{version}"
+            (path / "dataset").mkdir(parents=True)
+            (path / "metadata.json").write_text("{}")
+            os.utime(path / "metadata.json", (time.time() - age,) * 2)
+            names.append(path.name)
+        return names
+
+    def refresh_over(self, ages, version=PROJECTION_VERSION, prepare=lambda store, names: None):
+        """The stand-ins left by a refresh that builds one new generation."""
+        store = self.tmp / "world"
+        rebuild_store(self.archive_root, store, export_file=DOOR_CHAIN_CUT_EXPORT)
+        names = self.generations(store, ages, version)
+        prepare(store, names)
+        command, _ = fake_archive(self.tmp / "bin", None, {self.cut["snapshot"]: DOOR_CHAIN_SINCE_EXPORT})
+        refreshed = refresh_store(self.archive_root, store, archive_command=command)
+        self.assertEqual((refreshed.mode, refreshed.projection.snapshot), ("incremental", self.final["snapshot"]))
+        left = {p.name for p in (store / "versions").iterdir()}
+        return names, [names.index(name) for name in names if name in left], left
+
+    def test_a_new_generation_leaves_the_newest_three(self):
+        day = 86400
+        names, left, every = self.refresh_over([4 * day, 3 * day, 2 * day])
+        self.assertEqual(left, [2])  # with the new one and the one it extends
+        self.assertEqual(len(every), 3)
+        self.assertEqual(list((self.tmp / "world").glob(".world-*")), [])
+
+    def test_a_generation_replaced_within_the_hour_stays(self):
+        # The second was built two hours ago and replaced a minute ago, by the third.
+        names, left, _ = self.refresh_over([10800, 7200, 60, 30])
+        self.assertEqual(left, [1, 2, 3])
+
+    def test_a_selected_generation_and_another_versions_stay(self):
+        old = 86400
+        def select(store, names):
+            (store / "CURRENT-p5").write_text(names[0] + "\n")
+        self.assertEqual(self.refresh_over([old * 4, old * 3, old * 2], prepare=select)[1], [0, 2])
+
+    def test_another_projection_versions_generations_stay(self):
+        old = 86400
+        self.assertEqual(self.refresh_over([old * 4, old * 3, old * 2, old], version=5)[1], [0, 1, 2, 3])
+
+    def test_a_removal_that_fails_leaves_the_refresh_standing(self):
+        with patch.object(world_module.shutil, "rmtree", side_effect=PermissionError("held")), \
+                patch("sys.stderr", new_callable=io.StringIO) as said:
+            self.refresh_over([86400 * 4, 86400 * 3, 86400 * 2])
+        self.assertIn("an old generation was not removed: held", said.getvalue())
+        store = self.tmp / "world"
+        self.assertEqual(_read_current(store).snapshot, self.final["snapshot"])
+        self.assertTrue(list(store.glob(".world-old-*")))  # out of `versions`, and gone the next time
+        world_module._remove_old_generations(store, PROJECTION_VERSION)
+        self.assertEqual(list(store.glob(".world-old-*")), [])
 
     def test_unpinned_reference_resolves_through_the_previous_generation(self):
         # The synthetic fixture holds the only unpinned reference; Door's

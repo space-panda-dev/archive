@@ -1,7 +1,8 @@
 # 0055. World refreshes incrementally
 
 Status: accepted (amended by [0142](0142-one-unreadable-claim.md): a reading of
-music World cannot read is set aside, and the projection goes on)
+music World cannot read is set aside, and the projection goes on; amended
+2026-12-26, below: old generations are removed)
 
 World rebuilds its whole store from a full `archive export` on every refresh
 (ADR 0041). Every graph name includes the snapshot commit, so no part of one
@@ -38,6 +39,16 @@ generation. In any other case World rebuilds in full. Selection stays atomic
 **An incremental generation equals a full one.** Tests compare the quads of an
 incrementally refreshed generation with a full rebuild of the same snapshot,
 for every example query and for the whole dataset.
+
+**Old generations are removed (2026-12-26, the operator's decision).** Nothing
+removed them, and one archive's store grew by 38 GB in two months. After it
+selects a new generation, World keeps the newest three of that projection
+version and removes the rest. It also keeps any generation a pointer selects,
+and any that was replaced within the last hour, since something may still be
+reading it. An unchanged refresh removes nothing. A removal that fails is
+reported and never fails the refresh. This is not retention (ADR 0007): a
+generation is regenerable, so no archival content goes (INV-4). Generations of
+a projection version World no longer serves stay until someone deletes them.
 
 ## Consequences
 

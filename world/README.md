@@ -325,8 +325,10 @@ added since, copies the generation (a RocksDB checkpoint, mostly hard links),
 projects only those records into the copy, and selects it
 ([ADR 0055](../docs/decisions/0055-incremental-world-refresh.md)). In any other
 case it rebuilds in full. It reports `incremental`, `full` (with the reason),
-or `unchanged`; a failure leaves the previous generation selected. Deleting
-the store is always safe.
+or `unchanged`; a failure leaves the previous generation selected. A new
+generation removes the old ones: the newest three stay, with any replaced in
+the last hour, which something may still be reading. Deleting the store is
+always safe.
 
 The records, context, and domain graphs are archive-wide
 (`<archive>#world:records`, `#world:context`, `#world:domain`); each
