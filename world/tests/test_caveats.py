@@ -14,7 +14,8 @@ from pathlib import Path
 from fixture.build import object_id
 from world import caveats, views
 from world.caveats import noting
-from world.form import FormError, check_form_v2, check_form_v3, check_meter_layers_v3, form_order
+from world.form import (FormError, bar_order, check_form_v2, check_form_v3, check_meter_layers_v3, folded_chart,
+                        form_order)
 from world.harmony import HarmonyError, reading_names
 from world.notes import beat_grid
 from world.tests.plan0010 import drafted_export
@@ -67,13 +68,22 @@ class Caveats(unittest.TestCase):
 
     def test_every_rule_is_used_and_every_use_is_a_rule(self):
         root = Path(caveats.__file__).parent
-        used = {name for file in ("form", "harmony", "notes", "tonality")
+        used = {name for file in ("documents", "form", "harmony", "lead_sheets", "notes", "tonality")
                 for name in re.findall(r'(?:judged|remark)\("(\w+)"', (root / f"{file}.py").read_text())}
         self.assertEqual(used, set(caveats.RULES))
 
 
 class Reading(unittest.TestCase):
     """What World works out from such a claim."""
+
+    def test_a_bar_or_span_of_no_section_is_never_dropped_or_folded(self):
+        form = jazz()["payload"]
+        with self.assertRaisesRegex(FormError, "section the form does not have"):
+            bar_order({"bars": [sig(4, 4, section=0), sig(4, 4, section=99)]}, form)
+        claim = {"payload": {"spans": [{"start_sample": 0, "end_sample": 100, "section": 99}],
+                             "alignment": {"method": "manual", "precision": "exact"}}, "refs": [{"role": "form"}]}
+        [item] = folded_chart(form, claim, lambda start, end: [])["chart"]
+        self.assertEqual((item["section"], item["written_out"]), (99, "unmapped"))
 
     def grid(self, **bar):
         beats, _, _ = beat_grid({"layers": [{"bars": [

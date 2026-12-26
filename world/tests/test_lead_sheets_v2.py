@@ -9,6 +9,7 @@ Every example is synthetic (INV-23); the fixtures are test_lead_sheets.py's.
 import copy
 import unittest
 
+from world.caveats import noting
 from world.lead_sheets import (
     FORM_SPANS_V2,
     FORM_V2,
@@ -131,6 +132,9 @@ class LeadSheetVersion2(unittest.TestCase):
         sheet = replacing(work_sheet(), "melody", WORK_MELODY, SKETCH)
         with self.assertRaisesRegex(LeadSheetError, "sketch"):
             check(sheet)
+        with noting() as caveats:       # World shows such a sheet, and says so (ADR 0145)
+            check(sheet)
+        self.assertEqual([(c["rule"], c["at"]) for c in caveats], [("sketch", "")])
 
     def test_an_underlay_needs_the_lyrics_it_places(self):
         sheet = song_sheet()
@@ -149,6 +153,9 @@ class LeadSheetVersion2(unittest.TestCase):
         sheet = replacing(sheet, "lyric_timing", pin(0x25), CARRIED_TIMING)
         with self.assertRaisesRegex(LeadSheetError, "no pinned melody spans"):
             check(sheet)
+        with noting() as caveats:
+            check(sheet)
+        self.assertEqual([(c["rule"], c["withholds"]) for c in caveats], [("word_placement", "word_placement")])
         check(adding(sheet, ref("melody", SPANS_SELECTING)))
         with self.assertRaisesRegex(LeadSheetError, "no pinned melody spans"):
             check(adding(replacing(sheet, "lyric_timing", CARRIED_TIMING, ASTRAY_TIMING),

@@ -273,8 +273,11 @@ def check_key_sequence(claim: dict[str, Any], chord_sequence_claim: dict[str, An
         at = f"{where} region {index}"
         _closed(region, {"readings"} | ({"first", "last"} if anchored else set()), {"section", "locator"}, at)
         if anchored:
-            first = _int(region["first"], f"{at} first", 0, bound)
-            _int(region["last"], f"{at} last", first, bound)
+            first = _int(region["first"], f"{at} first", 0)
+            _int(region["last"], f"{at} last", first)
+            for end in ("first", "last"):
+                with judged("anchor", f"/regions/{index}/{end}"):
+                    _int(region[end], f"{at} {end}", 0, bound)
             if first <= previous_last:
                 raise TonalityError(f"{at} starts at or before the end of the region before it")
             previous_last = region["last"]

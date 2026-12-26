@@ -27,7 +27,8 @@ How a groove is found, at version 1:
    `share` of them.
 
 A person's groove claim about the same notes and meter goes before rule 2, in
-every stretch where its figure is played. Standard library only.
+every stretch where its figure is played. One whose bars cannot be found is
+named in `groove_claims_left_out`. Standard library only.
 """
 
 from __future__ import annotations
@@ -40,6 +41,7 @@ from typing import Any
 
 from world import form as forms
 from world import notes as rules
+from world.caveats import noting
 from world.tonality import check_key_reading, key_pitch_names
 from world.view_requests import ViewError, _bad, _closed, _pin
 
@@ -70,6 +72,7 @@ GRIDS = (
     Grid("swung sixteenths", (F(0), F(1, 4), F(1, 2), F(3, 4)), (F(0), F(1, 3), F(1, 2), F(5, 6))),
     Grid("triplets", (F(0), F(1, 3), F(2, 3)), (F(0), F(1, 3), F(2, 3))),
 )
+LINES = {"highest": max, "lowest": min}     # a groove claim that follows any other note states no line
 BETTER = 0.75       # another grid is taken only when it misses by less than this share of the plainer one
 
 
@@ -310,10 +313,10 @@ def _written(laid: list[dict[Key, Fraction]], starts: list[int], bars: int, sele
             note["pitch"] = sound
             if pitched:
                 note["name"] = names[sound % 12]
-            note["line"] = sound == (min(pitches) if select == "lowest" else max(pitches))
         else:
             note[sound] = True
-            note["line"] = not pitches
+        if select in LINES:
+            note["line"] = sound == LINES[select](pitches) if isinstance(sound, int) else not pitches
         notes.append(note)
     return notes
 
@@ -329,6 +332,10 @@ def _contract(record: dict[str, Any]) -> tuple[str, str]:
 
 def _refs(record: dict[str, Any], role: str) -> list[dict[str, Any]]:
     return [r for r in record.get("refs", []) if r.get("role") == role]
+
+
+def _pin_of(record: dict[str, Any]) -> dict[str, Any]:
+    return {"id": record.get("id", record.get("object_id")), "revision_id": record["revision_id"]}
 
 
 def _about(record: dict[str, Any], source: dict[str, str]) -> bool:
@@ -370,6 +377,7 @@ ORDER = ("person", "document", "machine")
 class _Part:
     claim: dict[str, Any]
     range: tuple[int, int]
+    notes: list[dict[str, Any]]        # its notes, less what its caveats withhold
     chosen: list[dict[str, Any]]       # groove claims about it, a person's first
 
 
@@ -394,7 +402,7 @@ def _chosen_loop(part: _Part, every: list[Bar], bars: list[Bar], grid: Grid,
         payload = claim["payload"]
         there = every[payload["start_bar"]:payload["start_bar"] + payload["bars"]]
         low, high = there[0].start, there[-1].end
-        inside = [n for n in part.claim["payload"]["notes"] if low - (high - low) <= n["onset_sample"] < high]
+        inside = [n for n in part.notes if low - (high - low) <= n["onset_sample"] < high]
         figure = _figure(_laid(_heard(inside, there), grid, there), 0, len(there))
         shape = _shape(there, 0, len(there))
         found = _returns(laid, bars, figure, shape)[0] if figure and shape is not None else []
@@ -407,7 +415,7 @@ def _groove(part: _Part, every: list[Bar], bars: list[Bar], names: tuple[str, ..
     payload = part.claim["payload"]
     # The beat before the stretch is offered too: a note a hair early is its first.
     early = (bars[0].end - bars[0].start) // 4
-    near = [n for n in payload["notes"] if bars[0].start - early <= n["onset_sample"] < bars[-1].end]
+    near = [n for n in part.notes if bars[0].start - early <= n["onset_sample"] < bars[-1].end]
     heard = _heard(near, bars)
     grid, tells = _grid(heard)
     laid = _laid(heard, grid, bars)
@@ -421,8 +429,7 @@ def _groove(part: _Part, every: list[Bar], bars: list[Bar], names: tuple[str, ..
         found, claim, select = _loop(laid, bars), None, "highest"
         count, starts = found if found is not None else (len(bars), [0])
     answer = {
-        "notes_claim": {"id": part.claim.get("id", part.claim.get("object_id")),
-                        "revision_id": part.claim["revision_id"]},
+        "notes_claim": _pin_of(part.claim),
         "part": payload["part"], "from": _origin(part.claim), "agent": part.claim.get("agent"),
         "bars": count, "bar_lengths": [rules._length(bar.length) for bar in bars[starts[0]:starts[0] + count]],
         "loop": len(starts) > 1 or claim is not None,
@@ -433,31 +440,36 @@ def _groove(part: _Part, every: list[Bar], bars: list[Bar], names: tuple[str, ..
     if "played_by" in payload:
         answer["played_by"] = payload["played_by"]
     if claim is not None:
-        answer["groove_claim"] = {"id": claim.get("id", claim.get("object_id")), "revision_id": claim["revision_id"]}
+        answer["groove_claim"] = _pin_of(claim)
         if "label" in claim["payload"]:
             answer["label"] = claim["payload"]["label"]
     return answer
 
 
 def _parts(world: list[dict[str, Any]], source: dict[str, str], stream: dict[str, Any], meter: dict[str, Any],
-           layer: int) -> tuple[dict[str, list[_Part]], int]:
-    """The parts of this recording by track, and how many arrangements were
-    left out: a document that rewrites the song for one instrument does not
-    say what that instrument plays here."""
+           layer: int) -> tuple[dict[str, list[_Part]], int, list[dict[str, Any]]]:
+    """The parts of this recording by track; how many arrangements were left
+    out, since a document that rewrites the song for one instrument does not
+    say what that instrument plays here; and the groove claims whose bars
+    cannot be found, or were not read (`world/caveats.py`)."""
     heads = [r for r in world if r.get("head", True)]
     grooves = [r for r in heads if _contract(r) == rules.GROOVE and _about(r, source)]
     by_track: dict[str, list[_Part]] = {name: [] for name in rules.TRACKS}
-    arrangements = 0
+    arrangements, lost = 0, []
     for claim in heads:
         if _contract(claim) not in NOTES or not _about(claim, source):
             continue
         try:
-            rules.check_notes(_plain(claim), _plain(stream), version=_contract(claim)[1])
-            chosen = [g for g in grooves if _refs(g, "notes")[0]["revision_id"] == claim["revision_id"]
+            with noting() as caveats:
+                rules.check_notes(_plain(claim), _plain(stream), version=_contract(claim)[1])
+            named = [g for g in grooves if _refs(g, "notes")[0]["revision_id"] == claim["revision_id"]
                       and _refs(g, "meter")[0]["revision_id"] == meter["revision_id"]
                       and g["payload"].get("layer", 0) == layer]
-            for groove in chosen:
-                rules.check_groove(_plain(groove), _plain(stream), _plain(claim), _plain(meter))
+            chosen = []
+            for groove in named:
+                with noting() as wrong:
+                    rules.check_groove(_plain(groove), _plain(stream), _plain(claim), _plain(meter))
+                (lost if any(c.get("withholds") in ("figure", "notes") for c in wrong) else chosen).append(groove)
         except (ValueError, KeyError, TypeError, IndexError) as error:
             raise _bad(f"a record the view reads is malformed: {error}") from None
         if claim["payload"].get("arrangement"):
@@ -465,10 +477,11 @@ def _parts(world: list[dict[str, Any]], source: dict[str, str], stream: dict[str
             continue
         chosen.sort(key=lambda g: (ORDER.index(_origin(g)), g["revision_id"]))
         by_track[track_of(claim["payload"])].append(
-            _Part(claim, rules.notes_range(claim, stream["payload"]["sample_count"]), chosen))
+            _Part(claim, rules.notes_range(claim, stream["payload"]["sample_count"]),
+                  rules.as_read(claim["payload"]["notes"], caveats), chosen))
     for parts in by_track.values():
         parts.sort(key=lambda p: (ORDER.index(_origin(p.claim)), p.claim["payload"]["part"], p.claim["revision_id"]))
-    return by_track, arrangements
+    return by_track, arrangements, lost
 
 
 def grooves(world: list[dict[str, Any]], subject: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
@@ -491,7 +504,7 @@ def grooves(world: list[dict[str, Any]], subject: dict[str, Any], params: dict[s
                      for span in spans_claim["payload"]["spans"]]
     else:
         stretches = subject.get("spans") or [{"start_sample": every[0].start, "end_sample": every[-1].end}]
-    by_track, arrangements = _parts(world, source, stream, meter, params["layer"])
+    by_track, arrangements, lost = _parts(world, source, stream, meter, params["layer"])
     names = key_pitch_names(params["key"])
     answered = []
     for stretch in stretches:
@@ -504,12 +517,13 @@ def grooves(world: list[dict[str, Any]], subject: dict[str, Any], params: dict[s
         for name, parts in by_track.items():
             here = [p for p in parts if p.range[0] < high and p.range[1] > low]
             unread = _unread(here, low, high)
-            sounding = [p for p in here if any(low <= n["onset_sample"] < high for n in p.claim["payload"]["notes"])]
+            sounding = [p for p in here if any(low <= n["onset_sample"] < high for n in p.notes)]
             found = [g for g in (_groove(p, every, bars, names) for p in sounding) if g] if bars else []
             tracks.append({"track": name, "status": "read" if sounding else "not_read" if unread else "silent",
                            "grooves": found, "unread": unread})
         answered.append({**stretch, "bars": len(bars), "tracks": tracks})
     return {"sample_rate": stream["payload"]["sample_rate"], "stretches": answered, "arrangements_left_out": arrangements,
+            **({"groove_claims_left_out": [_pin_of(g) for g in lost]} if lost else {}),
             "rule": "the 1, 2 or 4 bar loop with the most in common over its returns, else the whole stretch"}
 
 

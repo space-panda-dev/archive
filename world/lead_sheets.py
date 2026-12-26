@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Iterator
 
 LEAD_SHEET = ("archive.claim/lead_sheet", "1")
 LEAD_SHEET_V2 = ("archive.claim/lead_sheet", "2")
@@ -46,6 +46,7 @@ SONG_OCCURRENCE = ("archive.claim/song_occurrence", "2")
 JUDGMENT = ("archive.assessment/judgment", "1")
 
 # The contracts of the other 0.0.10 records, by the names those records define.
+from world.caveats import judged                          # noqa: E402  ADR 0145
 from world.exports import ExportError, export_key                 # noqa: E402  ADR 0089
 from world.documents import TIMED_LYRICS                     # noqa: E402  ADR 0085
 from world.form import FORM, FORM_SPANS, METER_LAYERS_V2     # noqa: E402  ADR 0083 (meter v2 shared with 0079)
@@ -252,8 +253,9 @@ def check_lead_sheet(claim: dict[str, Any], targets: dict[str, dict[str, Any]],
             _check_input_subject(target, work, source, f"{where} {role} {index}")
             if role == "melody" and tuple(target.get("contract", ())) == MELODY_V2 and is_sketch(target.get("payload")):
                 # A lead sheet is a finished chart (E.3); a sketch is shown beside it.
-                raise LeadSheetError(f"{where} melody {index} is a sketch (an item has no duration), "
-                                     f"which a lead sheet never pins")
+                with judged("sketch", ""):
+                    raise LeadSheetError(f"{where} melody {index} is a sketch (an item has no duration), "
+                                         f"which a lead sheet never pins")
     if by_role["lyrics"]:
         _artifact(targets, by_role["lyrics"][0], f"{where} lyrics")
     for index, ref in enumerate(by_role["lyric_timing"]):
@@ -315,13 +317,21 @@ def _check_words_on_shown_notes(by_role, targets, where: str) -> None:
             selected |= {span.get("notes") for span in target["payload"].get("spans", []) if isinstance(span, dict)}
     for index, ref in enumerate(by_role["lyric_timing"]):
         payload = targets[ref["revision_id"]].get("payload")
-        for line in payload.get("lines", []) if isinstance(payload, dict) else []:
-            for word in line.get("words", []) if isinstance(line, dict) else []:
-                for syllable in word.get("syllables", []) if isinstance(word, dict) else []:
-                    carried = syllable.get("carried_by") if isinstance(syllable, dict) else None
-                    if isinstance(carried, dict) and carried.get("notes") not in selected:
-                        raise LeadSheetError(f"{where} lyric_timing {index} carries words on notes "
-                                             f"{carried.get('notes')}, which no pinned melody spans claim selects")
+        with judged("word_placement", ""):
+            for notes in _carrying_notes(payload):
+                if notes not in selected:
+                    raise LeadSheetError(f"{where} lyric_timing {index} carries words on notes {notes}, "
+                                         f"which no pinned melody spans claim selects")
+
+
+def _carrying_notes(payload: Any) -> Iterator[Any]:
+    """The notes revision each syllable of a timed lyrics claim names."""
+    for line in payload.get("lines", []) if isinstance(payload, dict) else []:
+        for word in line.get("words", []) if isinstance(line, dict) else []:
+            for syllable in word.get("syllables", []) if isinstance(word, dict) else []:
+                carried = syllable.get("carried_by") if isinstance(syllable, dict) else None
+                if isinstance(carried, dict):
+                    yield carried.get("notes")
 
 
 def _check_adoption(by_role, targets, agent: str, kind: str, where: str) -> None:
