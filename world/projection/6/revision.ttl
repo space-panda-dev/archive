@@ -722,10 +722,11 @@ wsh:JudgedSpan a sh:NodeShape ;
   sh:property [ sh:path arch:start_sample ; sh:maxCount 1 ; sh:datatype xsd:integer ] .
 
 wsh:KeyReadings a sh:NodeShape ;
-  rdfs:comment "One key reading, ranked: rdf:value is its rank in the asserter's order from 0. A key has a collection, and optionally a tonic, a mode, and its own spelling; no key has arch:no_key; a text-only reading has only its text." ;
+  rdfs:comment "One key reading, ranked: rdf:value is its rank in the asserter's order from 0. A key has a collection, and optionally a tonic, a mode, and its own spelling; since key_sequence 2 a reading may have only a tonic and arch:key_third (revision 10); no key has arch:no_key; a text-only reading has only its text." ;
   sh:targetObjectsOf arch:key_readings ;
   sh:closed true ;
   sh:property [ sh:path rdf:value ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:integer ] ;
+  sh:property [ sh:path arch:key_third ; sh:maxCount 1 ; sh:in ( "major" "minor" ) ] ;
   sh:property [ sh:path arch:mode_name ; sh:maxCount 1 ; sh:datatype xsd:string ] ;
   sh:property [ sh:path arch:no_key ; sh:maxCount 1 ; sh:datatype xsd:boolean ] ;
   sh:property [ sh:path arch:pitch_collection ; sh:maxCount 12 ; sh:datatype xsd:integer ] ;

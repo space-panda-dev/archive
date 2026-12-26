@@ -2091,6 +2091,47 @@
      ]
     }
    ]
+  },
+  {
+   "name": "world 0.0.13: a person's key for a song",
+   "command": "admit",
+   "records": [
+    {
+     "key": "w-key-person",
+     "namespace": "archive.claim/key_sequence",
+     "name": "world-w-key-person",
+     "shape": "claim",
+     "contracts": [
+      {
+       "id": "archive.claim/key_sequence",
+       "version": "2"
+      }
+     ],
+     "payload": {
+      "regions": [
+       {
+        "readings": [
+         {
+          "tonic": 11,
+          "third": "minor",
+          "text": "B minor"
+         }
+        ]
+       }
+      ]
+     },
+     "refs": [
+      {
+       "role": "work",
+       "pin": "work-a"
+      },
+      {
+       "role": "corrects",
+       "pin": "w-key-sequence"
+      }
+     ]
+    }
+   ]
   }
  ]
 }

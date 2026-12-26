@@ -75,6 +75,7 @@ MEMBER_CONTRACTS = frozenset({
     ("archive.claim/meter_layers", "2"),           # ADR 0083
     ("archive.claim/key_regions", "1"),            # ADR 0080
     ("archive.claim/key_sequence", "1"),           # ADR 0080
+    ("archive.claim/key_sequence", "2"),           # ADR 0140
     ("archive.claim/tuning", "1"),                 # ADR 0080
     ("archive.claim/form", "1"),                   # ADR 0083
     ("archive.claim/form_spans", "1"),             # ADR 0083

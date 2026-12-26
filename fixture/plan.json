@@ -735,6 +735,16 @@
          "refs": [{"role": "author", "pin": "operator"}, {"role": "authorizer", "pin": "operator"}, {"role": "destroys", "pin": "take-d"},
                   {"role": "transition_predecessor", "pin": "retire-v2"}]}
       ]
+    },
+    {
+      "name": "a person's key for a song",
+      "command": "admit",
+      "records": [
+        {"key": "key-person", "namespace": "archive.claim/key_sequence", "name": "fixture-key-person", "shape": "claim",
+         "contracts": [{"id": "archive.claim/key_sequence", "version": "2"}],
+         "payload": {"regions": [{"readings": [{"tonic": 11, "third": "minor", "text": "B minor"}]}]},
+         "refs": [{"role": "work", "pin": "work-a"}]}
+      ]
     }
   ]
 }

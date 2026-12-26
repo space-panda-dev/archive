@@ -1,11 +1,11 @@
-"""Key regions, key sequences, and tuning (ADR 0080): payload rules, the
+"""Key regions, key sequences, and tuning (ADRs 0080, 0140): payload rules, the
 spelling a key gives pitch classes, the tuning grid in force at a sample, and
 the lossy JAMS `key_mode` view.
 
 The three contracts, `archive.claim/key_regions`, `archive.claim/key_sequence`,
 and `archive.claim/tuning`, each version 1, are decided by ADR 0080 for
-specification 0.0.10. No release installs them yet, so Door cannot admit
-them; this module holds their rules as World would re-check them, so an
+specification 0.0.10, and version 2 of the key sequence by ADR 0140 for
+0.0.13. This module holds their rules as World re-checks them, so an
 importer or extractor can check a proposal first. It uses only the standard
 library and the shared helpers of `world/harmony.py` (ADR 0077), whose
 reference and span rules these contracts repeat.
@@ -53,12 +53,14 @@ from world.harmony import (
 
 KEY_REGIONS = ("archive.claim/key_regions", "1")
 KEY_SEQUENCE = ("archive.claim/key_sequence", "1")
+KEY_SEQUENCE_2 = ("archive.claim/key_sequence", "2")  # ADR 0140
 TUNING = ("archive.claim/tuning", "1")
 
 MAX_REGIONS = 1000
 MAX_DRIFT = 10000
 MAX_MODE = 100
 SPAN_ENDS = ("asserted", "held")
+THIRDS = ("major", "minor")
 
 # The modes whose name fixes the collection on the tonic. A mode named
 # otherwise ("blues", a raga's name) is the asserter's text, unchecked.
@@ -99,7 +101,7 @@ KEY_SEQUENCE_ROLES = {
     "run": (0, 1),             # derivation_run v1, when a tool read the document
     "chord_sequence": (0, 1),  # chord_sequence v1 or v2 whose entries the regions range over
     "form": (0, 1),            # the form claim (ADR 0083) whose sections the regions range over
-    "corrects": (0, 8),        # key_sequence v1 claims this one corrects
+    "corrects": (0, 8),        # key_sequence claims this one corrects; v1 only for a v1
     "derived_from": (0, 8),    # claims the keys were read from (ADR 0079's role)
 }
 
@@ -142,13 +144,15 @@ def pitch_name_class(name: str) -> int:
 
 
 @_wrapped
-def check_key_reading(reading: Any, weighted: bool, where: str = "key reading") -> str:
-    """Check one key reading; return its form: `key`, `no_key`, or `text`.
+def check_key_reading(reading: Any, weighted: bool, where: str = "key reading", thirds: bool = False) -> str:
+    """Check one key reading; return its form: `key`, `third`, `no_key`, or `text`.
 
     A key is a `collection` of pitch classes, an optional `tonic` among them,
     an optional `mode` (which needs a tonic), and an optional `spelling`, the
     asserter's name for each class of the collection in the same order. A
-    mode named in MODES must name the collection on that tonic."""
+    mode named in MODES must name the collection on that tonic. A tonic and
+    `third` alone, which names no other notes, is a reading only where
+    `thirds` allows it (key sequence version 2, ADR 0140)."""
     if not isinstance(reading, dict):
         raise TonalityError(f"{where} must be an object")
     if weighted != ("weight" in reading):
@@ -163,6 +167,12 @@ def check_key_reading(reading: Any, weighted: bool, where: str = "key reading") 
         if reading["no_key"] is not True:
             raise TonalityError(f"{where} no_key must be true")
         return "no_key"
+    if thirds and "third" in reading:
+        _closed(reading, {"tonic", "third"}, common, where)
+        _int(reading["tonic"], f"{where} tonic", 0, 11)
+        if reading["third"] not in THIRDS:
+            raise TonalityError(f"{where} third must be major or minor")
+        return "third"
     if "collection" not in reading:
         _closed(reading, {"text"}, {"weight"}, where)
         return "text"
@@ -187,10 +197,10 @@ def check_key_reading(reading: Any, weighted: bool, where: str = "key reading") 
     return "key"
 
 
-def _check_readings(value: Any, weighted: bool, where: str) -> list[dict[str, Any]]:
+def _check_readings(value: Any, weighted: bool, where: str, thirds: bool = False) -> list[dict[str, Any]]:
     readings = _list(value, f"{where} readings", 1, MAX_READINGS)
     for number, reading in enumerate(readings):
-        check_key_reading(reading, weighted, f"{where} reading {number}")
+        check_key_reading(reading, weighted, f"{where} reading {number}", thirds)
     if len({_canonical(reading) for reading in readings}) != len(readings):
         raise TonalityError(f"{where} repeats a reading")
     return readings
@@ -209,14 +219,15 @@ def _check_scale(payload: dict[str, Any], where: str) -> bool:
 
 @_wrapped
 def check_key_sequence(claim: dict[str, Any], chord_sequence_claim: dict[str, Any] | None = None,
-                       section_count: int | None = None) -> list[dict[str, Any]]:
-    """Check an `archive.claim/key_sequence` version 1 claim: keys over a
+                       section_count: int | None = None, version: str = "1") -> list[dict[str, Any]]:
+    """Check an `archive.claim/key_sequence` version 1 or 2 claim: keys over a
     Work or a document, in written order, with no times. Its subject is a
     `work`, a `document`, or both. Regions range over the entries of a pinned
     `chord_sequence` or the sections of a pinned `form` claim (ADR 0083) by
     `first` and `last` index; with neither pinned they are in order only.
     Pass the pinned chord sequence claim, or the form's number of sections,
-    to bound the indices. Returns the regions; raises TonalityError."""
+    to bound the indices. Version 2 also allows a reading of a tonic and its
+    third alone (ADR 0140). Returns the regions; raises TonalityError."""
     where = "key sequence"
     record = _closed(claim, {"payload", "refs"}, {"revision_id", "agent"}, where)
     by_role = _refs_by_role(record["refs"], KEY_SEQUENCE_ROLES, where)
@@ -260,7 +271,7 @@ def check_key_sequence(claim: dict[str, Any], chord_sequence_claim: dict[str, An
             if line < previous_line:
                 raise TonalityError(f"{at} is located before the region before it")
             previous_line = line
-        _check_readings(region["readings"], weighted, at)
+        _check_readings(region["readings"], weighted, at, version == "2")
     return regions
 
 

@@ -1,6 +1,6 @@
 {
-  "targetSpecification": "0.0.12",
-  "targetReleaseDigest": "8f7fbb0b7b02147758d33a0a1b0e0186bde368c49f8969fb240358b5b357de51",
+  "targetSpecification": "0.0.13",
+  "targetReleaseDigest": "8d98957a7063997ee3fc7b16839e348b0ade61189e7ff98b67a57786bcb7538b",
   "targetContracts": [
     {
       "id": "archive.assessment/judgment",
@@ -131,6 +131,11 @@
       "id": "archive.claim/key_sequence",
       "version": "1",
       "digest": "2857b82a1dfe48685375035137d6f0d8cb225e821719828acedf41022bd8b352"
+    },
+    {
+      "id": "archive.claim/key_sequence",
+      "version": "2",
+      "digest": "196441c20d7f2449a458498489c0d389e5fd9bd9f9240e4fe393d40aaadc3d7b"
     },
     {
       "id": "archive.claim/lead_sheet",

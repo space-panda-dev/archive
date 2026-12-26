@@ -239,6 +239,22 @@ class KeySequences(unittest.TestCase):
         with self.assertRaises(TonalityError):
             check_key_sequence(claim, section_count=3)
 
+    def test_a_tonic_and_its_third_alone_is_version_2s(self):
+        said = {"tonic": B, "third": "minor"}
+        claim = sequence_claim([{"readings": [said]}])
+        self.assertEqual(len(check_key_sequence(claim, version="2")), 1)
+        with self.assertRaises(TonalityError):
+            check_key_sequence(claim)
+        check_key_sequence(sequence_claim([{"readings": [key(Bb, "major"), {**said, "text": "Bm"}]}]), version="2")
+        for name, reading in {
+            "no tonic": {"third": "minor"}, "no third": {"tonic": B}, "not a third": {"tonic": B, "third": "dorian"},
+            "with a mode": {**said, "mode": "dorian"}, "with notes": {**said, "collection": [2, 6, 11]},
+            "with a spelling": {**said, "spelling": ["B"]}, "tonic out of range": {"tonic": 12, "third": "minor"},
+            "weight without a scale": {**said, "weight": "1"},
+        }.items():
+            with self.subTest(name), self.assertRaises(TonalityError):
+                check_key_sequence(sequence_claim([{"readings": [reading]}]), version="2")
+
     def test_from_a_document_alone(self):
         claim = {"payload": {"regions": [{"readings": [{"text": "Key: F#m"}], "locator": {"line": 1}}],
                              "document_url": "https://example.org/chart.txt"},
