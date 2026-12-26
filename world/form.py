@@ -57,6 +57,7 @@ from fractions import Fraction
 from itertools import combinations
 from typing import Any, Callable
 
+from world.caveats import judged, pinned, remark
 from world.harmony import (
     LAYER_ROLES,
     MAX_BARS,
@@ -73,7 +74,9 @@ from world.harmony import (
     _check_bar,
     _check_beat_layer,
     _check_denominator,
+    _check_grouping,
     _check_modulation,
+    _check_modulation_order,
     _check_span_bounds,
     _check_stream,
     _closed,
@@ -291,8 +294,9 @@ def _check_form(claim: dict[str, Any], v2: bool, own_words: bool = False) -> lis
             if not has_document:
                 raise FormError(f"{at} has a locator but the claim pins no document")
             located = _one_locator(section["locator"], {"line", "bar"}, at)
-            if previous is not None and (located[0] != previous[0] or located[1] < previous[1]):
-                raise FormError(f"{at} is located by another kind of locator, or before the section before it")
+            with judged("order", f"/sections/{index}/locator"):
+                if previous is not None and (located[0] != previous[0] or located[1] < previous[1]):
+                    raise FormError(f"{at} is located by another kind of locator, or before the section before it")
             previous = located
     repeats = _check_repeats(payload.get("repeats", []), len(sections), where, v2, 1 if own_words else 2)
     _check_jumps(payload.get("jumps", []), len(sections), repeats, where, own_words)
@@ -318,10 +322,12 @@ def _check_repeats(value: Any, count: int, where: str, v2: bool = False, fewest:
             _text(repeat["instruction"], f"{at} instruction", MAX_INSTRUCTION)
         if "times" in repeat:
             times = _int(repeat["times"], f"{at} times", fewest, MAX_PASS)
-            if "endings" in repeat:
-                _check_endings(repeat["endings"], first, last, times, at, fewest)
-        elif "endings" in repeat:
-            _check_open_endings(repeat["endings"], first, last, at)
+        if "endings" in repeat:
+            with judged("repeats", f"/repeats/{index}/endings"):
+                if "times" in repeat:
+                    _check_endings(repeat["endings"], first, last, times, at, fewest)
+                else:
+                    _check_open_endings(repeat["endings"], first, last, at)
         ranges.append((first, -last))
     if ranges != sorted(set(ranges)):
         raise FormError(f"{where} repeats must be distinct and in order of first section, outer before inner")
@@ -334,8 +340,9 @@ def _check_repeats(value: Any, count: int, where: str, v2: bool = False, fewest:
         for inner in repeats:
             if inner is outer or not (outer["first"] <= inner["first"] and inner["last"] <= outer["last"]):
                 continue
-            if not any(low <= inner["first"] and inner["last"] <= high for low, high in parts):
-                raise FormError(f"{where} has a repeat across the body and an ending of another")
+            with judged("repeats", "/repeats"):
+                if not any(low <= inner["first"] and inner["last"] <= high for low, high in parts):
+                    raise FormError(f"{where} has a repeat across the body and an ending of another")
     return repeats
 
 
@@ -409,6 +416,15 @@ def _check_open_endings(value: Any, first: int, last: int, where: str) -> None:
         raise FormError(f"{where} endings name a pass twice")
 
 
+def check_followed(payload: dict[str, Any]) -> None:
+    """Raise FormError unless a form's repeats, endings and jumps can be
+    followed, strictly and whatever its version: World shows a form that
+    cannot be, and gives no order for it (ADR 0145)."""
+    count = len(payload["sections"])
+    repeats = _check_repeats(payload.get("repeats", []), count, "form", True, 1)
+    _check_jumps(payload.get("jumps", []), count, repeats, "form", True)
+
+
 def _is_open(repeat: dict[str, Any]) -> bool:
     return "times" not in repeat
 
@@ -448,8 +464,11 @@ def _check_jumps(value: Any, count: int, repeats: list[dict[str, Any]], where: s
             for key in ("kind", "then"):
                 _text(jump[key], f"{at} {key}", MAX_LABEL)
             if not _known_jump(jump):
-                for key in {"after", "to", "fine", "coda_from", "coda"} & set(jump):
-                    _int(jump[key], f"{at} {key}", 0, count - 1)
+                with judged("jump", f"/jumps/{index}"):
+                    for key in sorted({"after", "to", "fine", "coda_from", "coda"} & set(jump)):
+                        _int(jump[key], f"{at} {key}", 0, count - 1)
+                remark("jump_words", f"/jumps/{index}",
+                       f"{at} is {jump['kind']!r} then {jump['then']!r}, which this reader cannot follow")
                 afters.append(jump["after"])
                 continue
         if not isinstance(jump, dict) or jump.get("kind") not in JUMP_KINDS or jump.get("then") not in JUMP_ENDS:
@@ -457,24 +476,33 @@ def _check_jumps(value: Any, count: int, repeats: list[dict[str, Any]], where: s
         required = {"after", "kind", "then"} | ({"to"} if jump["kind"] == "dal_segno" else set())
         required |= {"fine": {"fine"}, "coda": {"coda_from", "coda"}, "end": set()}[jump["then"]]
         _closed(jump, required, {"repeats_on_return"}, at)
-        after = _int(jump["after"], f"{at} after", 0, count - 1)
-        start = _int(jump["to"], f"{at} to", 0, after) if "to" in jump else 0
+        for key in ("after", "to", "fine", "coda_from", "coda"):
+            if key in jump:
+                _int(jump[key], f"{at} {key}", 0)
         if "repeats_on_return" in jump and not isinstance(jump["repeats_on_return"], bool):
             raise FormError(f"{at} repeats_on_return must be true or false")
-        if "fine" in jump:
-            _int(jump["fine"], f"{at} fine", start, count - 1)
-        if "coda" in jump:
-            coda_from = _int(jump["coda_from"], f"{at} coda_from", start, count - 2)
-            coda = _int(jump["coda"], f"{at} coda", max(after, coda_from) + 1, count - 1)
-            landings = (start, coda)
-        else:
-            landings = (start,)
-        for landing in landings:
-            if any(_inside(landing, repeat) for repeat in repeats):
-                raise FormError(f"{at} lands inside a repeat rather than at its first section")
-        afters.append(after)
-    if afters != sorted(set(afters)):
-        raise FormError(f"{where} jumps must be at distinct sections, in written order")
+        afters.append(jump["after"])
+        with judged("jump", f"/jumps/{index}"):
+            _check_landings(jump, count, repeats, at)
+    with judged("jump", "/jumps"):
+        if afters != sorted(set(afters)):
+            raise FormError(f"{where} jumps must be at distinct sections, in written order")
+
+
+def _check_landings(jump: dict[str, Any], count: int, repeats: list[dict[str, Any]], at: str) -> None:
+    """That a jump in the usual words lands on sections the form has, in an
+    order that can be played, and never inside a repeat."""
+    after = _int(jump["after"], f"{at} after", 0, count - 1)
+    start = _int(jump["to"], f"{at} to", 0, after) if "to" in jump else 0
+    if "fine" in jump:
+        _int(jump["fine"], f"{at} fine", start, count - 1)
+    landings = [start]
+    if "coda" in jump:
+        coda_from = _int(jump["coda_from"], f"{at} coda_from", start, count - 2)
+        landings.append(_int(jump["coda"], f"{at} coda", max(after, coda_from) + 1, count - 1))
+    for landing in landings:
+        if any(_inside(landing, repeat) for repeat in repeats):
+            raise FormError(f"{at} lands inside a repeat rather than at its first section")
 
 
 def _passes(repeat: dict[str, Any], take: bool, final: bool) -> list[tuple[dict[str, Any] | None, bool, bool]]:
@@ -542,9 +570,11 @@ def form_order(payload: dict[str, Any], *, marked: bool = False) -> list[Any]:
     repeat is played once with its last ending unless the jump says
     `repeats_on_return`. An open repeat (form version 2) is listed as its
     shape (see `_passes`). With `marked`, each entry is a pair (section,
-    open): whether it is played in a pass marked open. A view of a checked
-    payload of a form, never stored. A version 3 jump in words this reader does
-    not know raises FormError: it gives no order rather than a guessed one."""
+    open): whether it is played in a pass marked open. A view of a form's
+    payload, never stored. A form that cannot be followed, or a version 3 jump
+    in words this reader does not know, raises FormError: it gives no order
+    rather than a guessed one."""
+    check_followed(payload)
     sections = payload["sections"]
     repeats = payload.get("repeats", [])
     jumps = {jump["after"]: jump for jump in payload.get("jumps", [])}
@@ -626,7 +656,8 @@ def _check_form_spans(claim: dict[str, Any], stream_claim: dict[str, Any],
     sections = repeats = None
     if placed and form_claim is not None:
         _pinned(form_claim, by_role["form"][0], where, "form")
-        sections = _check_form(form_claim, v2, own_words)
+        with pinned():
+            sections = _check_form(form_claim, v2, own_words)
         repeats = form_claim["payload"].get("repeats", [])
     previous_end = 0
     extra = {"passes", "return"} if v2 else set()
@@ -640,7 +671,11 @@ def _check_form_spans(claim: dict[str, Any], stream_claim: dict[str, Any],
                 raise FormError(f"{at} names a form section but the claim pins no form")
             number = _int(span["section"], f"{at} section", 0, None if sections is None else len(sections) - 1)
             if v2:
-                _check_passes(span, number, repeats, at)
+                # Only stated when true, as Door's bundle says (`return` is const true).
+                if "return" in span and span["return"] is not True:
+                    raise FormError(f"{at} return, when given, must be true")
+                with judged("passes", f"/spans/{index}"):
+                    _check_passes(span, number, repeats, at)
         elif "label" not in span:
             raise FormError(f"{at} needs a label or a form section")
         elif extra & set(span):
@@ -667,9 +702,6 @@ def enclosing(repeats: list[dict[str, Any]], section: int) -> list[int]:
 def _check_passes(span: dict[str, Any], section: int, repeats: list[dict[str, Any]] | None, where: str) -> None:
     """A span's passes: one positive integer per repeat around its section,
     each within a fixed repeat's `times`; in an ending, a pass that takes it."""
-    # Only stated when true, as Door's bundle says (`return` is const true).
-    if "return" in span and span["return"] is not True:
-        raise FormError(f"{where} return, when given, must be true")
     if repeats is None:
         if "passes" in span:
             for number, item in enumerate(_list(span["passes"], f"{where} passes", 1, MAX_REPEATS)):
@@ -860,7 +892,8 @@ def _check_timed_meter(claim: dict[str, Any], stream_claim: dict[str, Any],
         _pinned(untimed_claim, by_role["meter"][0], where, "meter")
         if not is_untimed_meter(untimed_claim):
             raise FormError(f"{where} places a meter claim that is not untimed")
-        written = _check_untimed_meter(untimed_claim, None, None, version)
+        with pinned():
+            written = _check_untimed_meter(untimed_claim, None, None, version)
     layers = _list(payload["layers"], f"{where} layers", 1, MAX_LAYERS)
     for number, layer in enumerate(layers):
         at = f"{where} layer {number}"
@@ -877,17 +910,18 @@ def _check_timed_meter(claim: dict[str, Any], stream_claim: dict[str, Any],
             if not isinstance(bar, dict):
                 raise FormError(f"{bat} must be an object")
             plain = {key: value for key, value in bar.items() if key != "placed"}
-            previous_end = _check_bar(plain, previous_end, count, has_document, bat, version >= 4)
+            previous_end = _check_bar(plain, previous_end, count, has_document, bat, version >= 4,
+                                      f"/layers/{number}/bars/{index}")
             if "placed" in bar:
                 if not placed:
                     raise FormError(f"{bat} names a placed bar but the claim pins no meter claim")
-                _check_placed(bar, written, bat)
+                with judged("placed", f"/layers/{number}/bars/{index}/placed"):
+                    _check_placed(bar, written, bat)
     if version < 4:
         _check_roles(layers, where)
-    seen = [_check_modulation(link, layers, f"{where} modulation {index}", version >= 4)
+    seen = [_check_modulation(link, layers, f"{where} modulation {index}", version >= 4, f"/modulations/{index}")
             for index, link in enumerate(_list(payload.get("modulations", []), f"{where} modulations", 0, MAX_BARS))]
-    if seen != sorted(set(seen)):
-        raise FormError(f"{where} modulations must be distinct and in order of layer and bar")
+    _check_modulation_order(seen, where)
     return layers
 
 
@@ -917,10 +951,12 @@ def _check_untimed_meter(claim: dict[str, Any], form_claim: dict[str, Any] | Non
     sections = entries = None
     if by_role["form"] and form_claim is not None:
         _pinned(form_claim, by_role["form"][0], where, "form")
-        sections = _check_form(form_claim, version >= 3, version >= 4)
+        with pinned():
+            sections = _check_form(form_claim, version >= 3, version >= 4)
     if by_role["sequence"] and sequence_claim is not None:
         _pinned(sequence_claim, by_role["sequence"][0], where, "sequence")
-        entries = check_chord_sequence_v2(sequence_claim)
+        with pinned():
+            entries = check_chord_sequence_v2(sequence_claim)
     layers = _list(payload["layers"], f"{where} layers", 1, MAX_LAYERS)
     for number, layer in enumerate(layers):
         at = f"{where} layer {number}"
@@ -928,39 +964,33 @@ def _check_untimed_meter(claim: dict[str, Any], form_claim: dict[str, Any] | Non
         _closed(layer, {"bars"}, {"label", "role"}, f"{at} (an untimed layer holds bars, never beats)")
         last_section, last_entry, last_locator = 0, 0, 0
         for index, bar in enumerate(_list(layer["bars"], f"{at} bars", 1, MAX_BARS)):
-            bat = f"{at} bar {index}"
+            bat, here = f"{at} bar {index}", f"/layers/{number}/bars/{index}"
             _closed(bar, {"numerator", "denominator"},
                     {"grouping", "locator", "section", "chords"} | ({"directions"} if version >= 3 else set()), bat)
-            length = _check_signature(bar, bat, version >= 4)
+            length = _check_signature(bar, bat, version >= 4, here)
             if "locator" in bar:
                 if not has_document:
                     raise FormError(f"{bat} has a locator but the claim pins no document")
                 locator = _closed(bar["locator"], {"bar"}, set(), f"{bat} locator")
-                last_locator = _rising(_int(locator["bar"], f"{bat} locator bar", 1), last_locator, bat, "document bar")
+                last_locator = _rising(_int(locator["bar"], f"{bat} locator bar", 1), last_locator, bat, "document bar",
+                                       here + "/locator")
             if "section" in bar:
                 if not by_role["form"]:
                     raise FormError(f"{bat} names a form section but the claim pins no form")
                 section = _int(bar["section"], f"{bat} section", 0, None if sections is None else len(sections) - 1)
-                last_section = _rising(section, last_section, bat, "section")
+                last_section = _rising(section, last_section, bat, "section", here + "/section")
             if "chords" in bar:
                 if not by_role["sequence"]:
                     raise FormError(f"{bat} holds chord entries but the claim pins no sequence")
-                last_entry = _check_chords(bar["chords"], length, entries, last_entry, bat)
+                last_entry = _check_chords(bar["chords"], length, entries, last_entry, bat, here)
             if "directions" in bar:
                 check_directions(bar["directions"], f"{bat} directions", version >= 4)
     if version < 4:
         _check_roles(layers, where)
-    seen = []
-    for index, link in enumerate(_list(payload.get("modulations", []), f"{where} modulations", 0, MAX_BARS)):
-        at = f"{where} modulation {index}"
-        plain = dict(link) if isinstance(link, dict) else link
-        layer = _int(plain.get("layer") if isinstance(plain, dict) else None, f"{at} layer", 0, len(layers) - 1)
-        # Untimed bars are adjacent by position: give the timed check samples that say so.
-        stand_in = [{"bars": [{"start_sample": i, "end_sample": i + 1} for i in range(len(l["bars"]))]}
-                    if i == layer else l for i, l in enumerate(layers)]
-        seen.append(_check_modulation(plain, stand_in, at, version >= 4))
-    if seen != sorted(set(seen)):
-        raise FormError(f"{where} modulations must be distinct and in order of layer and bar")
+    seen = [_check_modulation(link, layers, f"{where} modulation {index}", version >= 4, f"/modulations/{index}",
+                              timed=False)
+            for index, link in enumerate(_list(payload.get("modulations", []), f"{where} modulations", 0, MAX_BARS))]
+    _check_modulation_order(seen, where)
     return layers
 
 
@@ -995,29 +1025,26 @@ def check_directions(value: Any, where: str, unusual: bool = False) -> list[dict
     return directions
 
 
-def _rising(value: int, previous: int, where: str, what: str) -> int:
-    if value < previous:
-        raise FormError(f"{where} {what} goes back: bars are in written order")
+def _rising(value: int, previous: int, where: str, what: str, path: str) -> int:
+    with judged("order", path):
+        if value < previous:
+            raise FormError(f"{where} {what} goes back: bars are in written order")
     return value
 
 
-def _check_signature(bar: dict[str, Any], where: str, unusual: bool = False) -> Fraction:
+def _check_signature(bar: dict[str, Any], where: str, unusual: bool = False, path: str = "") -> Fraction:
     """A bar's numerator, denominator, and grouping, as version 1 states them.
     Returns the bar's length in whole notes."""
     most = MAX_COUNT if unusual else 64
     numerator = _int(bar["numerator"], f"{where} numerator", 1, most)
     _check_denominator(bar["denominator"], where, unusual)
     if "grouping" in bar:
-        grouping = _list(bar["grouping"], f"{where} grouping", 1, most)
-        for index, group in enumerate(grouping):
-            _int(group, f"{where} grouping[{index}]", 1)
-        if sum(grouping) != numerator:
-            raise FormError(f"{where} grouping does not add up to its numerator")
+        _check_grouping(bar, where, most, path)
     return Fraction(numerator, bar["denominator"])
 
 
 def _check_chords(value: Any, length: Fraction, entries: list[dict[str, Any]] | None,
-                  previous: int, where: str) -> int:
+                  previous: int, where: str, path: str) -> int:
     """The sequence entries that change in this bar, each `at` an offset from
     the downbeat (`count` notes of value 1/`unit`; absent, the downbeat),
     earlier than the bar's end and later than the one before. Entries never
@@ -1029,7 +1056,7 @@ def _check_chords(value: Any, length: Fraction, entries: list[dict[str, Any]] | 
         at = f"{where} chord {index}"
         _closed(chord, {"entry"}, {"at"}, at)
         entry = _int(chord["entry"], f"{at} entry", 0, None if entries is None else len(entries) - 1)
-        previous = _rising(entry, previous, at, "sequence entry")
+        previous = _rising(entry, previous, at, "sequence entry", f"{path}/chords/{index}")
         offset = Fraction(0)
         if "at" in chord:
             # ADR 0086's written length, the one definition, so a triplet offset is writable.
@@ -1037,10 +1064,11 @@ def _check_chords(value: Any, length: Fraction, entries: list[dict[str, Any]] | 
                 offset = note_length(chord["at"], f"{at} at", zero=True)
             except NotesError as error:
                 raise FormError(str(error)) from None
-        if offset >= length:
-            raise FormError(f"{at} falls at or after the end of its bar")
-        if last_offset is not None and offset <= last_offset:
-            raise FormError(f"{at} must fall after the chord before it")
+        with judged("chord_position", f"{path}/chords/{index}"):
+            if offset >= length:
+                raise FormError(f"{at} falls at or after the end of its bar")
+            if last_offset is not None and offset <= last_offset:
+                raise FormError(f"{at} must fall after the chord before it")
         last_offset = offset
     return previous
 

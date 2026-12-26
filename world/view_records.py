@@ -60,16 +60,18 @@ def records(projection: Any) -> list[dict[str, Any]]:
     `revision_id`, `id` (and `object_id`), `shape`, `contract` (the one it
     cites), `contracts`, `agent`, `at`, `payload`, `refs`, `supersedes`, an
     Entity's `kind`, `head` (false when another revision supersedes it), and,
-    for a claim World could not read, why, as `unread` (ADR 0142)."""
+    for a claim World could not read, why, as `unread` (ADR 0142), or for one
+    that does not add up, its `caveats` (ADR 0145)."""
     core, bundles = _contexts(projection)
     graph = projection.records_graph.value
     found: dict[str, dict[str, Any]] = {}
     for row in projection.store.query(f"""
-            SELECT ?r ?revision ?object ?shape ?agent ?at ?payload ?contracts ?unread WHERE {{ GRAPH <{graph}> {{
+            SELECT ?r ?revision ?object ?shape ?agent ?at ?payload ?contracts ?unread ?caveats WHERE {{ GRAPH <{graph}> {{
               ?r <{ARCH}revision_id> ?revision ; <{ARCH}object_id> ?object ; <{DCTERMS}type> ?shape ;
                  <{DCTERMS}creator> ?agent ; <{PROV}generatedAtTime> ?at ; <{ARCH}payload> ?payload .
               OPTIONAL {{ ?r <{ARCH}contracts> ?contracts }}
-              OPTIONAL {{ ?r <{ARCH}unread> ?unread }} }} }}"""):
+              OPTIONAL {{ ?r <{ARCH}unread> ?unread }}
+              OPTIONAL {{ ?r <{ARCH}caveats> ?caveats }} }} }}"""):
         contracts = json.loads(row["contracts"].value) if row["contracts"] is not None else []
         payload = json.loads(row["payload"].value)
         cited = [(c["id"], c["version"]) for c in contracts]
@@ -81,6 +83,8 @@ def records(projection: Any) -> list[dict[str, Any]]:
             record["kind"] = payload["kind"]
         if row["unread"] is not None:
             record["unread"] = row["unread"].value
+        if row["caveats"] is not None:
+            record["caveats"] = json.loads(row["caveats"].value)
         found[row["r"].value] = record
     links: dict[str, list[tuple[str, int, str, str, str | None]]] = {}
     for row in projection.store.query(f"""

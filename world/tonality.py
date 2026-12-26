@@ -23,6 +23,7 @@ import re
 from fractions import Fraction
 from typing import Any
 
+from world.caveats import judged, pinned
 from world.harmony import (
     CHORD_SEQUENCE,
     DECIMAL,
@@ -148,7 +149,7 @@ def pitch_name_class(name: str) -> int:
 
 @_wrapped
 def check_key_reading(reading: Any, weighted: bool, where: str = "key reading", thirds: bool = False,
-                      as_said: bool = False) -> str:
+                      as_said: bool = False, path: str = "") -> str:
     """Check one key reading; return its form: `key`, `third`, `no_key`, or `text`.
 
     A key is a `collection` of pitch classes, an optional `tonic` among them,
@@ -203,18 +204,19 @@ def check_key_reading(reading: Any, weighted: bool, where: str = "key reading", 
         for index, name in enumerate(_list(reading["spelling"], f"{where} spelling", 1, 12)):
             _text(name, f"{where} spelling[{index}]", MAX_SPELLED)
     elif "spelling" in reading:
-        names = _list(reading["spelling"], f"{where} spelling", len(collection), len(collection))
-        for index, (name, pc) in enumerate(zip(names, collection)):
-            if pitch_name_class(name) != pc:
-                raise TonalityError(f"{where} spelling[{index}] {name!r} does not sound pitch class {pc}")
+        with judged("spelling", f"{path}/spelling"):
+            names = _list(reading["spelling"], f"{where} spelling", len(collection), len(collection))
+            for index, (name, pc) in enumerate(zip(names, collection)):
+                if pitch_name_class(name) != pc:
+                    raise TonalityError(f"{where} spelling[{index}] {name!r} does not sound pitch class {pc}")
     return "key"
 
 
-def _check_readings(value: Any, weighted: bool, where: str, thirds: bool = False,
+def _check_readings(value: Any, weighted: bool, where: str, path: str, thirds: bool = False,
                     as_said: bool = False) -> list[dict[str, Any]]:
     readings = _list(value, f"{where} readings", 1, MAX_READINGS)
     for number, reading in enumerate(readings):
-        check_key_reading(reading, weighted, f"{where} reading {number}", thirds, as_said)
+        check_key_reading(reading, weighted, f"{where} reading {number}", thirds, as_said, f"{path}/readings/{number}")
     if len({_canonical(reading) for reading in readings}) != len(readings):
         raise TonalityError(f"{where} repeats a reading")
     return readings
@@ -255,7 +257,8 @@ def check_key_sequence(claim: dict[str, Any], chord_sequence_claim: dict[str, An
         if chord_sequence_claim.get("revision_id", by_role["chord_sequence"][0]["revision_id"]) \
                 != by_role["chord_sequence"][0]["revision_id"]:
             raise TonalityError(f"{where} was given a chord sequence other than the one it pins")
-        bound = len(check_chord_sequence_v2(chord_sequence_claim)) - 1
+        with pinned():
+            bound = len(check_chord_sequence_v2(chord_sequence_claim)) - 1
     if by_role["form"] and section_count is not None:
         bound = _int(section_count, f"{where} form section count", 1) - 1
     payload = _closed(record["payload"], {"regions"}, {"part", "weight_scale", "document_url"}, f"{where} payload")
@@ -285,7 +288,7 @@ def check_key_sequence(claim: dict[str, Any], chord_sequence_claim: dict[str, An
             if line < previous_line:
                 raise TonalityError(f"{at} is located before the region before it")
             previous_line = line
-        _check_readings(region["readings"], weighted, at, version != "1", version == "3")
+        _check_readings(region["readings"], weighted, at, f"/regions/{index}", version != "1", version == "3")
     return regions
 
 
@@ -329,7 +332,8 @@ def check_key_regions(claim: dict[str, Any], stream_claim: dict[str, Any],
         if sequence_claim.get("revision_id", by_role["sequence"][0]["revision_id"]) \
                 != by_role["sequence"][0]["revision_id"]:
             raise TonalityError(f"{where} was given a key sequence other than the one it pins")
-        placed = check_key_sequence(sequence_claim, version="1" if version == "1" else "3")
+        with pinned():
+            placed = check_key_sequence(sequence_claim, version="1" if version == "1" else "3")
     regions = _list(payload["regions"], f"{where} regions", 1, MAX_REGIONS)
     previous_end, held = 0, False
     for index, region in enumerate(regions):
@@ -345,7 +349,7 @@ def check_key_regions(claim: dict[str, Any], stream_claim: dict[str, Any],
         held = held or region.get("end") == "held"
         if "locator" in region:
             _check_locator(region["locator"], has_document, {"bar"}, at)
-        _check_readings(region["readings"], weighted, at, version == "2", version == "2")
+        _check_readings(region["readings"], weighted, at, f"/regions/{index}", version == "2", version == "2")
     if held != ("hold_rule" in payload):
         raise TonalityError(f"{where} states a hold_rule exactly when a region's end is held")
     if held:

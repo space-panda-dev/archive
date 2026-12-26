@@ -1,7 +1,8 @@
 # 0142. One claim World cannot read does not stop World
 
-Status: proposed (the operator chose the direction on 2026-12-26; merging this
-accepts it). It amends ADRs
+Status: proposed (amended by [0145](0145-show-what-does-not-add-up.md): a
+claim that only breaks a musical rule is shown, not set aside; the operator
+chose the direction on 2026-12-26; merging this accepts it). It amends ADRs
 [0055](0055-incremental-world-refresh.md) and
 [0059](0059-world-read-contract.md).
 

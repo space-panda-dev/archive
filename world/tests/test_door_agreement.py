@@ -12,7 +12,7 @@ states the expected verdict, so the two cannot agree by both being wrong, and
 each list has accepted and refused cases, so agreement is not vacuous.
 
 Door does not judge music (ADR 0144), so a third verdict, READER, is a claim
-Door admits and World reads as a claim it cannot serve.
+Door admits and World shows as written, with a caveat (ADR 0145).
 """
 
 from __future__ import annotations
@@ -29,14 +29,16 @@ from typing import Any, Callable
 
 from pyoxigraph import NamedNode
 
+from world import conformance, view_records
+from world.caveats import noting
 from world.tests.test_conformance import build_fixture_archive, integration_binaries, remove_tree
-from world.world import UNREAD, ProjectionError, build_projection
+from world.world import PROJECTION_VERSION, UNREAD, ProjectionError, build_projection
 
 ROOT = Path(__file__).resolve().parents[2]
 BY = "pkg:generic/archive-door-agreement-test@0"
 TROMBONE = "https://musicbrainz.org/instrument/f6100277-c7b8-4c8d-aa26-d8cd014b6761"
 
-# Door admits it, because its form is right; World sets it aside (D-25).
+# Door admits it, because its form is right; World shows it with a caveat.
 READER = "a reader's to judge"
 
 Change = Callable[[dict[str, Any], "Agreement"], None]
@@ -423,6 +425,14 @@ CREDITS: list[tuple[str, str, Change, bool | str]] = [
 ]
 
 
+def assert_shown(test: Any, record: dict[str, Any]) -> None:
+    """World shows the record as written, and says what does not add up."""
+    with noting() as caveats:
+        shown, reason = test.world_admits(record)
+    test.assertTrue(shown, f"World: {reason}")
+    test.assertTrue(caveats)
+
+
 class Agreement(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -482,6 +492,9 @@ class Agreement(unittest.TestCase):
             return False, str(exc)
         for quad in projection.store.quads_for_pattern(None, NamedNode(UNREAD), None, projection.records_graph):
             return False, quad.object.value      # set aside, not projected (ADR 0142)
+        self.assertEqual(conformance.check_store(projection.store, projection.archive_id, PROJECTION_VERSION).problems, [])
+        self.caveats = next(r for r in view_records.records(projection)
+                            if r["revision_id"] == candidate["revision_id"]).get("caveats", [])
         return True, ""
 
     def agree(self, cases: list[tuple[str, str, Change, bool | str]]) -> None:
@@ -494,7 +507,10 @@ class Agreement(unittest.TestCase):
                 door, door_reason = self.door_admits(record)
                 world, world_reason = self.world_admits(record)
                 self.assertEqual(door, admitted is not False, f"Door: {door_reason}")
-                self.assertEqual(world, admitted is True, f"World: {world_reason}")
+                self.assertEqual(world, admitted is not False, f"World: {world_reason}")
+                if world:
+                    self.assertEqual(any(c["rule"] != "jump_words" for c in self.caveats), admitted == READER,
+                                     self.caveats)
 
     def test_what_was_said_in_its_own_words(self):
         self.agree(SAID)

@@ -45,6 +45,7 @@ from fractions import Fraction
 from typing import Any, Collection
 
 from world import documents, harmony
+from world.caveats import judged
 
 NOTES = ("archive.claim/notes", "1")
 NOTES_V2 = ("archive.claim/notes", "2")                 # ADR 0141: tracks, players, notes with no pitch
@@ -586,9 +587,11 @@ def check_melody(claim: dict[str, Any], meter_claim: dict[str, Any] | None = Non
         if sketchable:
             _given_contract(_given(meter_claim, by_role["meter"][0], f"{where} meter claim"),
                             MELODY_V2_PINS["meter"], f"{where} meter claim")
-        lengths = _written_bars(meter_claim, by_role["meter"][0], payload.get("start", {}), where)
-        if total > sum(lengths, Fraction(0)):
-            raise NotesError(f"{where} runs past the last written bar of its meter layer")
+        _given(meter_claim, by_role["meter"][0], f"{where} meter claim")
+        with judged("bar_placement", "/start" if "start" in payload else "/notes"):
+            lengths = _written_bars(meter_claim, by_role["meter"][0], payload.get("start", {}), where)
+            if total > sum(lengths, Fraction(0)):
+                raise NotesError(f"{where} runs past the last written bar of its meter layer")
     return items
 
 
@@ -781,25 +784,28 @@ def _from_documents(check: Any, *args: Any) -> Any:
         raise NotesError(str(error)) from None
 
 
-def _check_items(value: Any, last: int, where: str) -> int:
+def _check_items(value: Any, last: int, where: str, path: str) -> int:
     """A word's or syllable's melody items: 1 to 64 strictly increasing
     indices, the first after the last item of the one placed before it.
     Returns its last item."""
-    for number, index in enumerate(_list(value, f"{where} items", 1, MAX_UNDERLAY_ITEMS)):
-        _int(index, f"{where} item {number}", 0)
-        if index <= last:
-            raise NotesError(f"{where} item {number} must come after the item before it: "
-                             "words never share or cross notes")
-        last = index
-    return last
+    items = [_int(index, f"{where} item {number}", 0)
+             for number, index in enumerate(_list(value, f"{where} items", 1, MAX_UNDERLAY_ITEMS))]
+    with judged("word_placement", path):
+        for number, index in enumerate(items):
+            if index <= last:
+                raise NotesError(f"{where} item {number} must come after the item before it: "
+                                 "words never share or cross notes")
+            last = index
+    return max(last, *items)
 
 
-def _check_underlay_lines(value: Any, where: str) -> list[tuple[str, list[int]]]:
+def _check_underlay_lines(value: Any, where: str) -> list[tuple[str, list[int], str]]:
     """An underlay's lines, words, and syllables, placed as ADR 0085 places a
     lyric's (line and word numbers from 1, ascending; a syllable's
     characters by its one check), each word or syllable on melody items in
-    document order. Returns (where, items) for each placed word or syllable."""
-    placed: list[tuple[str, list[int]]] = []
+    document order. Returns (where, items, the JSON Pointer of the items) for
+    each placed word or syllable."""
+    placed: list[tuple[str, list[int], str]] = []
     last_line, last_item = 0, -1
     for index, line in enumerate(_list(value, f"{where} lines", 1, documents.MAX_LINES)):
         at = f"{where} line {index}"
@@ -808,7 +814,7 @@ def _check_underlay_lines(value: Any, where: str) -> list[tuple[str, list[int]]]
             raise NotesError(f"{at} must name a later line of the document than the line before it")
         last_line, last_word = line["line"], 0
         for number, word in enumerate(_list(line["words"], f"{at} words", 1, documents.MAX_WORDS)):
-            here = f"{at} word {number}"
+            here, path = f"{at} word {number}", f"/lines/{index}/words/{number}"
             if not isinstance(word, dict) or ("items" in word) == ("syllables" in word):
                 raise NotesError(f"{here} must hold exactly one of items or syllables")
             _closed(word, {"word", "items" if "items" in word else "syllables"}, set(), here)
@@ -816,8 +822,8 @@ def _check_underlay_lines(value: Any, where: str) -> list[tuple[str, list[int]]]
                 raise NotesError(f"{here} must name a later word of the line than the word before it")
             last_word = word["word"]
             if "items" in word:
-                last_item = _check_items(word["items"], last_item, here)
-                placed.append((here, word["items"]))
+                last_item = _check_items(word["items"], last_item, here, path + "/items")
+                placed.append((here, word["items"], path + "/items"))
                 continue
             number_before, char_before = 0, 0
             syllables = _list(word["syllables"], f"{here} syllables", 1, documents.MAX_SYLLABLES)
@@ -826,8 +832,9 @@ def _check_underlay_lines(value: Any, where: str) -> list[tuple[str, list[int]]]
                 _closed(syllable, {"syllable", "start_char", "end_char", "items"}, set(), sat)
                 number_before, char_before = _from_documents(
                     documents.check_syllable_place, syllable, number_before, char_before, sat)
-                last_item = _check_items(syllable["items"], last_item, sat)
-                placed.append((sat, syllable["items"]))
+                sung = f"{path}/syllables/{count}/items"
+                last_item = _check_items(syllable["items"], last_item, sat, sung)
+                placed.append((sat, syllable["items"], sung))
     return placed
 
 
@@ -837,14 +844,15 @@ def _check_passes(value: Any, where: str) -> dict[str, Any]:
     passes = _closed(value, {"repeat", "passes"}, set(), f"{where} passes")
     _int(passes["repeat"], f"{where} passes repeat", 0)
     numbers = _list(passes["passes"], f"{where} passes passes", 1, MAX_PASSES)
-    previous = 0
-    for index, number in enumerate(numbers):
-        if number == LAST and index == len(numbers) - 1:
-            continue
-        if not isinstance(number, int) or isinstance(number, bool) or number <= previous:
-            raise NotesError(f"{where} passes must be distinct ascending pass numbers from 1, "
-                             f"which may end with {LAST!r}")
-        previous = number
+    with judged("passes", "/passes/passes"):
+        previous = 0
+        for index, number in enumerate(numbers):
+            if number == LAST and index == len(numbers) - 1:
+                continue
+            if not isinstance(number, int) or isinstance(number, bool) or number <= previous:
+                raise NotesError(f"{where} passes must be distinct ascending pass numbers from 1, "
+                                 f"which may end with {LAST!r}")
+            previous = number
     return passes
 
 
@@ -865,7 +873,7 @@ def _span(repeat: Any, where: str) -> tuple[int, int]:
     return first, last
 
 
-def _check_repeat_holds(placed: list[tuple[str, list[int]]], melody: dict[str, Any], meter: dict[str, Any],
+def _check_repeat_holds(placed: list[tuple[str, list[int], str]], melody: dict[str, Any], meter: dict[str, Any],
                         meter_ref: dict[str, Any], repeats: list[Any], chosen: int, where: str) -> None:
     """ADR 0113's pass rule: the named repeat is the innermost repeat of the
     form enclosing the section of every bar a named item sounds in, laying
@@ -885,7 +893,7 @@ def _check_repeat_holds(placed: list[tuple[str, list[int]]], melody: dict[str, A
     for piece in pieces:
         sounding.setdefault(piece["item"], set()).add(piece["bar"] + first_bar)
     sections = {_section_of(bars, bar, f"{at} item {item}")
-                for at, items in placed for item in items for bar in sorted(sounding[item])}
+                for at, items, _ in placed for item in items for bar in sorted(sounding.get(item, ()))}
     low, high = _span(repeats[chosen], f"{where} form repeat {chosen}")
     if not all(low <= section <= high for section in sections):
         raise NotesError(f"{where} names an item outside repeat {chosen} of its form")
@@ -934,10 +942,11 @@ def check_underlay(claim: dict[str, Any], melody_claim: dict[str, Any] | None = 
         items = melody["payload"].get("notes") if isinstance(melody["payload"], dict) else None
         if not isinstance(items, list):
             raise NotesError(f"{where} melody claim holds no notes")
-        for at, indices in placed:
-            for index in indices:
-                if index >= len(items) or not isinstance(items[index], dict) or "pitch" not in items[index]:
-                    raise NotesError(f"{at} names melody item {index}, which is no pitch item of its melody")
+        for at, indices, path in placed:
+            with judged("word_placement", path):
+                for index in indices:
+                    if index >= len(items) or not isinstance(items[index], dict) or "pitch" not in items[index]:
+                        raise NotesError(f"{at} names melody item {index}, which is no pitch item of its melody")
     if document_text is not None:
         data = document_text.encode("utf-8") if isinstance(document_text, str) else document_text
         _from_documents(documents.check_placed_words, payload["lines"], data, "text", where)
@@ -945,7 +954,16 @@ def check_underlay(claim: dict[str, Any], melody_claim: dict[str, Any] | None = 
         if form_claim is not None or meter_claim is not None:
             raise NotesError(f"{where} names no passes, so it reads no form or meter")
         return payload
+    with judged("passes", "/passes"):
+        _check_sung_passes(passes, placed, by_role, melody, form_claim, meter_claim, where)
+    return payload
 
+
+def _check_sung_passes(passes: dict[str, Any], placed: list[tuple[str, list[int], str]],
+                       by_role: dict[str, list[dict[str, Any]]], melody: dict[str, Any] | None,
+                       form_claim: dict[str, Any] | None, meter_claim: dict[str, Any] | None, where: str) -> None:
+    """That an underlay's passes are passes of a repeat of its form, and the
+    repeat the innermost one enclosing every named item."""
     meter_ref = None
     if melody is not None:
         if is_sketch(melody["payload"]):
@@ -983,7 +1001,6 @@ def check_underlay(claim: dict[str, Any], melody_claim: dict[str, Any] | None = 
             raise NotesError(f"{where} pins a form version 2, which only a meter layers version 3 pins")
         if form is not None:
             _check_repeat_holds(placed, melody, meter, meter_ref, repeats, passes["repeat"], where)
-    return payload
 
 
 # ---------------------------------------------------------------------------
@@ -1230,7 +1247,9 @@ def beat_grid(meter_payload: dict[str, Any], layer: int = 0) -> tuple[list[Beat]
     0083), and each bar's written start, plus the sample the last beat
     ends at. A bar's beats are its `beats` samples, or its span divided
     evenly; a beat's value is its group of the `grouping` over the
-    denominator, or one over it. A layer of beats only has quarter beats
+    denominator, or one over it. A bar whose grouping does not add up, or whose
+    beats are not inside it in order, is read as if it stated none, since the
+    claim says so and the bar still has its length (ADR 0145). A layer of beats only has quarter beats
     unless it states `beat_unit`, and its last beat ends one beat after."""
     layers = meter_payload.get("layers") if isinstance(meter_payload, dict) else None
     if not isinstance(layers, list) or not 0 <= layer < len(layers) or not isinstance(layers[layer], dict):
@@ -1244,10 +1263,14 @@ def beat_grid(meter_payload: dict[str, Any], layer: int = 0) -> tuple[list[Beat]
         for index, bar in enumerate(found["bars"]):
             if "start_sample" not in bar:
                 raise NotesError("the written rhythm needs a timed meter; this layer's bars have no samples")
-            groups = bar.get("grouping") or [1] * bar["numerator"]
+            groups = bar.get("grouping")
+            if not groups or sum(groups) != bar["numerator"]:
+                groups = [1] * bar["numerator"]
             values = [Fraction(g, bar["denominator"]) for g in groups]
-            if "beats" in bar:
-                samples = list(bar["beats"])
+            stated = bar.get("beats", [])
+            if len(stated) == len(values) and stated[0] == bar["start_sample"] and stated[-1] < bar["end_sample"] \
+                    and all(a < b for a, b in zip(stated, stated[1:])):
+                samples = list(stated)
             else:
                 span = bar["end_sample"] - bar["start_sample"]
                 total = sum(values, Fraction(0))

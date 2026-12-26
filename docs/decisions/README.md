@@ -156,3 +156,4 @@ matters belong in [open-questions.md](../open-questions.md), not here.
 | [0142](0142-one-unreadable-claim.md) | One claim World cannot read is set aside, and said, and does not stop World (proposed; amends 0055 and 0059) |
 | [0143](0143-music-is-a-layer-on-top.md) | What the saved measurements say about the music is worked out in `music/`, and the relay only carries it (proposed; moves 0135 to 0138 and 0140) |
 | [0144](0144-door-does-not-judge-music.md) | Door checks a claim's form and leaves its music to a reader: eight rules leave Door, and five contracts take the asserter's own words (proposed; amends 0077, 0080, 0083, and 0113) |
+| [0145](0145-show-what-does-not-add-up.md) | A claim that does not add up is shown as written with its caveats, and only what cannot be worked out is left blank (proposed; amends 0142 and 0144) |
