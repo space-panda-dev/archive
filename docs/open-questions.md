@@ -512,9 +512,6 @@ follow-ups, clean-ups) are in the [backlog](backlog.md).
   sessions it recognises as its own? ADR 0070 names only new Artifacts; until
   a decision, the chain is finished by hand
   ([shadow runbook](shadow-runbook.md#importing-new-recordings)).
-- At cutover, which archive becomes the real one: the shadow, promoted, or a
-  fresh migration of the same frozen bundle? See the
-  [cutover plan](proposals/cutover-plan.md).
 
 ## The project
 
