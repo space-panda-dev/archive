@@ -37,6 +37,7 @@ from urllib.parse import unquote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "world"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "enrich"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "music"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import bank  # noqa: E402
@@ -52,19 +53,15 @@ from world import view_records  # noqa: E402
 from world import views as view_rules  # noqa: E402
 
 import access  # noqa: E402
-import facts  # noqa: E402
-import home_key  # noqa: E402
 import humming  # noqa: E402
+import music  # noqa: E402
 import metrics  # noqa: E402
 import practice  # noqa: E402
-import swing  # noqa: E402
 from access import Caller  # noqa: E402
 from refusals import DOOR_STATUSES, RELAY_CODES, Refused, coded  # noqa: E402,F401
 from served import FileAnswer, Served  # noqa: E402
 
 MAX_BODY = 1024 * 1024
-# How many stretches of a recording one swing or key request may name (ADR 0136, 0138).
-MAX_NAMED_SPANS = 200
 # The feature that says where people talk in a recording (ADR 0134).
 TALK = "talk-vibe/talk"
 # A staged document is at most 64 MiB, sent as base64 in a JSON body.
@@ -80,6 +77,8 @@ DOOR_ROUTES = {
 }
 # Derived media by content digest (ADR 0069, 0130); the template names each route.
 MEDIA_ROUTES = {f"/media/{{digest}}/{kind}": kind for kind in derived.KINDS}
+# Questions about the music in a recording (ADR 0143).
+MUSIC_ROUTES = {f"/media/{{digest}}/{name}": name for name in music.ABOUT_A_RECORDING}
 # Routes whose path names something: each template's {name} is one segment.
 TEMPLATE_ROUTES = {
     **{path: "GET" for path in MEDIA_ROUTES},
@@ -89,9 +88,7 @@ TEMPLATE_ROUTES = {
     "/media/{digest}/bank/{extractor}/{output}/{key}": "GET",
     "/media/{digest}/practice": "POST",
     "/media/{digest}/talk": "GET",
-    "/media/{digest}/facts": "GET",
-    "/media/{digest}/swing": "POST",
-    "/media/{digest}/key": "POST",
+    **{path: music.ABOUT_A_RECORDING[name].method for path, name in MUSIC_ROUTES.items()},
     "/media/{digest}/practice/{key}": "GET",
     "/media/{digest}/practice/{key}/listen": "GET",
     "/documents/{digest}": "GET",
@@ -777,41 +774,6 @@ def media_index(generation: str, data: Any) -> MediaIndex:
                       frozenset(found["operator"]))
 
 
-def named_spans(body: Any) -> list[tuple[float, float]]:
-    """The stretches a swing or key request names, in seconds from the recording's start."""
-    def seconds(value: Any) -> bool:
-        return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 1e9
-
-    spans = body.get("spans") if isinstance(body, dict) and set(body) == {"spans"} else None
-    if not isinstance(spans, list) or not 1 <= len(spans) <= MAX_NAMED_SPANS:
-        raise Refused("request_malformed", f"send {{\"spans\": [...]}} with 1 to {MAX_NAMED_SPANS} stretches")
-    for span in spans:
-        if not (isinstance(span, dict) and set(span) == {"start", "end"} and all(map(seconds, span.values()))
-                and span["start"] < span["end"]):
-            raise Refused("request_malformed", "a stretch is {start, end} in seconds, and ends after it starts")
-    return [(span["start"], span["end"]) for span in spans]
-
-
-def named_key_spans(body: Any) -> list[home_key.Span]:
-    """The stretches a key request names, each with the key a person gave it, if any (ADR 0140)."""
-    given: list[tuple[int, bool] | None] = []
-
-    def plain(span: Any) -> Any:
-        if not isinstance(span, dict) or "given" not in span:
-            given.append(None)
-            return span
-        key = span["given"]
-        if not (isinstance(key, dict) and set(key) == {"tonic", "minor"} and type(key["tonic"]) is int
-                and 0 <= key["tonic"] <= 11 and type(key["minor"]) is bool):
-            raise Refused("request_malformed", "a given key is {tonic, minor}: 0 to 11, C = 0, and true or false")
-        given.append((key["tonic"], key["minor"]))
-        return {name: value for name, value in span.items() if name != "given"}
-
-    if isinstance(body, dict) and isinstance(body.get("spans"), list):
-        body = {**body, "spans": [plain(span) for span in body["spans"]]}
-    return [home_key.Span(*span, key) for span, key in zip(named_spans(body), given)]
-
-
 RANGE = re.compile(r"bytes=([0-9]*)-([0-9]*)", re.ASCII)
 
 
@@ -1000,56 +962,34 @@ class Relay(Served):
             raise Refused("operator_only", "a hum is searched for the operator only (ADR 0137)")
         if self.media_index().operator() != caller.agent:
             raise Refused("media_forbidden", "World names no single active operator, so media are served to no one")
-        if self.humming is None:
-            humming.samples_of(body)
-            return {"status": "not_configured", "hum": None, "recordings": {"asked": 0, "searched": 0}, "places": []}
-        return self.humming.answer(body)
+        try:
+            if self.humming is None:
+                humming.samples_of(body)
+                return {"status": "not_configured", "hum": None, "recordings": {"asked": 0, "searched": 0}, "places": []}
+            return self.humming.answer(body)
+        except music.Unreadable as exc:
+            raise Refused("request_malformed", str(exc)) from None
 
-    def facts(self, digest: str, caller: Caller) -> dict[str, Any]:
-        """What was measured of a recording (ADR 0135), from the features the
-        backfill made; never a model run, a request, or a claim."""
+    def music(self, name: str, digest: str, body: Any, caller: Caller) -> dict[str, Any]:
+        """One question about the music in a recording, which `music/`
+        answers from what the backfill measured (ADR 0143); never a model
+        run, a request, or a claim. Who may ask is decided here."""
+        question = music.ABOUT_A_RECORDING[name]
         if not derived.is_digest(digest):
             raise Refused("request_malformed", "content is named by its digest: sha256: and 64 hex digits")
-        self.media_gate(digest, caller)
-        if self.enrichment_bank is None:
-            return {"status": "not_configured", **dict.fromkeys(facts.MEASURES)}
         try:
-            found = facts.of(self.enrichment_bank, digest)
-        except (bank.BankError, OSError, ValueError, KeyError) as exc:
-            raise Refused("internal_error", f"the recording's measures could not be read: {exc}") from None
-        made = any(measure is not None for measure in found.values())
-        return {"status": "ready" if made else "not_made", **found}
-
-    def swing(self, digest: str, body: Any, caller: Caller) -> dict[str, Any]:
-        """Whether each named stretch of a recording swings (ADR 0136), from
-        the rhythm the backfill measured; never a run, a request, or a claim."""
-        if not derived.is_digest(digest):
-            raise Refused("request_malformed", "content is named by its digest: sha256: and 64 hex digits")
-        spans = named_spans(body)
+            asked = question.read(body)
+        except music.Unreadable as exc:
+            raise Refused("request_malformed", str(exc)) from None
         self.media_gate(digest, caller)
+        nothing = dict.fromkeys(question.fields)
         if self.enrichment_bank is None:
-            return {"status": "not_configured", "spans": None}
+            return {"status": "not_configured", **nothing}
         try:
-            found = swing.of(self.enrichment_bank, digest, spans)
+            found = question.answer(self.enrichment_bank, digest, asked)
         except (bank.BankError, OSError, ValueError, KeyError) as exc:
-            raise Refused("internal_error", f"the recording's rhythm could not be read: {exc}") from None
-        return {"status": "not_made" if found is None else "ready", "spans": found}
-
-    def key(self, digest: str, body: Any, caller: Caller) -> dict[str, Any]:
-        """The key of each named stretch of a recording and where it changes
-        (ADR 0138), from the saved chords, and the same measured against a key
-        the client gives (ADR 0140); never a run, a request, or a claim."""
-        if not derived.is_digest(digest):
-            raise Refused("request_malformed", "content is named by its digest: sha256: and 64 hex digits")
-        spans = named_key_spans(body)
-        self.media_gate(digest, caller)
-        if self.enrichment_bank is None:
-            return {"status": "not_configured", "spans": None}
-        try:
-            found = home_key.of(self.enrichment_bank, digest, spans)
-        except (bank.BankError, OSError, ValueError, KeyError) as exc:
-            raise Refused("internal_error", f"the recording's chords could not be read: {exc}") from None
-        return {"status": "not_made" if found is None else "ready", "spans": found}
+            raise Refused("internal_error", f"the recording's {question.source} could not be read: {exc}") from None
+        return {"status": "not_made", **nothing} if found is None else {"status": "ready", **found}
 
     def health(self) -> tuple[HTTPStatus, dict[str, Any]]:
         door = "reachable"
@@ -1354,12 +1294,9 @@ def make_handler(relay: Relay) -> type[BaseHTTPRequestHandler]:
                     return
                 elif route == "/media/{digest}/talk":
                     result = relay.talk(named["digest"], caller)
-                elif route == "/media/{digest}/facts":
-                    result = relay.facts(named["digest"], caller)
-                elif route == "/media/{digest}/swing":
-                    result = relay.swing(named["digest"], self._body(), caller)
-                elif route == "/media/{digest}/key":
-                    result = relay.key(named["digest"], self._body(), caller)
+                elif route in MUSIC_ROUTES:
+                    result = relay.music(MUSIC_ROUTES[route], named["digest"],
+                                         self._body() if method == "POST" else None, caller)
                 elif route == "/media/{digest}/bank/{extractor}/{output}/listen":
                     self._send_file(relay.bank_copy(named["digest"], named["extractor"], named["output"], caller))
                     return

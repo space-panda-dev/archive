@@ -16,7 +16,7 @@ from typing import Any, Callable, Iterable
 
 import derived
 import hum
-from refusals import Refused
+from asked import Unreadable
 
 REFRESH_SECONDS = 600
 SECONDS = (1.5, 45)        # the shortest and longest hum
@@ -31,25 +31,25 @@ def samples_of(body: Any) -> tuple[Any, list[str] | None, int]:
     import numpy
     if (not isinstance(body, dict) or not {"audio", "sample_rate"} <= set(body)
             or not set(body) <= {"audio", "sample_rate", "contents", "limit"}):
-        raise Refused("request_malformed", "a hum is {audio, sample_rate, contents?, limit?}")
+        raise Unreadable("a hum is {audio, sample_rate, contents?, limit?}")
     if type(body["sample_rate"]) is not int or body["sample_rate"] != hum.HUM_RATE:
-        raise Refused("request_malformed", f"sample_rate must be {hum.HUM_RATE}")
+        raise Unreadable(f"sample_rate must be {hum.HUM_RATE}")
     limit = body.get("limit", LIMIT)
     if type(limit) is not int or not 1 <= limit <= MOST:
-        raise Refused("request_malformed", f"limit must be a whole number from 1 to {MOST}")
+        raise Unreadable(f"limit must be a whole number from 1 to {MOST}")
     contents = body.get("contents")
     if contents is not None and (not isinstance(contents, list) or not contents
                                  or not all(derived.is_digest(x) for x in contents)):
-        raise Refused("request_malformed", "contents must be a list of content digests, and not an empty one")
+        raise Unreadable("contents must be a list of content digests, and not an empty one")
     try:
         data = base64.b64decode(body["audio"], validate=True) if isinstance(body["audio"], str) else b""
     except (binascii.Error, ValueError):
         data = b""
     if not data or len(data) % 2:
-        raise Refused("request_malformed", "audio must be 16-bit little-endian mono samples as base64")
+        raise Unreadable("audio must be 16-bit little-endian mono samples as base64")
     seconds = len(data) / 2 / hum.HUM_RATE
     if not SECONDS[0] <= seconds <= SECONDS[1]:
-        raise Refused("request_malformed", f"a hum is {SECONDS[0]} to {SECONDS[1]} seconds long, not {seconds:.1f}")
+        raise Unreadable(f"a hum is {SECONDS[0]} to {SECONDS[1]} seconds long, not {seconds:.1f}")
     return numpy.frombuffer(data, dtype="<i2").astype(numpy.float32) / 32768, contents, limit
 
 

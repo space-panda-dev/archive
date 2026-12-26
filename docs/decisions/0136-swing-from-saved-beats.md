@@ -45,7 +45,7 @@ could not settle, and two because no place is clear. Null is not `straight`
   at the octave from 80 to 160 BPM. One that counts at another relation, such
   as 3:2, can be wrong.
 - Triplets on every third of the beat read as `swung`.
-- The thresholds are fixed in `relay/swing.py`; changing them changes an
+- The thresholds are fixed in `music/swing.py`; changing them changes an
   answer nobody keeps.
 
 ## Alternatives considered

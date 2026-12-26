@@ -826,7 +826,7 @@ class FactsRouteChecks(Fixture):
     def test_the_gate_comes_first_and_damage_is_a_failure(self) -> None:
         harness = self.harness(bank_root=self.bank, enrichment_config=self.tmp / "enrichment.json")
         with patch.object(harness.relay, "media_gate", side_effect=relay.Refused("media_forbidden", "no")), \
-             patch.object(relay.facts, "of", side_effect=AssertionError("read past the gate")):
+             patch.object(relay.music.facts, "of", side_effect=AssertionError("read past the gate")):
             status, _, answer = harness.call("GET", self.PATH)
         self.assertEqual((status, answer["error"]["code"]), (403, "media_forbidden"))
         key = bank_entry(self.bank, self.DIGEST, "structure")
@@ -884,7 +884,7 @@ class SwingChecks(Fixture):
             with self.subTest(bpm=bpm):
                 pulse, onsets = self.played(0.66)
                 pulse = [k * 60 / bpm for k in range(120 * bpm // 120)]
-                reading = relay.swing.read(np.array(sorted(onsets)), np.array(pulse))
+                reading = relay.music.swing.read(np.array(sorted(onsets)), np.array(pulse))
                 self.assertEqual(reading["reading"], "swung")
 
     def test_what_the_beats_do_not_say_clearly_is_null_and_not_straight(self) -> None:
@@ -900,11 +900,11 @@ class SwingChecks(Fixture):
         }
         for name, (beats, onsets) in cases.items():
             with self.subTest(name):
-                self.assertIsNone(relay.swing.read(np.array(sorted(onsets)), np.array(beats))["reading"])
+                self.assertIsNone(relay.music.swing.read(np.array(sorted(onsets)), np.array(beats))["reading"])
 
     def test_even_sixteenths_are_straight(self) -> None:
         pulse, onsets = self.played(0.5, bpm=85, sixteenth=0.5)
-        self.assertEqual(relay.swing.read(np.array(sorted(onsets)), np.array(pulse))["reading"], "straight")
+        self.assertEqual(relay.music.swing.read(np.array(sorted(onsets)), np.array(pulse))["reading"], "straight")
 
     def test_rhythm_not_measured_is_null(self) -> None:
         self.assertEqual(self.ask((0, 60)), {"status": "not_made", "spans": None})
@@ -926,7 +926,7 @@ class SwingChecks(Fixture):
         harness = self.harness(bank_root=self.bank, enrichment_config=self.tmp / "enrichment.json")
         body = {"spans": [{"start": 0, "end": 60}]}
         with patch.object(harness.relay, "media_gate", side_effect=relay.Refused("media_forbidden", "no")), \
-             patch.object(relay.swing, "of", side_effect=AssertionError("read past the gate")):
+             patch.object(relay.music.swing, "of", side_effect=AssertionError("read past the gate")):
             status, _, answer = harness.call("POST", self.PATH, body)
         self.assertEqual((status, answer["error"]["code"]), (403, "media_forbidden"))
         next(self.bank.rglob("pulse.json")).write_text("{")
@@ -950,7 +950,7 @@ class KeyChecks(Fixture):
         return [(start + i * each, start + (i + 1) * each, label) for i, label in enumerate(chords.split())]
 
     def heard(self, chords: str, sections: tuple = (), each: float = 2.0) -> dict:
-        return relay.home_key.read(self.played(chords, each), sections, 0, 10_000)
+        return relay.music.home_key.read(self.played(chords, each), sections, 0, 10_000)
 
     def names(self, keys: list[dict]) -> list[tuple[int, bool]]:
         return [(key["tonic"], key["minor"]) for key in keys]
@@ -1044,7 +1044,7 @@ class KeyChecks(Fixture):
         chords, sections = "B:min A:maj E:maj A:maj " * 6, ((0, 24), (24, 48))
         heard = self.heard(chords, sections)
         self.assertNotIn((11, True), self.names(heard["key"]["keys"]))
-        found = relay.home_key.read(self.played(chords), sections, 0, 10_000, (11, True))
+        found = relay.music.home_key.read(self.played(chords), sections, 0, 10_000, (11, True))
         given = found.pop("given")
         self.assertEqual(found, heard)
         self.assertEqual((given["key"]["tonic"], given["key"]["minor"], given["key"]["mode"]), (11, True, "dorian"))
@@ -1096,7 +1096,7 @@ class KeyChecks(Fixture):
     def test_nothing_is_read_before_the_gate(self) -> None:
         harness = self.harness(bank_root=self.bank, enrichment_config=self.tmp / "enrichment.json")
         with patch.object(harness.relay, "media_gate", side_effect=relay.Refused("media_forbidden", "no")), \
-             patch.object(relay.home_key, "of", side_effect=AssertionError("read past the gate")):
+             patch.object(relay.music.home_key, "of", side_effect=AssertionError("read past the gate")):
             self.assertEqual(harness.call("POST", self.PATH, {"spans": [{"start": 0, "end": 1}]})[0], 403)
 
 

@@ -74,7 +74,7 @@ every twenty seconds is read only in part.
 - Pitch classes are answered, C = 0; spelling them is the client's
   ([ADR 0080](0080-key-and-tuning.md)).
 - 85 takes were read in about a second, so nothing is cached.
-- The rules are fixed in `relay/home_key.py`; changing them changes an answer
+- The rules are fixed in `music/home_key.py`; changing them changes an answer
   nobody keeps.
 
 ## Alternatives considered
