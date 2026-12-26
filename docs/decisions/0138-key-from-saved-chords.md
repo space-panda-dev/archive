@@ -35,7 +35,9 @@ without spoiling others.
 **`POST /media/{digest}/key` reads each stretch it is given**, up to 200, in
 seconds from the recording's start, and answers in the order asked. For each:
 
-- `key`, the one key that fits the whole stretch best;
+- `key`, the key the stretch is in for the longest, read and measured only
+  where it is (until 2026-12-26 the one that fit the whole stretch best, which
+  could be a key between two others that no part was in);
 - `regions`, the parts of it that keep one key: more than one says the key
   changes, and where;
 - `sections`, the degrees heard in each saved section against its region's
@@ -50,8 +52,8 @@ nothing. Nobody may cite it. The client names the stretches, for the reason
 little, `reading` is `close` and `keys` holds both, the likelier first. It is
 not null, which says there were too few chords to read (INV-24), and a client
 shows both keys or neither. At this limit the trial's `clear` answers were
-right for 58 of 64 songs and takes, and `close` ones held the right key among
-their two for 15 of 20.
+right for 59 of 66 songs and takes, and `close` ones held the right key among
+their two for 14 of 18.
 
 **The key is a tonic and a major or minor 3rd; the mode is measured after.**
 `degrees` gives, for the 2nd, 3rd, 4th, 6th, and 7th above the tonic, how much
