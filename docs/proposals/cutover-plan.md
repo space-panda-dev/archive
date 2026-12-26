@@ -167,10 +167,16 @@ As checked on 2026-12-26:
 - **Specification.** The real archive moves from 0.0.12 to the current version
   as its own pinned plan. Rollback past it discards later commits, as below.
 - **The interim feed** (step 7) is installed, and has never run.
-- **Rollback.** The V2 system stays installed for it. Ending that, and removing
-  the V2 system, is a separate decision the operator has not recorded here.
+- **Retirement.** *Decided* (operator, 2026-12-26): the V2 system is retired for
+  good and is no longer kept for rollback, once the backup above has moved.
+  Nothing of it is switched off or removed before the new backup has succeeded.
+  Its records and original recordings are kept, inside the backup's scope.
 
 ## Rollback
+
+Resuming the V2 import, below, is available only until the V2 system is retired
+(see [after the switch](#after-the-switch)). After that, going back means a
+fix forward in Archive or a restore from backup.
 
 - **Before the first commit to the real archive**, rollback is restoring the
   previous unit files and builds. The V2 system is still the importer and
