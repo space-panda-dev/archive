@@ -354,7 +354,8 @@ RECHECKS: dict[tuple[str, str], Callable[[dict[str, Any], Lookups], Any]] = {
     # Specification 0.0.11 (ADR 0116, decision E).
     exports.EXPORT_V2: lambda r, l: exports.check_export(record_view(r), targets(r, l.records), "2"),
     # Specification 0.0.14 (ADR 0141). Door holds these two to their form, their
-    # references and their times; every musical rule is checked only here.
+    # references and their times; every musical rule is checked only here, and a
+    # claim that breaks one is shown with a caveat (ADR 0145).
     NOTES_2: lambda r, l: notes.check_notes(
         record_view(r), _stream(r, l, NOTES_2), _one(r, "tuning", l), version="2"),
     GROOVE: _groove,
@@ -512,14 +513,16 @@ def project(store: Store, claim: NamedNode, record: dict[str, Any], contract: tu
     """Re-check `record` by its contract's rules, then add its graph.
     Returns its caveats."""
     caveats = recheck(record, contract, lookups)
-    emit(store, claim, record, contract, core_terms, contract_terms, record_uri, object_uri, domain_graph)
+    missing = {c["at"] for c in caveats if c["rule"] == "anchor"}
+    emit(store, claim, record, contract, core_terms, contract_terms, record_uri, object_uri, domain_graph, missing)
     return caveats
 
 
 def emit(store: Store, claim: NamedNode, record: dict[str, Any], contract: tuple[str, str],
          core_terms: dict[str, Any], contract_terms: dict[str, Any], record_uri: Callable[[str], NamedNode],
-         object_uri: Callable[[str], NamedNode], domain_graph: NamedNode) -> None:
-    """Add the graph of a checked record."""
+         object_uri: Callable[[str], NamedNode], domain_graph: NamedNode, missing: set[str]) -> None:
+    """Add the graph of a checked record. `missing` holds the JSON Pointers of
+    what names nothing in the claim it points into: each gets no edge."""
     graph = _Graph(store, claim, contract, core_terms, contract_terms, record_uri, object_uri)
     if contract not in SECOND_VERSIONS:
         graph.add(claim, RDF + "type", NamedNode(ARCH + "Claim"))
@@ -527,7 +530,7 @@ def emit(store: Store, claim: NamedNode, record: dict[str, Any], contract: tuple
     payload = record.get("payload")
     if not isinstance(payload, dict):
         raise ContractGraphError(f"{contract[0]} {record['revision_id']} has no payload object")
-    _fields(graph, claim, payload, "", record)
+    _fields(graph, claim, payload, "", record, "", missing)
     if contract == CHORD_STACKS_2:
         # An absent end is asserted; projecting it says so, as for version 1.
         end = graph.term("spans.*.end", "end")[0]
@@ -558,14 +561,20 @@ def _references(graph: _Graph, record: dict[str, Any]) -> None:
         graph.add(graph.claim, predicate, target)
 
 
-def _fields(graph: _Graph, owner: NamedNode, value: dict[str, Any], path: str, record: dict[str, Any]) -> None:
+def _fields(graph: _Graph, owner: NamedNode, value: dict[str, Any], path: str, record: dict[str, Any],
+            pointer: str, missing: set[str]) -> None:
     contract = graph.contract
     for key, item in value.items():
+        at = f"{pointer}/{key}"
+        if at in missing:
+            continue
         here = f"{path}.{key}" if path else key
         special = _special(graph, owner, here, key, item, record)
         if special:
             continue
         predicate, entry = graph.term(here, key)
+        if entry.get("@type") == "xsd:decimal" and isinstance(item, str) and not notes.DECIMAL.fullmatch(item):
+            continue  # it is no number, and a caveat says so (ADR 0145)
         if (contract[0], here) in OPAQUE:
             graph.add(owner, predicate, Literal(json.dumps(item, sort_keys=True, separators=(",", ":")),
                                                 datatype=NamedNode(RDF_JSON)))
@@ -574,14 +583,14 @@ def _fields(graph: _Graph, owner: NamedNode, value: dict[str, Any], path: str, r
         elif isinstance(item, dict):
             node = NamedNode(owner.value + ":" + key)
             graph.add(owner, predicate, node)
-            _fields(graph, node, item, here, record)
+            _fields(graph, node, item, here, record, at, missing)
         elif isinstance(item, list):
             for index, element in enumerate(item):
                 if isinstance(element, dict):
                     node = NamedNode(owner.value + ":" + item_name(key) + "=" + str(index))
                     graph.add(owner, predicate, node)
                     graph.add(node, RDF + "value", Literal(index))
-                    _fields(graph, node, element, here + ".*", record)
+                    _fields(graph, node, element, here + ".*", record, f"{at}/{index}", missing)
                 else:
                     graph.add(owner, predicate, _scalar(graph, here, entry, element))
         else:

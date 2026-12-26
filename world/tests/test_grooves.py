@@ -9,6 +9,7 @@ import copy
 import unittest
 
 from world import notes as rules
+from world.caveats import noting
 from world.notes import NotesError, check_groove, check_notes
 from world.tests.test_harmony import RATE, SOURCE, STREAM, fixture_stream, refs
 from world.views import ViewError, run_view
@@ -131,6 +132,106 @@ class NotesVersion2(unittest.TestCase):
         self.refused(version="1", change=lambda n: (n.pop("pitch"), n.update(muted=True)))
 
 
+class Caveats(unittest.TestCase):
+    """A claim that does not add up is read as far as it can be (ADR 0145)."""
+
+    def noted(self, *extra, version="2", change=lambda payload: None, **payload):
+        world = World()
+        claim = copy.deepcopy(plain(world.notes(TWO_BARS, *extra, version=version)))
+        claim["payload"].update(payload)
+        change(claim["payload"])
+        with noting() as found:
+            check_notes(claim, plain(world.stream), version=version)
+        return [(c["rule"], c["at"], c.get("withholds")) for c in found]
+
+    def test_each_rule_of_a_part(self):
+        note = lambda **fields: lambda payload: payload["notes"][0].update(fields)
+        run = ("run", {"id": uid(0x601), "revision_id": rev(0x61)})
+        analysed = ("analysed", {"id": uid(0x602), "revision_id": rev(0x62)})
+        stem = {"extractor": "stems", "key": "sha256:" + "ab" * 32, "output": "bass", "sha256": "sha256:" + "cd" * 32}
+        for expected, found in (
+                (("track", "/track", None), self.noted(track="kazoo")),
+                (("track", "/stem", None), self.noted(stem=stem)),
+                (("part_source", "/stem", None), self.noted(analysed, stem=stem, bass=True)),
+                (("arrangement", "/arrangement", None), self.noted(arrangement=True)),
+                (("written_place", "/alignment", "written_place"), self.noted(alignment={"method": "manual"})),
+                (("written_place", "/document_url", "written_place"), self.noted(document_url="https://example.org/a")),
+                (("written_place", "/notes/0/locator", "written_place"), self.noted(change=note(locator={"bar": 0}))),
+                (("strings", "/strings", "strings"), self.noted(strings=[40, 45])),
+                (("strings", "/capo", "strings"), self.noted(capo=2)),
+                (("pitch", "/notes/0", "pitch"), self.noted(change=note(pitch=128))),
+                (("pitch", "/notes/0", "pitch"), self.noted(change=note(muted=True))),
+                (("cents", "/notes/0/cents", "cents"), self.noted(change=note(cents="10"))),
+                (("velocity", "/notes/0/velocity", None), self.noted(change=note(velocity=0))),
+                (("articulation", "/notes/0/articulation", None), self.noted(change=note(articulation=["wobble"]))),
+                (("articulation", "/notes/0/articulation", None), self.noted(run, change=note(articulation=["staccato"]))),
+                (("confidence", "/notes/0/confidence", "confidence"), self.noted(change=note(confidence="0.5")))):
+            with self.subTest(expected):
+                self.assertEqual(found, [expected])
+
+    def test_what_is_out_of_order_or_told_twice(self):
+        self.assertEqual({rule for rule, *_ in self.noted(change=lambda p: p["notes"].reverse())}, {"order"})
+        self.assertEqual(self.noted(change=lambda p: p["notes"].insert(0, dict(p["notes"][0]))),
+                         [("order", "/notes/1", None)])
+
+    def test_version_1_stays_strict_since_its_rules_are_doors(self):
+        with self.assertRaises(NotesError):
+            self.noted(version="1", change=lambda p: p["notes"][0].update(pitch=200))
+
+    def test_the_form_stays_strict(self):
+        for change in (lambda p: p.update(notes=[]), lambda p: p.update(sample_rate=1),
+                       lambda p: p["notes"][0].update(offset_sample=0), lambda p: p["notes"][0].update(colour="red")):
+            with self.assertRaises(NotesError):
+                self.noted(change=change)
+
+    def broken(self, change):
+        world = World()
+        notes = world.notes(repeated(TWO_BARS, 4), track="bass")
+        change(notes["payload"])
+        with noting() as notes["caveats"]:
+            check_notes(plain(notes), plain(world.stream), version="2")
+        return world, notes
+
+    def test_a_note_whose_pitch_cannot_be_told_keeps_its_rhythm(self):
+        def change(payload):
+            for note in payload["notes"][::6]:
+                note["pitch"] = 200
+        world, notes = self.broken(change)
+        groove = world.track("bass", spans=spans((0, 8)))["grooves"][0]
+        self.assertEqual(places(groove), [(b, a, p if k else None) for k, (b, a, _, p) in enumerate(TWO_BARS)])
+        self.assertTrue(groove["notes"][0]["pitch_unread"])
+
+    def test_a_groove_reads_on_past_every_other_fault(self):
+        whole = World()
+        whole.notes(repeated(TWO_BARS, 4), track="bass")
+        expected = places(whole.track("bass", spans=spans((0, 8)))["grooves"][0])
+
+        def change(payload):
+            payload["notes"].reverse()
+            payload.update(capo=2, alignment={"method": "manual"})
+            for note in payload["notes"]:
+                note.update(velocity=0, cents="lots", locator={"bar": 0, "duration": {"count": 0, "unit": 1}})
+        world, _ = self.broken(change)
+        self.assertEqual(places(world.track("bass", spans=spans((0, 8)))["grooves"][0]), expected)
+
+    def test_a_chosen_groove_with_no_figure_is_named_and_the_rule_answers(self):
+        world = World()
+        notes = world.notes(repeated(TWO_BARS, 4), track="bass", range={"start_sample": 0, "end_sample": 8 * BAR})
+        past, unread = world.groove(notes, 99, 2), world.groove(notes, 9, 2)
+        answer = world.ask(spans=spans((0, 8)))
+        self.assertEqual(answer["groove_claims_left_out"], [pin(past), pin(unread)])
+        self.assertNotIn("groove_claim", by_name(answer["stretches"][0])["bass"]["grooves"][0])
+
+    def test_a_groove_that_follows_a_note_no_reader_knows_states_no_line(self):
+        world = World()
+        notes = world.notes(repeated(TWO_BARS, 4), track="bass")
+        world.groove(notes, 0, 2, select="loudest", sample_rate=1)
+        groove = world.track("bass", spans=spans((0, 8)))["grooves"][0]
+        self.assertIn("groove_claim", groove)
+        self.assertTrue(all("line" not in note for note in groove["notes"]))
+        self.assertNotIn("groove_claims_left_out", world.ask(spans=spans((0, 8))))
+
+
 class GrooveClaim(unittest.TestCase):
     def check(self, notes_payload=None, **payload):
         world = World()
@@ -146,6 +247,19 @@ class GrooveClaim(unittest.TestCase):
                     {"start": 5, "bars": 2, "notes_payload": {"range": {"start_sample": 0, "end_sample": 6 * BAR}}}):
             with self.subTest(bad), self.assertRaises(NotesError):
                 self.check(**bad)
+
+    def test_noting_it_says_which(self):
+        for rule, withholds, bad in (
+                ("groove_bars", "figure", {"start": 99}), ("groove_bars", "figure", {"layer": 1}),
+                ("select", "line", {"select": "all"}), ("sample_rate", None, {"sample_rate": 1}),
+                ("unread_notes", "notes", {"start": 5, "notes_payload": {
+                    "range": {"start_sample": 0, "end_sample": 6 * BAR}}})):
+            with self.subTest(rule), noting() as found:
+                self.check(**bad)
+            self.assertEqual([(c["rule"], c.get("withholds")) for c in found], [(rule, withholds)])
+        with noting() as found:
+            self.check(bars=33)     # longer than a groove, and here than the meter
+        self.assertEqual([c["rule"] for c in found], ["groove_length", "groove_bars"])
 
 
 class Grooves(unittest.TestCase):

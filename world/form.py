@@ -669,13 +669,16 @@ def _check_form_spans(claim: dict[str, Any], stream_claim: dict[str, Any],
         if "section" in span:
             if not placed:
                 raise FormError(f"{at} names a form section but the claim pins no form")
-            number = _int(span["section"], f"{at} section", 0, None if sections is None else len(sections) - 1)
+            number = _int(span["section"], f"{at} section", 0)
+            with judged("anchor", f"/spans/{index}/section"):
+                _int(number, f"{at} section", 0, None if sections is None else len(sections) - 1)
             if v2:
                 # Only stated when true, as Door's bundle says (`return` is const true).
                 if "return" in span and span["return"] is not True:
                     raise FormError(f"{at} return, when given, must be true")
+                known = sections is None or number < len(sections)
                 with judged("passes", f"/spans/{index}"):
-                    _check_passes(span, number, repeats, at)
+                    _check_passes(span, number, repeats if known else None, at)
         elif "label" not in span:
             raise FormError(f"{at} needs a label or a form section")
         elif extra & set(span):
@@ -915,8 +918,7 @@ def _check_timed_meter(claim: dict[str, Any], stream_claim: dict[str, Any],
             if "placed" in bar:
                 if not placed:
                     raise FormError(f"{bat} names a placed bar but the claim pins no meter claim")
-                with judged("placed", f"/layers/{number}/bars/{index}/placed"):
-                    _check_placed(bar, written, bat)
+                _check_placed(bar, written, bat, f"/layers/{number}/bars/{index}/placed")
     if version < 4:
         _check_roles(layers, where)
     seen = [_check_modulation(link, layers, f"{where} modulation {index}", version >= 4, f"/modulations/{index}")
@@ -925,19 +927,23 @@ def _check_timed_meter(claim: dict[str, Any], stream_claim: dict[str, Any],
     return layers
 
 
-def _check_placed(bar: dict[str, Any], written: list[dict[str, Any]] | None, where: str) -> None:
+def _check_placed(bar: dict[str, Any], written: list[dict[str, Any]] | None, where: str, path: str) -> None:
     """A placed bar names the untimed bar it was placed from and states that
     bar's time signature and grouping; a repeated bar is placed once per pass."""
     placed = _closed(bar["placed"], {"layer", "bar"}, set(), f"{where} placed")
-    layer = _int(placed["layer"], f"{where} placed layer", 0, None if written is None else len(written) - 1)
+    layer, index = _int(placed["layer"], f"{where} placed layer", 0), _int(placed["bar"], f"{where} placed bar", 0)
     if written is None:
-        _int(placed["bar"], f"{where} placed bar", 0)
         return
-    bars = written[layer]["bars"]
-    source = bars[_int(placed["bar"], f"{where} placed bar", 0, len(bars) - 1)]
-    for key in ("numerator", "denominator", "grouping"):
-        if bar.get(key) != source.get(key):
-            raise FormError(f"{where} states another {key} than the bar it was placed from")
+    source = None
+    with judged("anchor", path):
+        bars = written[_int(layer, f"{where} placed layer", 0, len(written) - 1)]["bars"]
+        source = bars[_int(index, f"{where} placed bar", 0, len(bars) - 1)]
+    if source is None:
+        return
+    with judged("placed", path):
+        for key in ("numerator", "denominator", "grouping"):
+            if bar.get(key) != source.get(key):
+                raise FormError(f"{where} states another {key} than the bar it was placed from")
 
 
 def _check_untimed_meter(claim: dict[str, Any], form_claim: dict[str, Any] | None,
@@ -977,8 +983,10 @@ def _check_untimed_meter(claim: dict[str, Any], form_claim: dict[str, Any] | Non
             if "section" in bar:
                 if not by_role["form"]:
                     raise FormError(f"{bat} names a form section but the claim pins no form")
-                section = _int(bar["section"], f"{bat} section", 0, None if sections is None else len(sections) - 1)
-                last_section = _rising(section, last_section, bat, "section", here + "/section")
+                section = _int(bar["section"], f"{bat} section", 0)
+                with judged("anchor", here + "/section"):
+                    _int(section, f"{bat} section", 0, None if sections is None else len(sections) - 1)
+                    last_section = _rising(section, last_section, bat, "section", here + "/section")
             if "chords" in bar:
                 if not by_role["sequence"]:
                     raise FormError(f"{bat} holds chord entries but the claim pins no sequence")
@@ -1055,8 +1063,10 @@ def _check_chords(value: Any, length: Fraction, entries: list[dict[str, Any]] | 
     for index, chord in enumerate(chords):
         at = f"{where} chord {index}"
         _closed(chord, {"entry"}, {"at"}, at)
-        entry = _int(chord["entry"], f"{at} entry", 0, None if entries is None else len(entries) - 1)
-        previous = _rising(entry, previous, at, "sequence entry", f"{path}/chords/{index}")
+        entry = _int(chord["entry"], f"{at} entry", 0)
+        with judged("anchor", f"{path}/chords/{index}/entry"):
+            _int(entry, f"{at} entry", 0, None if entries is None else len(entries) - 1)
+            previous = _rising(entry, previous, at, "sequence entry", f"{path}/chords/{index}")
         offset = Fraction(0)
         if "at" in chord:
             # ADR 0086's written length, the one definition, so a triplet offset is writable.
@@ -1086,6 +1096,8 @@ def bar_order(layer: dict[str, Any], form_payload: dict[str, Any] | None = None,
         return [(index, False) for index in plain] if marked else plain
     if any("section" not in bar for bar in bars):
         raise FormError("every bar needs a section for the form to order it")
+    if any(bar["section"] >= len(form_payload["sections"]) for bar in bars):
+        raise FormError("a bar names a section the form does not have")
     by_section: dict[int, list[int]] = {}
     for index, bar in enumerate(bars):
         by_section.setdefault(bar["section"], []).append(index)
@@ -1128,7 +1140,7 @@ def folded_chart(form_payload: dict[str, Any] | None, spans_claim: dict[str, Any
        every other chord as a variant with its passes; each distinct ending
        played (its sections and chords) is written once with its passes.
     4. Everything else is written out as played, with why: a departure, an
-       unmapped span (no section, or no passes inside a repeat), a span of a
+       unmapped span (no section the form has, or no passes inside a repeat), a span of a
        rough claim, a mapped span that folds with nothing (`played`), and a
        stretch no span covers (`uncovered`)."""
     payload = spans_claim["payload"]
@@ -1136,6 +1148,7 @@ def folded_chart(form_payload: dict[str, Any] | None, spans_claim: dict[str, Any
     pins_form = any(ref.get("role") == "form" for ref in spans_claim["refs"])
     read = precision(payload)
     repeats = form_payload.get("repeats", []) if form_payload is not None else []
+    sections = len(form_payload["sections"]) if form_payload is not None else None
     folds = pins_form and form_payload is not None and read in FOLDING_PRECISIONS
     bars = [list(chords(span["start_sample"], span["end_sample"])) for span in spans]
     chart: list[dict[str, Any]] = []
@@ -1150,7 +1163,7 @@ def folded_chart(form_payload: dict[str, Any] | None, spans_claim: dict[str, Any
             chart.append(item)
             position = item["end_sample"]
             continue
-        chart.append(_written_out(index, span, bars[index], _why(span, pins_form, read, repeats)))
+        chart.append(_written_out(index, span, bars[index], _why(span, pins_form, read, repeats, sections)))
         position = span["end_sample"]
         index += 1
     if sample_count is not None and position < sample_count:
@@ -1162,11 +1175,14 @@ def _uncovered(start: int, end: int, chords: Callable[[int, int], list[Any]]) ->
     return {"kind": "uncovered", "start_sample": start, "end_sample": end, "bars": list(chords(start, end))}
 
 
-def _why(span: dict[str, Any], pins_form: bool, read: str | None, repeats: list[dict[str, Any]]) -> str:
+def _why(span: dict[str, Any], pins_form: bool, read: str | None, repeats: list[dict[str, Any]],
+         sections: int | None) -> str:
     if "section" not in span:
         return "departure" if pins_form else "unmapped"
     if "passes" not in span and enclosing(repeats, span["section"]):
         return "unmapped"
+    if sections is not None and span["section"] >= sections:
+        return "unmapped"      # the form has no such section (ADR 0145)
     return "played" if read in FOLDING_PRECISIONS else "rough"
 
 

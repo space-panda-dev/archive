@@ -40,12 +40,13 @@ from __future__ import annotations
 
 import re
 from bisect import bisect_right
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import Any, Collection
 
 from world import documents, harmony
-from world.caveats import judged
+from world.caveats import judged, strict
 
 NOTES = ("archive.claim/notes", "1")
 NOTES_V2 = ("archive.claim/notes", "2")                 # ADR 0141: tracks, players, notes with no pitch
@@ -290,15 +291,17 @@ def note_key(note: dict[str, Any]) -> tuple[int, int]:
 
 def _check_track(payload: dict[str, Any], has_document: bool, where: str) -> None:
     """Version 2's three fields of a whole part (ADR 0141)."""
-    if "track" in payload and payload["track"] not in TRACKS:
-        raise NotesError(f"{where} track must be one of {TRACKS}")
+    with judged("track", "/track"):
+        if "track" in payload and payload["track"] not in TRACKS:
+            raise NotesError(f"{where} track must be one of {TRACKS}")
     if "played_by" in payload:
         _text(payload["played_by"], f"{where} played_by", MAX_LABEL)
     if "arrangement" in payload:
         if payload["arrangement"] is not True:
             raise NotesError(f"{where} arrangement must be true when present")
-        if not has_document:
-            raise NotesError(f"{where} is an arrangement, which only a document can be")
+        with judged("arrangement", "/arrangement"):
+            if not has_document:
+                raise NotesError(f"{where} is an arrangement, which only a document can be")
 
 
 def _check_pitch(note: dict[str, Any], at: str) -> int:
@@ -309,8 +312,6 @@ def _check_pitch(note: dict[str, Any], at: str) -> int:
         return _int(note["pitch"], f"{at} pitch", 0, 127)
     if [note[name] for name in ("muted", "pitch_unread") if name in note] != [True]:
         raise NotesError(f"{at} has no pitch and must say why: muted or pitch_unread, exactly one, true")
-    if "cents" in note:
-        raise NotesError(f"{at} has cents but no pitch")
     return -1
 
 
@@ -328,9 +329,17 @@ def check_notes(claim: dict[str, Any], stream_claim: dict[str, Any],
 
     `version` "2" (ADR 0141) lets the payload name its `track`, `played_by`
     and `arrangement`, and lets a note leave out its pitch when it says why.
-    Version 1's rules are otherwise version 2's, unchanged."""
+    Version 1's rules are otherwise version 2's, unchanged. They are Door's
+    for version 1, so noting (`world/caveats.py`) keeps only version 2's
+    musical rules as caveats."""
     if version not in NOTES_VERSIONS:
         raise NotesError(f"notes version must be one of {NOTES_VERSIONS}")
+    with nullcontext() if version == "2" else strict():
+        return _check_notes(claim, stream_claim, tuning_claim, version)
+
+
+def _check_notes(claim: dict[str, Any], stream_claim: dict[str, Any], tuning_claim: dict[str, Any] | None,
+                 version: str) -> list[dict[str, Any]]:
     where = "notes"
     record = _closed(claim, {"payload", "refs"}, {"revision_id", "agent"}, where)
     by_role = _refs_by_role(record["refs"], NOTES_ROLES, where)
@@ -345,32 +354,38 @@ def check_notes(claim: dict[str, Any], stream_claim: dict[str, Any],
         raise NotesError(f"{where} sample_rate differs from the stream's")
     _text(payload["part"], f"{where} part", MAX_LABEL)
     if "stem" in payload:
-        if by_role["analysed"]:
-            raise NotesError(f"{where} cites a bank stem and an analysed Artifact; a part is read from one")
+        with judged("part_source", "/stem"):
+            if by_role["analysed"]:
+                raise NotesError(f"{where} cites a bank stem and an analysed Artifact; a part is read from one")
         check_stem_citation(payload["stem"], f"{where} stem")
     if "bass" in payload and payload["bass"] is not True:
         raise NotesError(f"{where} bass must be true when present")
-    if isinstance(payload.get("stem"), dict) and payload["stem"].get("output") == "bass" and "bass" not in payload:
-        raise NotesError(f"{where} is read from the bass stem and must say bass")
+    with judged("track", "/stem"):
+        if isinstance(payload.get("stem"), dict) and payload["stem"].get("output") == "bass" and "bass" not in payload:
+            raise NotesError(f"{where} is read from the bass stem and must say bass")
     has_document = bool(by_role["document"])
     machine_only = bool(by_role["run"]) and not has_document
-    if has_document != ("alignment" in payload):
-        raise NotesError(f"{where} states an alignment exactly when it places a document")
-    if has_document:
+    with judged("written_place", "/alignment" if "alignment" in payload else ""):
+        if has_document != ("alignment" in payload):
+            raise NotesError(f"{where} states an alignment exactly when it places a document")
+    if "alignment" in payload:
         alignment = _closed(payload["alignment"], {"method"}, {"max_error_samples"}, f"{where} alignment")
         _text(alignment["method"], f"{where} alignment method", MAX_TEXT)
         if "max_error_samples" in alignment:
             _int(alignment["max_error_samples"], f"{where} alignment max_error_samples", 0)
-    _check_document_url(payload, has_document, where)
+    with judged("written_place", "/document_url"):
+        _check_document_url(payload, has_document, where)
     _check_track(payload, has_document, where)
-    if ("strings" in payload or "capo" in payload) and not has_document:
-        raise NotesError(f"{where} gives an instrument's strings or capo, which only a document states")
-    check_strings_and_capo(payload, where)
+    with judged("strings", "/strings" if "strings" in payload else "/capo"):
+        if ("strings" in payload or "capo" in payload) and not has_document:
+            raise NotesError(f"{where} gives an instrument's strings or capo, which only a document states")
+        check_strings_and_capo(payload, where)
     unpitched = "unpitched" in payload
     if unpitched and payload["unpitched"] is not True:
         raise NotesError(f"{where} unpitched must be true when present")
-    if unpitched and by_role["tuning"]:
-        raise NotesError(f"{where} is unpitched and pins no tuning")
+    with judged("cents", "/unpitched"):
+        if unpitched and by_role["tuning"]:
+            raise NotesError(f"{where} is unpitched and pins no tuning")
     scaled = "confidence_scale" in payload
     if scaled:
         _text(payload["confidence_scale"], f"{where} confidence_scale", MAX_TEXT)
@@ -386,35 +401,70 @@ def check_notes(claim: dict[str, Any], stream_claim: dict[str, Any],
         _closed(note, {"onset_sample", "offset_sample"} | ({"pitch"} if version == "1" else set()),
                 {"cents", "velocity", "confidence", "locator", "articulation"}
                 | (set() if version == "1" else {"pitch", "muted", "pitch_unread"}), at)
-        _check_articulation(note, machine_only, at)
+        path = f"/notes/{index}"
+        with judged("articulation", f"{path}/articulation"):
+            _check_articulation(note, machine_only, at)
         onset = _int(note["onset_sample"], f"{at} onset_sample", low, high - 1)
         _int(note["offset_sample"], f"{at} offset_sample", onset + 1, count)
-        pitch = _check_pitch(note, at)
-        if previous is not None and (onset, pitch) <= previous:
-            raise NotesError(f"{at} must follow the note before it by onset, then pitch, and not repeat it")
-        previous = (onset, pitch)
+        with judged("pitch", path):
+            _check_pitch(note, at)
+        with judged("order", path):
+            here = note_key(note)
+            if previous is not None and here <= previous:
+                raise NotesError(f"{at} must follow the note before it by onset, then pitch, and not repeat it")
+        previous = here
         if "cents" in note:
-            if unpitched:
-                raise NotesError(f"{at} has cents but the part is unpitched")
-            if not by_role["tuning"]:
-                raise NotesError(f"{at} has cents but the claim pins no tuning for them to be relative to")
-            _cents(note["cents"], f"{at} cents")
+            with judged("cents", f"{path}/cents"):
+                if "pitch" not in note:
+                    raise NotesError(f"{at} has cents but no pitch")
+                if unpitched:
+                    raise NotesError(f"{at} has cents but the part is unpitched")
+                if not by_role["tuning"]:
+                    raise NotesError(f"{at} has cents but the claim pins no tuning for them to be relative to")
+                _cents(note["cents"], f"{at} cents")
         if "velocity" in note:
-            _int(note["velocity"], f"{at} velocity", 1, 127)
-        if scaled != ("confidence" in note):
-            raise NotesError(f"{at} has a confidence exactly when the claim states a confidence_scale")
-        if scaled:
-            _decimal(note["confidence"], f"{at} confidence")
+            with judged("velocity", f"{path}/velocity"):
+                _int(note["velocity"], f"{at} velocity", 1, 127)
+        with judged("confidence", f"{path}/confidence" if "confidence" in note else path):
+            if scaled != ("confidence" in note):
+                raise NotesError(f"{at} has a confidence exactly when the claim states a confidence_scale")
+            if scaled:
+                _decimal(note["confidence"], f"{at} confidence")
         if "locator" in note:
-            if not has_document:
-                raise NotesError(f"{at} has a locator but the claim pins no document")
-            locator = _closed(note["locator"], {"bar"}, {"at", "duration"}, f"{at} locator")
-            _int(locator["bar"], f"{at} locator bar", 1)
-            if "at" in locator:
-                note_length(locator["at"], f"{at} locator at", zero=True)
-            if "duration" in locator:
-                note_length(locator["duration"], f"{at} locator duration")
+            with judged("written_place", f"{path}/locator"):
+                _check_locator(note["locator"], has_document, at)
     return notes
+
+
+def _check_locator(value: Any, has_document: bool, at: str) -> None:
+    """Where in the pinned document a note is written."""
+    if not has_document:
+        raise NotesError(f"{at} has a locator but the claim pins no document")
+    locator = _closed(value, {"bar"}, {"at", "duration"}, f"{at} locator")
+    _int(locator["bar"], f"{at} locator bar", 1)
+    if "at" in locator:
+        note_length(locator["at"], f"{at} locator at", zero=True)
+    if "duration" in locator:
+        note_length(locator["duration"], f"{at} locator duration")
+
+
+def as_read(notes: list[dict[str, Any]], caveats: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """A claim's notes for a computation: what its caveats withhold is gone.
+    A note whose pitch cannot be told keeps its rhythm, as `pitch_unread`;
+    one whose written place cannot be keeps its sounding length."""
+    blank: dict[int, set[str]] = {}
+    for caveat in caveats:
+        if caveat.get("withholds") in ("pitch", "written_place"):
+            place = caveat["at"].split("/")
+            for index in [int(place[2])] if place[1:2] == ["notes"] else range(len(notes)):
+                blank.setdefault(index, set()).add(caveat["withholds"])
+    read = list(notes)
+    for index, withheld in blank.items():
+        gone = ({"pitch", "cents", "muted"} if "pitch" in withheld else set()) \
+            | ({"locator"} if "written_place" in withheld else set())
+        read[index] = {**{k: v for k, v in notes[index].items() if k not in gone},
+                       **({"pitch_unread": True} if "pitch" in withheld else {})}
+    return read
 
 
 def notes_range(claim: dict[str, Any], sample_count: int) -> tuple[int, int]:
@@ -439,11 +489,12 @@ GROOVE_ROLES = {
 
 
 def check_groove(claim: dict[str, Any], stream_claim: dict[str, Any], notes_claim: dict[str, Any],
-                 meter_claim: dict[str, Any]) -> tuple[int, int]:
+                 meter_claim: dict[str, Any]) -> tuple[int, int] | None:
     """Check an `archive.claim/groove` version 1 claim with the claims it
     pins: one place, `bars` bars from `start_bar` (an index, from 0, into the
     pinned meter's `layer`), where one part plays its groove. Returns those
-    bars' (start_sample, end_sample); raises NotesError."""
+    bars' (start_sample, end_sample), or, noting (`world/caveats.py`), None
+    where they cannot be found; raises NotesError."""
     where = "groove"
     record = _closed(claim, {"payload", "refs"}, {"revision_id", "agent"}, where)
     by_role = _refs_by_role(record["refs"], GROOVE_ROLES, where)
@@ -458,28 +509,38 @@ def check_groove(claim: dict[str, Any], stream_claim: dict[str, Any], notes_clai
     _about_source(meter, source, "source", f"{where} meter")
     payload = _closed(record["payload"], {"sample_rate", "start_bar", "bars"}, {"layer", "select", "label"},
                       f"{where} payload")
-    if _int(payload["sample_rate"], f"{where} sample_rate", 1) != rate:
-        raise NotesError(f"{where} sample_rate differs from the stream's")
-    if payload.get("select", "highest") not in ("highest", "lowest"):
-        raise NotesError(f"{where} select must be highest or lowest")
+    stated = _int(payload["sample_rate"], f"{where} sample_rate", 1)
+    with judged("sample_rate", "/sample_rate"):
+        if stated != rate:
+            raise NotesError(f"{where} sample_rate differs from the stream's")
+    with judged("select", "/select"):
+        if payload.get("select", "highest") not in ("highest", "lowest"):
+            raise NotesError(f"{where} select must be highest or lowest")
     if "label" in payload:
         _text(payload["label"], f"{where} label", MAX_LABEL)
-    layers = meter["payload"].get("layers") if isinstance(meter["payload"], dict) else None
     layer = _int(payload.get("layer", 0), f"{where} layer", 0)
-    if not isinstance(layers, list) or layer >= len(layers) or "bars" not in layers[layer]:
-        raise NotesError(f"{where} layer must name a layer of bars of the pinned meter")
-    bars = layers[layer]["bars"]
-    start = _int(payload["start_bar"], f"{where} start_bar", 0, len(bars) - 1)
-    count = _int(payload["bars"], f"{where} bars", 1, MAX_GROOVE_BARS)
-    if start + count > len(bars):
-        raise NotesError(f"{where} runs past the pinned meter's bars")
-    if "start_sample" not in bars[start]:
-        raise NotesError(f"{where} needs a timed meter; these bars have no samples")
-    low, high = bars[start]["start_sample"], bars[start + count - 1]["end_sample"]
+    start = _int(payload["start_bar"], f"{where} start_bar", 0)
+    count = _int(payload["bars"], f"{where} bars", 1)
+    with judged("groove_length", "/bars"):
+        if count > MAX_GROOVE_BARS:
+            raise NotesError(f"{where} bars must be at most {MAX_GROOVE_BARS}")
+    edges = None
+    with judged("groove_bars", "/layer" if "layer" in payload else "/start_bar"):
+        layers = meter["payload"].get("layers") if isinstance(meter["payload"], dict) else None
+        if not isinstance(layers, list) or layer >= len(layers) or "bars" not in layers[layer]:
+            raise NotesError(f"{where} layer must name a layer of bars of the pinned meter")
+        bars = layers[layer]["bars"]
+        if start + count > len(bars):
+            raise NotesError(f"{where} start_bar and bars run past the pinned meter's {len(bars)} bars")
+        if "start_sample" not in bars[start]:
+            raise NotesError(f"{where} needs a timed meter; these bars have no samples")
+        edges = bars[start]["start_sample"], bars[start + count - 1]["end_sample"]
     covered = notes["payload"].get("range")
-    if covered is not None and not (covered["start_sample"] <= low and high <= covered["end_sample"]):
-        raise NotesError(f"{where} lies outside the stretch its notes claim covers")
-    return low, high
+    with judged("unread_notes", "/start_bar"):
+        if edges and covered is not None and not (covered["start_sample"] <= edges[0]
+                                                  and edges[1] <= covered["end_sample"]):
+            raise NotesError(f"{where} lies outside the stretch its notes claim covers")
+    return edges
 
 
 # ---------------------------------------------------------------------------
@@ -703,8 +764,9 @@ def check_melody_spans(claim: dict[str, Any], stream_claim: dict[str, Any],
             raise NotesError(f"{at} select must be one of {SELECTIONS}")
         if span["notes"] in ranges:
             low, high = ranges[span["notes"]]
-            if start < low or end > high:
-                raise NotesError(f"{at} reaches outside the range its notes claim covers")
+            with judged("unread_notes", f"/spans/{index}"):
+                if start < low or end > high:
+                    raise NotesError(f"{at} reaches outside the range its notes claim covers")
     if cited != set(pinned):
         raise NotesError(f"{where} pins notes claims that no span selects")
     return spans

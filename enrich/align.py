@@ -226,6 +226,8 @@ def chart_of(meter: dict[str, Any], form: dict[str, Any] | None, sequence: dict[
     if form is not None:
         if any("section" not in bar for bar in bars):
             raise AlignError("every bar needs a section for the form to order it")
+        if any(bar["section"] >= len(form["sections"]) for bar in bars):
+            raise AlignError("a bar names a section the form lacks")
         by_section: dict[int, list[int]] = {}
         for index, bar in enumerate(bars):
             by_section.setdefault(bar["section"], []).append(index)
