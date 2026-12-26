@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any, Callable
 from unittest.mock import patch
 
-from world import exports, form, lead_sheets, notes, view_records
+from world import contract_graphs, exports, form, lead_sheets, notes, view_records
 from world.tests import test_door_agreement as agreement
 from world.tests.test_door_agreement import (
     READER,
@@ -148,7 +148,8 @@ LEAD_SHEET: list[Case] = [
     ("lead-sheet-v2", "no underlay", drop_role("underlay"), True),
 ]
 
-# Door admits each; World refuses it, by a check D-19 leaves to World.
+# Door admits each; a strict check refuses it, by a check D-18 or D-19 leaves to
+# World, and World shows it with a caveat.
 WORLD_ONLY: list[tuple[str, str, Change]] = [
     ("lead-sheet-v2", "a sketch pinned as the melody (E.3)",
      both(repin("melody", "melody-sketch"), drop_role("underlay"))),
@@ -157,6 +158,8 @@ WORLD_ONLY: list[tuple[str, str, Change]] = [
     ("underlay-sketch", "an item past the melody's end",
      set_in(at("lines", 0, "words", 1, "syllables", 1), "items", [5])),
     ("underlay-verse", "passes of a repeat the form does not have", set_in(at("passes"), "repeat", 1)),
+    ("form-spans-passes", "a section the form does not have", set_in(at("spans", 0), "section", 99)),
+    ("meter-open", "a bar of a section the form does not have", set_in(at("layers", 0, "bars", 4), "section", 99)),
     ("form-spans-passes", "two passes for a section inside one repeat", set_in(at("spans", 1), "passes", [1, 1])),
 ]
 
@@ -283,14 +286,23 @@ class Agreement011(unittest.TestCase):
                 agreement.assert_shown(self, record)
 
     def test_one_door_admits_and_world_cannot_read_stops_nothing(self):
-        """ADRs 0142 and 0145, end to end: of two claims only World refuses,
-        a refresh sets aside the one that names no section of its form and shows
-        the other with a caveat, and one committed after them is still read."""
+        """ADRs 0142 and 0145, end to end: a refresh sets aside a claim its
+        module cannot read, shows one that does not add up with a caveat, and
+        still reads one committed after them. No claim Door admits is known to
+        be unreadable, so one module is made to fail here."""
+        check = contract_graphs.RECHECKS[form.FORM_SPANS_V2]
+
+        def fails(record: dict[str, Any], lookups: Any) -> Any:
+            if record["payload"]["spans"][0].get("label") == "unreadable":
+                raise ValueError("this module fails")
+            return check(record, lookups)
+
         store = self.tmp / "world-store"
-        with patch.dict(os.environ, self.environment):
+        with patch.dict(os.environ, self.environment), \
+                patch.dict(contract_graphs.RECHECKS, {form.FORM_SPANS_V2: fails}):
             rebuild_store(self.root, store, archive_command=self.archive)
             changes = {label: (key, change) for key, label, change in WORLD_ONLY}
-            odd = self.commit("form-spans-passes", "odd", set_in(at("spans", 0), "section", 99))
+            odd = self.commit("form-spans-passes", "odd", set_in(at("spans", 0), "label", "unreadable"))
             key, change = changes["a syllable on a rest"]
             rest = self.commit(key, "rest", change)
             after = refresh_store(self.root, store, archive_command=self.archive)

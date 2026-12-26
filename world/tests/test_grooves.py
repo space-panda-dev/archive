@@ -252,7 +252,7 @@ class GrooveClaim(unittest.TestCase):
         for rule, withholds, bad in (
                 ("groove_bars", "figure", {"start": 99}), ("groove_bars", "figure", {"layer": 1}),
                 ("select", "line", {"select": "all"}), ("sample_rate", None, {"sample_rate": 1}),
-                ("groove_notes", "figure", {"start": 5, "notes_payload": {
+                ("unread_notes", "notes", {"start": 5, "notes_payload": {
                     "range": {"start_sample": 0, "end_sample": 6 * BAR}}})):
             with self.subTest(rule), noting() as found:
                 self.check(**bad)

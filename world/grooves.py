@@ -469,7 +469,7 @@ def _parts(world: list[dict[str, Any]], source: dict[str, str], stream: dict[str
             for groove in named:
                 with noting() as wrong:
                     rules.check_groove(_plain(groove), _plain(stream), _plain(claim), _plain(meter))
-                (lost if any(c.get("withholds") == "figure" for c in wrong) else chosen).append(groove)
+                (lost if any(c.get("withholds") in ("figure", "notes") for c in wrong) else chosen).append(groove)
         except (ValueError, KeyError, TypeError, IndexError) as error:
             raise _bad(f"a record the view reads is malformed: {error}") from None
         if claim["payload"].get("arrangement"):

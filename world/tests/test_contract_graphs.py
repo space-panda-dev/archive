@@ -200,6 +200,47 @@ class Refused(unittest.TestCase):
         graph = NamedNode(projection.archive_id + "#revision=" + record["revision_id"])
         self.assertTrue(list(projection.store.quads_for_pattern(None, None, None, graph)))
         self.assertEqual(conformance.check_store(projection.store, projection.archive_id, PROJECTION_VERSION).problems, [])
+        return projection
+
+    def test_what_points_at_nothing_in_the_claim_it_pins_is_shown_with_no_edge(self):
+        key, meter = ("archive.claim/key_sequence", "world-fixture-key-sequence"), \
+            ("archive.claim/meter_layers", "world-fixture-meter-written")
+        placed = ("archive.claim/meter_layers", "world-fixture-meter-placed")
+        for name, change, at, node, term in (
+                (key, lambda p: p["regions"][1].update(last=99), "/regions/1/last", ":region=1", "last_position"),
+                (("archive.claim/form_spans", "world-fixture-form-spans"), lambda p: p["spans"][0].update(section=99),
+                 "/spans/0/section", ":span=0", "form_section"),
+                (meter, lambda p: p["layers"][0]["bars"][-1].update(section=99),
+                 "/layers/0/bars/{last}/section", ":layer=0:bar={last}", "form_section"),
+                (placed, lambda p: p["layers"][0]["bars"][1].update(placed={"layer": 0, "bar": 99}),
+                 "/layers/0/bars/1/placed", ":layer=0:bar=1", "placed_from")):
+            self.setUp()
+            before = self.edges(build_projection(self.export), self.mutate(name, lambda r: None), node, term)
+            record = self.mutate(name, lambda r: change(r["payload"]))
+            with self.subTest(at):
+                self.assertTrue(before)
+                last = len(record["payload"].get("layers", [{}])[0].get("bars", [])) - 1
+                projection = self.assertShown(record, [("anchor", at.format(last=last), "anchor")])
+                self.assertEqual(self.edges(projection, record, node, term), [])
+
+    def edges(self, projection, record, node, term):
+        last = len(record["payload"].get("layers", [{}])[0].get("bars", [])) - 1
+        subject = NamedNode(projection.archive_id + "#revision=" + record["revision_id"] + node.format(last=last))
+        return list(projection.store.quads_for_pattern(subject, NamedNode(ARCH + term), None))
+
+    def test_words_and_a_tune_with_no_note_there_are_shown(self):
+        def carried(record):
+            record["payload"]["lines"][0]["words"][0]["syllables"][0]["carried_by"]["onsets"] = [1]
+        lyrics = next(r for r in self.export["records"] if cites(r) == ("archive.claim/timed_lyrics", "1")
+                      and "carried_by" in json.dumps(r["payload"]))
+        carried(lyrics)
+        self.assertShown(lyrics, [("word_placement", "/lines/0/words/0/syllables/0/carried_by/onsets/0",
+                                   "word_placement")])
+        self.setUp()
+        spans = self.mutate(("archive.claim/melody_spans", "world-fixture-melody-spans"), lambda r: None)
+        notes = next(r for r in self.export["records"] if r["revision_id"] == spans["payload"]["spans"][0]["notes"])
+        notes["payload"]["range"] = {"start_sample": 0, "end_sample": spans["payload"]["spans"][0]["end_sample"] - 1}
+        self.assertShown(spans, [("unread_notes", "/spans/0", "notes")])
 
     def test_the_unmutated_drafts_project(self):
         self.assertEqual(unread_claims(build_projection(self.export)), 0)

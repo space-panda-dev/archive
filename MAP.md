@@ -230,8 +230,8 @@ full rebuild (ADR 0055).
 | `world/world.py` | 2226 |
 | `world/harmony.py` | 1102 |
 | `world/contributions.py` | 810 |
-| `world/documents.py` | 1285 |
-| `world/notes.py` | 1945 |
+| `world/documents.py` | 1289 |
+| `world/notes.py` | 1946 |
 | `world/circle.py` | 777 |
 | `world/tests/test_world.py` | 1010 |
 <!-- /wf:gen -->

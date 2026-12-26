@@ -536,7 +536,7 @@ def check_groove(claim: dict[str, Any], stream_claim: dict[str, Any], notes_clai
             raise NotesError(f"{where} needs a timed meter; these bars have no samples")
         edges = bars[start]["start_sample"], bars[start + count - 1]["end_sample"]
     covered = notes["payload"].get("range")
-    with judged("groove_notes", "/start_bar"):
+    with judged("unread_notes", "/start_bar"):
         if edges and covered is not None and not (covered["start_sample"] <= edges[0]
                                                   and edges[1] <= covered["end_sample"]):
             raise NotesError(f"{where} lies outside the stretch its notes claim covers")
@@ -764,8 +764,9 @@ def check_melody_spans(claim: dict[str, Any], stream_claim: dict[str, Any],
             raise NotesError(f"{at} select must be one of {SELECTIONS}")
         if span["notes"] in ranges:
             low, high = ranges[span["notes"]]
-            if start < low or end > high:
-                raise NotesError(f"{at} reaches outside the range its notes claim covers")
+            with judged("unread_notes", f"/spans/{index}"):
+                if start < low or end > high:
+                    raise NotesError(f"{at} reaches outside the range its notes claim covers")
     if cited != set(pinned):
         raise NotesError(f"{where} pins notes claims that no span selects")
     return spans

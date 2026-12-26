@@ -43,15 +43,16 @@ rule raises, so a tool's own check before it proposes is as strict as before.
 World's projection keeps it as a caveat and goes on.
 
 **What is still set aside** (ADR 0142): a claim whose form is wrong, and a
-claim that points at something a claim it pins does not hold: a form section, a
-sequence entry, or, for timed lyrics and melody spans, a note.
-(Notes version 2, grooves, and lead sheets were here until the amendment below.)
+claim whose module fails on it for any other reason. No claim that Door admits
+is known to be in either group since the amendment below. (Notes version 2,
+grooves, lead sheets, and claims that point at something another claim does not
+hold were set aside until then.)
 
 This needs no specification release. D-24 and D-25 say a reader must not serve
 a claim that breaks a reader rule *as what it says*. World serves it as what
 was written, with the rule it breaks.
 
-## Amendment of 2026-12-26: parts, grooves, and lead sheets
+## Amendment of 2026-12-26: parts, grooves, lead sheets, and what points at nothing
 
 Projection revision 15 gives the same treatment to `notes` version 2, `groove`,
 and `lead_sheet` version 2:
@@ -64,14 +65,25 @@ and `lead_sheet` version 2:
 | cents with nothing to count from, a confidence with no scale, strings or a capo no document states | the notes | `cents`, `confidence`, `strings` |
 | a place in a document that is not pinned | the notes, as long as they sound | `written_place` |
 | a groove whose bars the meter does not have or time | the claim | `figure` |
-| a groove its notes claim did not read | the claim | `figure` |
+| a groove, or a tune's span, where its notes claim read nothing | the claim | `notes` |
 | a groove that follows a note by an unknown rule | the figure | `line` |
 | a groove longer than 32 bars, or stating another sample rate | the figure | nothing |
 | a lead sheet whose tune is a sketch | the sheet and the sketch | nothing |
 | a lead sheet whose timed words are carried by notes it does not show | the sheet and the words | `word_placement` |
 
+It also covers what one claim says of another it pins, which D-18 leaves to
+World:
+
+| the claim | what is shown | what is left blank |
+|---|---|---|
+| a form span, a bar, or a key region that names a section the form does not have, or a chord entry the sequence does not have; a placed bar whose written bar does not exist | the span, bar, or region, with no link | `anchor` |
+| a timed syllable carried by a note its notes claim does not have | the words, at their times | `word_placement` |
+
+A played order of bars is refused, with why, when a bar names a section the form
+does not have. The folded chart writes such a span out as `unmapped`.
+
 The `grooves` view reads such a part with what is withheld taken out. A chosen
-groove with no `figure` is named in `groove_claims_left_out`, and the view's own
+groove with no `figure` or `notes` is named in `groove_claims_left_out`, and the view's own
 rule answers in its place.
 
 **What cannot be shown in part.** The other rules of a lead sheet, and every

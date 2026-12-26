@@ -42,6 +42,7 @@ RULES: dict[str, str | None] = {
     "bar_placement": "bar_placement",    # a tune that does not fit the bars it is laid on
     "passes": "passes",           # passes the repeats do not have
     "word_placement": "word_placement",  # words that share or cross notes, or are on no note
+    "anchor": "anchor",           # a section, chord entry or bar that the claim it pins does not have
     # Notes version 2, grooves and lead sheets (ADR 0145).
     "track": None,                # a track World does not know, or a bass stem's part that says no bass
     "arrangement": None,          # an arrangement of no document
@@ -56,7 +57,7 @@ RULES: dict[str, str | None] = {
     "sample_rate": None,          # a groove that states another rate than its recording's; its bars are counted
     "groove_bars": "figure",      # bars the pinned meter does not have, or has no times for
     "groove_length": None,        # a groove of more than 32 bars
-    "groove_notes": "figure",     # bars its notes claim did not read
+    "unread_notes": "notes",      # a groove or a tune's span where its notes claim read nothing
     "select": "line",             # which note to follow, in a word World does not know
     "sketch": None,               # a lead sheet whose tune is not finished
 }

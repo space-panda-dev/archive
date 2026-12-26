@@ -39,6 +39,8 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any, Iterable
 
+from world.caveats import judged
+
 DOCUMENT_SOURCE = ("archive.claim/document_source", "1")
 TIMED_LYRICS = ("archive.claim/timed_lyrics", "1")
 SENSITIVITY = ("archive.claim/sensitivity", "1")
@@ -585,7 +587,7 @@ def check_syllable_place(syllable: dict[str, Any], previous_number: int, previou
 
 
 def _check_syllables(word: dict[str, Any], span: tuple[int, int], count: int, scaled: bool,
-                     onsets: dict[str, set[int]], named: set[str], where: str) -> None:
+                     onsets: dict[str, set[int]], named: set[str], where: str, path: str) -> None:
     """A word's syllables: numbered in order, within the word's span, each at
     or after the one before it in samples and in characters; a syllable's
     notes are notes of a pinned claim (ADR 0085, amended 2026-10-19)."""
@@ -610,8 +612,9 @@ def _check_syllables(word: dict[str, Any], span: tuple[int, int], count: int, sc
                 _int(onset, f"{at} carried_by onset {number}", 0)
                 if number and onset <= sung[number - 1]:
                     raise DocumentError(f"{at} carried_by onsets must strictly increase")
-                if onset not in onsets[carried["notes"]]:
-                    raise DocumentError(f"{at} carried_by onset {onset} is no note of {carried['notes']}")
+                with judged("word_placement", f"{path}/syllables/{index}/carried_by/onsets/{number}"):
+                    if onset not in onsets[carried["notes"]]:
+                        raise DocumentError(f"{at} carried_by onset {onset} is no note of {carried['notes']}")
 
 
 def check_timed_lyrics(claim: dict[str, Any], targets: dict[str, dict[str, Any]]) -> dict[str, Any]:
@@ -679,7 +682,8 @@ def check_timed_lyrics(claim: dict[str, Any], targets: dict[str, dict[str, Any]]
             word_end = w_end
             _check_confidence(word, scaled, here)
             if "syllables" in word:
-                _check_syllables(word, (w_start, w_end), facts["sample_count"], scaled, onsets, named, here)
+                _check_syllables(word, (w_start, w_end), facts["sample_count"], scaled, onsets, named, here,
+                                 f"/lines/{index}/words/{number}")
     if named != set(onsets):
         raise DocumentError(f"{where} pins notes claims that no syllable names")
     if any(held) != ("hold_rule" in payload):
