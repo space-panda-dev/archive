@@ -216,6 +216,26 @@ def signal_running(signal_number: int) -> None:
         _signal_group(group, signal_number)
 
 
+# Set once this runner is told to stop: what it then kills did not fail, so no
+# failure is recorded, and nothing it starts afterwards is left running.
+_STOPPING = threading.Event()
+
+
+def stop_on_term() -> None:
+    """On SIGTERM, stop every extractor running and leave with 128 + 15. An
+    extractor's own group is not in this program's, so the signal is passed
+    on, and what is left is killed before whoever sent it (Spool, a backfill
+    being stopped) would kill this program."""
+    def stop(signal_number: int, frame: Any) -> None:
+        _STOPPING.set()
+        signal_running(signal.SIGTERM)
+        killer = threading.Timer(KILL_GRACE - 2, signal_running, (signal.SIGKILL,))
+        killer.daemon = True
+        killer.start()
+        raise SystemExit(128 + signal_number)
+    signal.signal(signal.SIGTERM, stop)
+
+
 def _signal_group(group: int, signal_number: int) -> None:
     try:
         os.killpg(group, signal_number)
@@ -239,6 +259,8 @@ def run_program(command: list[str], cwd: Path, environment: dict[str, str],
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
     with _GROUPS_LOCK:
         _GROUPS.add(process.pid)
+    if _STOPPING.is_set():
+        _signal_group(process.pid, signal.SIGKILL)  # started as the runner was stopped: the signal missed it
     tail = bytearray()
 
     def read() -> None:
@@ -601,7 +623,11 @@ class Run:
 
     def failed(self, extractor_id: str, key: str, error: str, log: bytes,
                started: str | None = None) -> dict[str, Any]:
-        """A failure, as the run reports it and as recorded beside the entry."""
+        """A failure, as the run reports it and as recorded beside the entry;
+        a run that was stopped is reported only, so it is made again without
+        being asked to retry."""
+        if _STOPPING.is_set():
+            return {"status": "failed", "key": key, "error": f"{extractor_id} was stopped"}
         extractor = self.catalog[extractor_id]
         failure = {"extractor": {"id": extractor.id, "version": extractor.version}, "key": key,
                    "content": self.content_digest(), "error": error, "started_at": started or now(),
@@ -1106,4 +1132,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    stop_on_term()
     raise SystemExit(main())
