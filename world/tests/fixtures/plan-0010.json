@@ -2258,6 +2258,85 @@
      ]
     }
    ]
+  },
+  {
+   "name": "world 0.0.15: a timed meter in a player's own words",
+   "command": "admit",
+   "records": [
+    {
+     "key": "w-meter-said",
+     "namespace": "archive.claim/meter_layers",
+     "name": "world-w-meter-said",
+     "shape": "claim",
+     "contracts": [
+      {
+       "id": "archive.claim/meter_layers",
+       "version": "4"
+      }
+     ],
+     "payload": {
+      "sample_rate": 8000,
+      "alignment": {
+       "method": "manual"
+      },
+      "layers": [
+       {
+        "role": "felt",
+        "bars": [
+         {
+          "start_sample": 0,
+          "end_sample": 2000,
+          "numerator": 7,
+          "denominator": 12,
+          "placed": {
+           "layer": 0,
+           "bar": 0
+          }
+         },
+         {
+          "start_sample": 2000,
+          "end_sample": 4000,
+          "numerator": 4,
+          "denominator": 4,
+          "grouping": [
+           3,
+           1
+          ]
+         }
+        ]
+       }
+      ],
+      "modulations": [
+       {
+        "layer": 0,
+        "bar": 1,
+        "kind": "equation",
+        "before": {
+         "denominator": 12
+        },
+        "after": {
+         "denominator": 4,
+         "dots": 3
+        }
+       }
+      ]
+     },
+     "refs": [
+      {
+       "role": "source",
+       "pin": "recording"
+      },
+      {
+       "role": "stream",
+       "pin": "stream"
+      },
+      {
+       "role": "meter",
+       "pin": "meter-said"
+      }
+     ]
+    }
+   ]
   }
  ]
 }

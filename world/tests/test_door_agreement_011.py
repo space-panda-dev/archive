@@ -31,6 +31,7 @@ from unittest.mock import patch
 from world import exports, form, lead_sheets, notes, view_records
 from world.tests import test_door_agreement as agreement
 from world.tests.test_door_agreement import (
+    READER,
     ROOT,
     Change,
     both,
@@ -63,16 +64,16 @@ def measured(*indices: int) -> Change:
     return payload(change)
 
 
-Case = tuple[str, str, Change, bool]
+Case = tuple[str, str, Change, bool | str]
 
 FORM: list[Case] = [
     ("form-open", "the open form as admitted", keep, True),
     ("form-open", "an open vamp with no endings", delete_in(at("repeats", 0), "endings"), True),
     ("form-open", "an open repeat with two last-time endings",
-     set_in(at("repeats", 0, "endings", 0), "passes", ["last"]), False),
+     set_in(at("repeats", 0, "endings", 0), "passes", ["last"]), READER),
     ("form-open", "an open repeat with no default ending",
-     set_in(at("repeats", 0, "endings", 0), "passes", [1]), False),
-    ("form-open", "a fixed repeat with a default and a last-time ending", set_in(at("repeats", 0), "times", 2), False),
+     set_in(at("repeats", 0, "endings", 0), "passes", [1]), READER),
+    ("form-open", "a fixed repeat with a default and a last-time ending", set_in(at("repeats", 0), "times", 2), READER),
     ("form-open", "a fixed repeat whose endings name its passes",
      both(set_in(at("repeats", 0), "times", 2), set_in(at("repeats", 0, "endings", 0), "passes", [1]),
           set_in(at("repeats", 0, "endings", 1), "passes", [2])), True),
@@ -87,8 +88,8 @@ FORM: list[Case] = [
 
 METER: list[Case] = [
     ("meter-open", "bars in the open form as admitted", keep, True),
-    ("meter-open", "a section that goes back", set_in(at("layers", 0, "bars", 3), "section", 1), False),
-    ("meter-open", "a grouping that does not add up", set_in(at("layers", 0, "bars", 0), "grouping", [3, 2]), False),
+    ("meter-open", "a section that goes back", set_in(at("layers", 0, "bars", 3), "section", 1), READER),
+    ("meter-open", "a grouping that does not add up", set_in(at("layers", 0, "bars", 0), "grouping", [3, 2]), READER),
     ("meter-open", "two bars in one section", set_in(at("layers", 0, "bars", 2), "section", 1), True),
     # Written directions (ADR 0116, decision D).
     ("meter-open", "no directions", delete_in(at("layers", 0, "bars", 0), "directions"), True),
@@ -127,14 +128,14 @@ MELODY: list[Case] = [
 UNDERLAY: list[Case] = [
     ("underlay-sketch", "words under the sketch as admitted", keep, True),
     ("underlay-sketch", "two words on one note",
-     set_in(at("lines", 0, "words", 1, "syllables", 0), "items", [0]), False),
+     set_in(at("lines", 0, "words", 1, "syllables", 0), "items", [0]), READER),
     ("underlay-sketch", "syllables that overlap",
      set_in(at("lines", 0, "words", 1, "syllables", 1), "start_char", 1), False),
     ("underlay-sketch", "a word with items and syllables", set_in(at("lines", 0, "words", 1), "items", [4]), False),
     ("underlay-sketch", "a melisma", set_in(at("lines", 0, "words", 1, "syllables", 1), "items", [2, 4]), True),
     ("underlay-verse", "verse one under the first pass as admitted", keep, True),
-    ("underlay-verse", "passes out of order", set_in(at("passes"), "passes", [2, 1]), False),
-    ("underlay-verse", "the last pass before a number", set_in(at("passes"), "passes", ["last", 1]), False),
+    ("underlay-verse", "passes out of order", set_in(at("passes"), "passes", [2, 1]), READER),
+    ("underlay-verse", "the last pass before a number", set_in(at("passes"), "passes", ["last", 1]), READER),
     ("underlay-verse", "the last pass alone", set_in(at("passes"), "passes", ["last"]), True),
     ("underlay-verse", "passes without a form", drop_role("form"), False),
     ("underlay-verse", "a form without passes", delete_in(whole, "passes"), False),
@@ -246,9 +247,9 @@ class Agreement011(unittest.TestCase):
                 record = copy.deepcopy(self.record(key))
                 change(record, self)
                 door, door_reason = self.door_admits(record)
-                self.assertEqual(door, admitted, f"Door: {door_reason}")
+                self.assertEqual(door, admitted is not False, f"Door: {door_reason}")
                 world, world_reason = self.world_admits(record)
-                self.assertEqual(world, admitted, f"World: {world_reason}")
+                self.assertEqual(world, admitted is True, f"World: {world_reason}")
 
     def test_form_and_form_spans_version_2(self):
         self.agree(FORM)
@@ -322,7 +323,7 @@ class Agreement011(unittest.TestCase):
         for name, cases in (("form", FORM), ("meter", METER), ("melody", MELODY), ("underlay", UNDERLAY),
                             ("lead sheet", LEAD_SHEET), ("export", EXPORT)):
             with self.subTest(cases=name):
-                self.assertEqual({case[3] for case in cases}, {True, False})
+                self.assertLessEqual({True, False}, {case[3] for case in cases})
 
     def test_every_new_contract_is_covered(self):
         def catalog(version: str) -> set[tuple[str, str]]:

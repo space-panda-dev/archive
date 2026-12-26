@@ -60,12 +60,13 @@ VIEW = "archive.view/"
 CHORD_STACKS = {("archive.claim/chord_stacks", "1"), ("archive.claim/chord_stacks", "2")}
 JUDGMENT = {("archive.assessment/judgment", "1"), ("archive.assessment/judgment", "2")}
 LEAD_SHEET = {("archive.claim/lead_sheet", "1"), ("archive.claim/lead_sheet", "2")}
-KEY_REGIONS = ("archive.claim/key_regions", "1")
+KEY_REGIONS = {("archive.claim/key_regions", "1"), ("archive.claim/key_regions", "2")}
 BAND_MEMBERSHIP = {("archive.claim/band_membership", "1")}
 DERIVATION_RUN = ("archive.claim/derivation_run", "1")
-FORM_SPANS = {forms.FORM_SPANS, forms.FORM_SPANS_V2}
-FORMS = {forms.FORM, forms.FORM_V2}
-TIMED_METER = {("archive.claim/meter_layers", "1"), forms.METER_LAYERS_V2, forms.METER_LAYERS_V3}
+FORM_SPANS = {forms.FORM_SPANS, forms.FORM_SPANS_V2, forms.FORM_SPANS_V3}
+FORMS = {forms.FORM, forms.FORM_V2, forms.FORM_V3}
+TIMED_METER = {("archive.claim/meter_layers", "1"), forms.METER_LAYERS_V2, forms.METER_LAYERS_V3,
+               forms.METER_LAYERS_V4}
 AUDIO_STREAM = ("archive.claim/audio_stream", "1")
 METHOD_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,199}\Z")
 MAX_NAMED_READINGS = 1000
@@ -715,7 +716,7 @@ def _key_at(world: list[dict[str, Any]], source: dict[str, str], key: dict[str, 
     if "reading" in key:
         return lambda sample: key["reading"], []
     claim = next((r for r in world if r.get("revision_id") == key["claim"]["revision_id"]
-                  and _contract(r) == KEY_REGIONS), None)
+                  and _contract(r) in KEY_REGIONS), None)
     if claim is None or not any((r.get("id"), r.get("revision_id")) == (source["id"], source["revision_id"])
                                 for r in _refs(claim, "source")):
         raise _bad("parameters key claim must be a key regions claim about the subject's source")
@@ -901,11 +902,10 @@ def folded_chart(world: list[dict[str, Any]], subject: dict[str, Any], params: d
         if form_claim is not None:
             checked_form = {"payload": form_claim["payload"], "refs": form_claim.get("refs", []),
                             "revision_id": form_claim["revision_id"]}
-            (forms.check_form_v2 if _contract(form_claim) == forms.FORM_V2 else forms.check_form)(checked_form)
+            forms.FORM_CHECKS[_contract(form_claim)](checked_form)
         stream_view = {"payload": stream.get("payload"), "refs": stream.get("refs", []),
                        "revision_id": stream["revision_id"]}
-        (forms.check_form_spans_v2 if _contract(claim) == forms.FORM_SPANS_V2 else forms.check_form_spans)(
-            view, stream_view, checked_form)
+        forms.FORM_SPANS_CHECKS[_contract(claim)](view, stream_view, checked_form)
     except (ValueError, KeyError, TypeError) as error:
         raise _bad(f"a record the view reads is malformed: {error}") from None
     source = {"id": sources[0]["id"], "revision_id": sources[0]["revision_id"]}

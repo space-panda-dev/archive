@@ -35,6 +35,7 @@ AGENT_KINDS: dict[tuple[str, str], frozenset[str]] = {
 TARGET_FORMS: dict[tuple[str, str], tuple[str, dict[str, str]]] = {
     ("archive.claim/meter_layers", "2"): ("source", {"corrects": "same", "meter": "without"}),
     ("archive.claim/meter_layers", "3"): ("source", {"corrects": "same", "meter": "without"}),
+    ("archive.claim/meter_layers", "4"): ("source", {"corrects": "same", "meter": "without"}),
     ("archive.claim/melody", "1"): ("source", {"meter": "without"}),
     ("archive.claim/melody", "2"): ("source", {"meter": "without"}),
 }

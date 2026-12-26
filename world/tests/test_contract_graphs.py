@@ -32,7 +32,7 @@ def catalog(version):
             json.loads((ROOT / "spec" / version / "contracts.json").read_text())["contracts"]}
 
 
-NEW = catalog("0.0.11") - catalog("0.0.9") | catalog("0.0.14") - catalog("0.0.12")
+NEW = catalog("0.0.11") - catalog("0.0.9") | catalog("0.0.15") - catalog("0.0.12")
 
 
 def cites(record):

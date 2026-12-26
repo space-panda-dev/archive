@@ -164,6 +164,7 @@ validateCoreContextForSpecification specification value = do
         "archive/0.0.12" -> Set.fromList creditContextKeys
         "archive/0.0.13" -> Set.fromList creditContextKeys
         "archive/0.0.14" -> Set.fromList creditContextKeys
+        "archive/0.0.15" -> Set.fromList creditContextKeys
         _ -> Set.empty
   if not (Set.null expected) && keys == expected
     then Right ()

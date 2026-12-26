@@ -44,7 +44,7 @@ from world.tonality import check_key_reading, key_pitch_names
 from world.view_requests import ViewError, _bad, _closed, _pin
 
 AUDIO_STREAM = ("archive.claim/audio_stream", "1")
-FORM_SPANS = {forms.FORM_SPANS, forms.FORM_SPANS_V2}
+FORM_SPANS = set(forms.FORM_SPANS_CHECKS)
 NOTES = {rules.NOTES, rules.NOTES_V2}
 LOOPS = (1, 2, 4)
 ALIKE = Fraction(3, 4)

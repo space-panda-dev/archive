@@ -1,25 +1,21 @@
 {-# LANGUAGE OverloadedStrings #-}
 
--- | The 0.0.10 and 0.0.11 profile rules (D-18, D-19) that read only the
+-- | The profile rules of 0.0.10 and later (D-18, D-20) that read only the
 -- record itself: its payload and its own references. Door evaluates them
 -- wherever it checks a contract instance, so a committed record is held to
 -- them as it loads.
 --
--- The untimed meter, form, and underlay rules are larger and live in their
--- own modules; this one dispatches to them.
+-- None judges music: those rules are the reader's (D-25,
+-- 'Archive.Door.RuleSyntax.readerRuleNames').
 module Archive.Door.RecordRules
   ( validateRecordRules
   , exportKey
-  , soundsClass
   ) where
 
-import Archive.Door.FormStructure (validateFormStructure)
 import Archive.Door.Hex (hexText)
-import Archive.Door.PlacedItems (passListsRule, placedItemsRule, validatePassLists, validatePlacedItems)
 import Archive.Door.RuleJson
 import Archive.Door.RuleSyntax
 import Archive.Door.SpanRules (validateContainedSpans)
-import Archive.Door.WrittenBars (validateWrittenBars)
 import Crypto.Hash.SHA256 qualified as SHA256
 import Data.Aeson (Value (..), object, (.=))
 import Data.Aeson.Key qualified as Key
@@ -31,7 +27,7 @@ import Data.Text (Text)
 import Data.Time (LocalTime, ZonedTime, defaultTimeLocale, parseTimeM)
 import Data.Text qualified as Text
 
--- | Check every record-level 0.0.10 and 0.0.11 rule at the root of @schema@ against a
+-- | Check every record-level rule of 0.0.10 and later at the root of @schema@ against a
 -- contract instance @{payload, refs}@.
 validateRecordRules :: KeyMap.KeyMap Value -> KeyMap.KeyMap Value -> Either Text ()
 validateRecordRules schema instanceValue = do
@@ -45,16 +41,11 @@ validateRecordRules schema instanceValue = do
   with "x-archive-contained-spans" containedSpansRule (`validateContainedSpans` payload)
   with "x-archive-distinct-values" distinctValuesRule (mapM_ (distinctValues payload))
   with "x-archive-file-names" fileNamesRule (mapM_ (fileName payload))
-  with "x-archive-spellings" spellingsRule (spellings payload)
   with "x-archive-ref-index" (refPathRule "ref index rule") (refIndex payload refs)
   with "x-archive-ref-per-item" (refPathRule "ref per item rule") (refPerItem payload refs)
   with "x-archive-named-refs" (refPathRule "named refs rule") (namedRefs payload refs)
   with "x-archive-tracklist-positions" tracklistPositionsRule (tracklistPositions payload)
   with "x-archive-export-key" exportKeyRule (exportKeyCheck payload refs)
-  with "x-archive-written-bars" writtenBarsRule (validateWrittenBars payload)
-  with "x-archive-form-structure" formStructureRule (validateFormStructure payload)
-  with "x-archive-placed-items" placedItemsRule (validatePlacedItems payload)
-  with "x-archive-pass-lists" passListsRule (validatePassLists payload)
   with "x-archive-capture-start" captureStartRule (const (captureStart payload))
 
 -- | No revision appears twice among the references in @roles@.
@@ -115,32 +106,6 @@ fileName payload name = case textAt name payload of
   Just value | value `elem` [".", ".."] || Text.any (`elem` ['/', '\\', '\0']) value ->
     Left (name <> " must be a file name: not . or .., and without /, \\, or NUL")
   _ -> Right ()
-
-spellings :: KeyMap.KeyMap Value -> SpellingsRule -> Either Text ()
-spellings payload rule = mapM_ check [fields | Object fields <- elements (spellingsPath rule) payload]
-  where
-    check fields = case (KeyMap.lookup (Key.fromText (spellingsClasses rule)) fields,
-                         KeyMap.lookup (Key.fromText (spellingsNames rule)) fields) of
-      (Just (Array classes), Just (Array names))
-        | length classes /= length names ->
-            Left (spellingsNames rule <> " must name each of the " <> spellingsClasses rule)
-        | and (zipWith sounds (foldr (:) [] names) (foldr (:) [] classes)) -> Right ()
-        | otherwise -> Left (spellingsNames rule <> " must each sound the class at its position")
-      _ -> Right ()
-    sounds (String name) value = Just True == ((==) <$> soundsClass name <*> integerOf value)
-    sounds _ _ = False
-
--- | The pitch class a spelled name sounds: a letter A to G and at most two
--- sharps or two flats.
-soundsClass :: Text -> Maybe Integer
-soundsClass name = case Text.uncons name of
-  Just (letter, marks) | Just base <- lookup letter letters
-                       , Text.length marks <= 2
-                       , Text.all (== '#') marks || Text.all (== 'b') marks ->
-      let shift = fromIntegral (Text.length marks) * (if Text.all (== '#') marks then 1 else -1)
-      in Just ((base + shift) `mod` 12)
-  _ -> Nothing
-  where letters = [('C', 0), ('D', 2), ('E', 4), ('F', 5), ('G', 7), ('A', 9), ('B', 11)]
 
 refIndex :: KeyMap.KeyMap Value -> [InstanceRef] -> RefPathRule -> Either Text ()
 refIndex payload refs rule =

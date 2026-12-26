@@ -56,6 +56,9 @@ MAX_REPEATS = 1000
 MAX_LABEL = 100
 SPAN_ENDS = ("asserted", "held")
 LAYER_ROLES = ("written", "felt")
+# The most beats in a bar, groups in a grouping, and the largest denominator,
+# of meter layers version 4 (ADR 0144): a size, not a judgement.
+MAX_COUNT = 1024
 MODULATION_KINDS = ("equation", "regrouping")
 
 
@@ -606,12 +609,21 @@ def reading_names(reading: dict[str, Any]) -> list[tuple[frozenset[int], list[Na
 # Meter layers
 
 
-def note_value(value: Any, where: str) -> Fraction:
+def _check_denominator(value: Any, where: str, unusual: bool) -> int:
+    """A written note value's denominator. Where `unusual` allows it (meter
+    layers version 4, ADR 0144) it is any whole number the contract holds."""
+    if unusual:
+        return _int(value, f"{where} denominator", 1, MAX_COUNT)
+    if value not in DENOMINATORS or isinstance(value, bool):
+        raise HarmonyError(f"{where} denominator must be one of {DENOMINATORS}")
+    return value
+
+
+def note_value(value: Any, where: str, unusual: bool = False) -> Fraction:
     """The length of a note value in whole notes: {denominator, dots}."""
     note = _closed(value, {"denominator"}, {"dots"}, where)
-    if note["denominator"] not in DENOMINATORS or isinstance(note["denominator"], bool):
-        raise HarmonyError(f"{where} denominator must be one of {DENOMINATORS}")
-    dots = _int(note.get("dots", 0), f"{where} dots", 0, 2)
+    _check_denominator(note["denominator"], where, unusual)
+    dots = _int(note.get("dots", 0), f"{where} dots", 0, 8 if unusual else 2)
     return Fraction(1, note["denominator"]) * (2 - Fraction(1, 2 ** dots))
 
 
@@ -654,7 +666,7 @@ def check_meter_layers(claim: dict[str, Any], stream_claim: dict[str, Any]) -> l
     return layers
 
 
-def _check_beat_layer(layer: dict[str, Any], count: int, where: str) -> None:
+def _check_beat_layer(layer: dict[str, Any], count: int, where: str, unusual: bool = False) -> None:
     """A beat-only layer: beat samples with no bars, so no numerator or
     denominator, and a beat note value only when the asserter states one."""
     _closed(layer, {"beats"}, {"label", "role", "downbeats", "beat_unit"}, where)
@@ -672,10 +684,10 @@ def _check_beat_layer(layer: dict[str, Any], count: int, where: str) -> None:
         if not set(downbeats) <= set(beats):
             raise HarmonyError(f"{where} downbeats must be among its beats")
     if "beat_unit" in layer:
-        note_value(layer["beat_unit"], f"{where} beat_unit")
+        note_value(layer["beat_unit"], f"{where} beat_unit", unusual)
 
 
-def _check_modulation(link: Any, layers: list[dict[str, Any]], where: str) -> tuple[int, int]:
+def _check_modulation(link: Any, layers: list[dict[str, Any]], where: str, unusual: bool = False) -> tuple[int, int]:
     """A link between adjacent bars of a bars layer. An `equation` says a note
     value before lasts as long as one after, so the tempo changes by their
     ratio; a `regrouping` keeps every note value's length and moves the felt
@@ -684,12 +696,12 @@ def _check_modulation(link: Any, layers: list[dict[str, Any]], where: str) -> tu
         raise HarmonyError(f"{where} kind must be one of {MODULATION_KINDS}")
     if link["kind"] == "equation":
         _closed(link, {"layer", "bar", "kind", "before", "after"}, set(), where)
-        note_value(link["before"], f"{where} before")
-        note_value(link["after"], f"{where} after")
+        note_value(link["before"], f"{where} before", unusual)
+        note_value(link["after"], f"{where} after", unusual)
     else:
         _closed(link, {"layer", "bar", "kind", "pulse_before", "pulse_after"}, set(), where)
-        if note_value(link["pulse_before"], f"{where} pulse_before") == \
-                note_value(link["pulse_after"], f"{where} pulse_after"):
+        if note_value(link["pulse_before"], f"{where} pulse_before", unusual) == \
+                note_value(link["pulse_after"], f"{where} pulse_after", unusual):
             raise HarmonyError(f"{where} is a regrouping whose pulse does not move")
     layer = _int(link["layer"], f"{where} layer", 0, len(layers) - 1)
     if "bars" not in layers[layer]:
@@ -708,18 +720,19 @@ def tempo_ratio(link: dict[str, Any]) -> Fraction:
     regrouping. Derived, never stored."""
     if link["kind"] == "regrouping":
         return Fraction(1)
-    return note_value(link["before"], "before") / note_value(link["after"], "after")
+    return note_value(link["before"], "before", True) / note_value(link["after"], "after", True)
 
 
-def _check_bar(bar: Any, previous_end: int, count: int, has_document: bool, where: str) -> int:
+def _check_bar(bar: Any, previous_end: int, count: int, has_document: bool, where: str,
+               unusual: bool = False) -> int:
     _closed(bar, {"start_sample", "end_sample", "numerator", "denominator"}, {"grouping", "beats", "locator"}, where)
     start, end = _check_span_bounds(bar["start_sample"], bar["end_sample"], previous_end, count, where)
-    numerator = _int(bar["numerator"], f"{where} numerator", 1, 64)
-    if bar["denominator"] not in DENOMINATORS or isinstance(bar["denominator"], bool):
-        raise HarmonyError(f"{where} denominator must be one of {DENOMINATORS}")
+    most = MAX_COUNT if unusual else 64
+    numerator = _int(bar["numerator"], f"{where} numerator", 1, most)
+    _check_denominator(bar["denominator"], where, unusual)
     beat_count = numerator
     if "grouping" in bar:
-        grouping = _list(bar["grouping"], f"{where} grouping", 1, 64)
+        grouping = _list(bar["grouping"], f"{where} grouping", 1, most)
         for index, group in enumerate(grouping):
             _int(group, f"{where} grouping[{index}]", 1)
         if sum(grouping) != numerator:
@@ -750,7 +763,7 @@ def beat_tempi(layer: dict[str, Any], sample_rate: int) -> list[Fraction]:
     """The tempo of each interval between a beat-only layer's beats: quarter
     notes per minute when the layer states its `beat_unit`, otherwise beats
     per minute, since the beat's note value is unknown."""
-    unit = note_value(layer["beat_unit"], "beat_unit") * 4 if "beat_unit" in layer else Fraction(1)
+    unit = note_value(layer["beat_unit"], "beat_unit", True) * 4 if "beat_unit" in layer else Fraction(1)
     beats = layer["beats"]
     return [unit * 60 * sample_rate / (b - a) for a, b in zip(beats, beats[1:])]
 

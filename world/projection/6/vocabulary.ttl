@@ -151,7 +151,7 @@ arch:dots a rdf:Property ; rdfs:comment "A note value's dots, 0 to 2." .
 arch:modulation_kind a rdf:Property ; rdfs:comment "equation or regrouping. Minted by World, since kind is a core term." .
 arch:pulse_before a rdf:Property ; rdfs:comment "A regrouping's felt pulse before it." .
 arch:pulse_after a rdf:Property ; rdfs:comment "A regrouping's felt pulse after it." .
-arch:layer_role a rdf:Property ; rdfs:comment "written (the meter as notated) or felt (a feel heard over it). Minted by World, since role is a core term." .
+arch:layer_role a rdf:Property ; rdfs:comment "written (the meter as notated) or felt (a feel heard over it); since meter_layers 4 the asserter's own word (revision 13). Minted by World, since role is a core term." .
 arch:downbeat_samples a rdf:Property ; rdfs:comment "A beat-only layer's beat that the asserter marks as a downbeat." .
 arch:beat_unit a rdf:Property ; rdfs:comment "A beat-only layer's beat note value, when the asserter states it." .
 arch:hold_rule a rdf:Property ; rdfs:comment "chord_stacks 1: how the asserter held spans whose end is held." .
@@ -258,8 +258,8 @@ arch:judged_entry a rdf:Property ; rdfs:comment "judgment 2: the entry whose rea
 arch:judged_reading a rdf:Property ; rdfs:comment "judgment 2: the reading judged, a node naming a span or entry and the reading's index." .
 arch:judged_span a rdf:Property ; rdfs:comment "judgment 2: the samples judged, or the span whose reading is judged." .
 arch:jump_after a rdf:Property ; rdfs:comment "form 1: the section a jump is taken after." .
-arch:jump_kind a rdf:Property ; rdfs:comment "form 1: da_capo or dal_segno. Minted by World, since kind is a core term." .
-arch:jump_then a rdf:Property ; rdfs:comment "form 1: what the return does: end, fine, or coda." .
+arch:jump_kind a rdf:Property ; rdfs:comment "form 1: da_capo or dal_segno; since form 3 the asserter's own word (revision 13). Minted by World, since kind is a core term." .
+arch:jump_then a rdf:Property ; rdfs:comment "form 1: what the return does: end, fine, or coda; since form 3 the asserter's own word (revision 13)." .
 arch:jump_to a rdf:Property ; rdfs:comment "form 1: the section a dal segno jump returns to." .
 arch:jurisdiction a rdf:Property ; rdfs:comment "rights 1: where the statement holds." .
 arch:key_anchor_form a rdf:Property ; rdfs:comment "key_sequence 1: the form whose sections the regions range over." .
@@ -327,7 +327,7 @@ arch:rights_holder a rdf:Property ; rdfs:comment "rights 1: who holds the rights
 arch:rights_statement a rdf:Property ; rdfs:comment "rights 1: the statement's concept of D-18's rights scheme, arch:rights-{statement}." .
 arch:rights_subject a rdf:Property ; rdfs:comment "rights 1: an Artifact, Work, recording, or release the statement is about." .
 arch:rights_text a rdf:Property ; rdfs:comment "rights 1: the terms as written." .
-arch:section_kind a rdf:Property ; rdfs:comment "form 1, form_spans 1: a section's kind, such as verse. Minted by World, since kind is a core term." .
+arch:section_kind a rdf:Property ; rdfs:comment "form 1, form_spans 1: a section's kind, such as verse; since form 3 and form_spans 3 the asserter's own word (revision 13). Minted by World, since kind is a core term." .
 arch:sequence_region a rdf:Property ; rdfs:comment "key_regions 1: the region of the placed key sequence a region was placed from." .
 arch:spelling a rdf:Property ; rdfs:comment "A key reading's own names of its classes, in the collection's order, one text separated by spaces." .
 arch:timed_lines a rdf:Property ; rdfs:comment "timed_lyrics 1: one line node." .
@@ -394,7 +394,7 @@ arch:translated_session a rdf:Property ; rdfs:comment "session_translation 1: th
 arch:translated_parts a rdf:Property ; rdfs:comment "session_translation 1: each produced session_parts Claim revision." .
 
 # A key by its tonic and third (ADR 0140, specification 0.0.13)
-arch:key_third a rdf:Property ; rdfs:comment "key_sequence 2: major or minor, the third of a reading that names no other notes (revision 10)." .
+arch:key_third a rdf:Property ; rdfs:comment "key_sequence 2: major or minor, the third of a reading that names no other notes (revision 10); since key_sequence 3, and in key_regions 2, any text (revision 13)." .
 
 # A claim World set aside (ADR 0142)
 arch:unread a rdf:Property ; rdfs:comment "Why World could not read a claim: its record is here, and it has no graph of its own (revision 11). Minted by World." .

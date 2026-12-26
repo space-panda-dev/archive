@@ -770,6 +770,45 @@
          "refs": [{"role": "source", "pin": "recording"}, {"role": "stream", "pin": "stream"},
                   {"role": "notes", "pin": "notes-track"}, {"role": "meter", "pin": "meter-placed"}]}
       ]
+    },
+    {
+      "name": "a song in its player's own words (0.0.15)",
+      "command": "admit",
+      "records": [
+        {"key": "form-said", "namespace": "archive.claim/form", "name": "fixture-form-said", "shape": "claim", "contracts": [{"id": "archive.claim/form", "version": "3"}],
+         "payload": {"sections": [{"label": "Turn", "kind": "turnaround"}, {"label": "Open"}],
+                     "repeats": [{"first": 0, "last": 0, "times": 1}],
+                     "jumps": [{"after": 1, "kind": "back to the top", "then": "on cue"}]},
+         "refs": [{"role": "work", "pin": "work-a"}, {"role": "corrects", "pin": "form"}]}
+      ]
+    },
+    {
+      "name": "its bars and its key, as said (0.0.15)",
+      "command": "admit",
+      "records": [
+        {"key": "meter-said", "namespace": "archive.claim/meter_layers", "name": "fixture-meter-said", "shape": "claim", "contracts": [{"id": "archive.claim/meter_layers", "version": "4"}],
+         "payload": {"layers": [{"role": "clave", "bars": [{"numerator": 7, "denominator": 12, "section": 0,
+                     "directions": [{"text": "Almost still", "tempo": {"bpm": "0.5"}}]}]}]},
+         "refs": [{"role": "work", "pin": "work-a"}, {"role": "form", "pin": "form-said"}]},
+        {"key": "key-said", "namespace": "archive.claim/key_sequence", "name": "fixture-key-said", "shape": "claim", "contracts": [{"id": "archive.claim/key_sequence", "version": "3"}],
+         "payload": {"regions": [{"first": 0, "last": 0, "readings": [{"tonic": 9, "mode": "minor", "collection": [0, 2, 4, 7, 9]}]},
+                                 {"first": 1, "last": 1, "readings": [{"tonic": 9, "third": "neutral"}]}]},
+         "refs": [{"role": "work", "pin": "work-a"}, {"role": "form", "pin": "form-said"}]}
+      ]
+    },
+    {
+      "name": "the same words placed on a recording (0.0.15)",
+      "command": "admit",
+      "records": [
+        {"key": "form-spans-said", "namespace": "archive.claim/form_spans", "name": "fixture-form-spans-said", "shape": "claim", "contracts": [{"id": "archive.claim/form_spans", "version": "3"}],
+         "payload": {"sample_rate": 8000, "alignment": {"method": "manual"},
+                     "spans": [{"start_sample": 0, "end_sample": 2000, "section": 0, "passes": [1], "kind": "turnaround"}]},
+         "refs": [{"role": "source", "pin": "recording"}, {"role": "stream", "pin": "stream"}, {"role": "form", "pin": "form-said"}]},
+        {"key": "key-regions-said", "namespace": "archive.claim/key_regions", "name": "fixture-key-regions-said", "shape": "claim", "contracts": [{"id": "archive.claim/key_regions", "version": "2"}],
+         "payload": {"sample_rate": 8000, "alignment": {"method": "manual"},
+                     "regions": [{"start_sample": 0, "end_sample": 2000, "region": 0, "readings": [{"tonic": 9, "third": "neutral"}]}]},
+         "refs": [{"role": "source", "pin": "recording"}, {"role": "stream", "pin": "stream"}, {"role": "sequence", "pin": "key-said"}]}
+      ]
     }
   ]
 }
