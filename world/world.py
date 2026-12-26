@@ -61,7 +61,7 @@ PROJECTION_VERSION = 6
 # build writes, so each addition raises the version's revision. A generation
 # built at an earlier revision is rebuilt in full rather than extended, or its
 # older records would lack what the addition projects.
-PROJECTION_REVISIONS = {6: 10}
+PROJECTION_REVISIONS = {6: 11}
 XSD = "http://www.w3.org/2001/XMLSchema#"
 UTC_INSTANT = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.([0-9]+))?Z\Z")
 DECIMAL = re.compile(r"-?(0|[1-9][0-9]*)(\.[0-9]+)?\Z")
@@ -80,6 +80,10 @@ ENVELOPE_TERMS = ("shape", "revision_id", "object_id", "by", "agent", "at", "pay
 CLASS_ROLE_TERMS = ("release", "recording")
 OWL_RATIONAL = "http://www.w3.org/2002/07/owl#rational"
 ORG = "http://www.w3.org/ns/org#"
+# Why World could not read a claim it set aside, on the claim's record.
+UNREAD = contract_graphs.ARCH + "unread"
+
+
 class ProjectionError(Exception):
     status = "incomplete"
 
@@ -419,6 +423,16 @@ def _project(store: Store, data: ExportData, known_object: Any = None) -> None:
     _add(store, domain_graph, mb_scheme, RDF + "type", nn(SKOS + "ConceptScheme"))
     kind_scheme = nn(archive_id + "#catalogue:performance-kinds")
     lookups = contract_graphs.lookups(store, records_graph, records_by_revision)
+
+    def set_aside(claim: dict[str, Any], reason: contract_graphs.UnreadClaim) -> None:
+        # A record is permanent, so a reading of music World cannot read must
+        # not stop every later refresh (ADR 0142). It keeps its record, gets
+        # no graph, and says why. Its module checks it before anything of its
+        # graph is written.
+        if contract_graphs.contract_of(claim) is None:
+            raise ProjectionError(str(reason)) from reason
+        _add(store, records_graph, _record_uri(archive_id, claim["revision_id"]), UNREAD, Literal(str(reason)))
+
     for claim in records:
         contract_0010 = contract_graphs.contract_of(claim)
         if claim.get("shape") in {"claim", "assessment"} and contract_0010 in contract_graphs.RECHECKS:
@@ -429,6 +443,9 @@ def _project(store: Store, data: ExportData, known_object: Any = None) -> None:
                                         contract_0010, core_terms, contract_contexts[contract_0010], lookups,
                                         lambda revision: _record_uri(archive_id, revision), _object_uri,
                                         domain_graph)
+            except contract_graphs.UnreadClaim as exc:
+                set_aside(claim, exc)
+                continue
             except contract_graphs.ContractGraphError as exc:
                 raise ProjectionError(str(exc)) from exc
         if claim.get("shape") == "assessment":
@@ -461,8 +478,12 @@ def _project(store: Store, data: ExportData, known_object: Any = None) -> None:
                               records_by_revision, domain_graph, kind_scheme)
         _project_derivation_claim(store, archive_id, core_terms, contract_contexts, claim, cited,
                                   records_by_revision)
-        _project_music_claim(store, archive_id, core_terms, contract_contexts, claim, cited,
-                             records_by_revision, domain_graph)
+        try:
+            _project_music_claim(store, archive_id, core_terms, contract_contexts, claim, cited,
+                                 records_by_revision, domain_graph)
+        except contract_graphs.UnreadClaim as exc:
+            set_aside(claim, exc)
+            continue
         if ("archive.claim/audio_selection", "1") in cited:
             payload = claim.get("payload")
             pieces = payload.get("pieces") if isinstance(payload, dict) and set(payload) == {"pieces"} else None
@@ -1281,7 +1302,7 @@ def _project_music_claim(store: Store, archive_id: str, core_terms: dict[str, An
         try:
             harmony.check_chord_sequence(record_view)
         except harmony.HarmonyError as exc:
-            raise ProjectionError(f"chord sequence {revision}: {exc}") from exc
+            raise contract_graphs.UnreadClaim(f"chord sequence {revision}: {exc}") from exc
         for ref in roles("work"):
             if not _valid_pinned_entity(ref, records_by_revision, "musical_work"):
                 raise ProjectionError(f"chord sequence {revision} must pin a musical_work")
@@ -1325,7 +1346,7 @@ def _project_music_claim(store: Store, archive_id: str, core_terms: dict[str, An
         try:
             harmony.check_chord_stacks(record_view, stream_claim("chord stacks"), sequence_view)
         except harmony.HarmonyError as exc:
-            raise ProjectionError(f"chord stacks {revision}: {exc}") from exc
+            raise contract_graphs.UnreadClaim(f"chord stacks {revision}: {exc}") from exc
         audio(contract)
         for ref in roles("contribution"):
             _pinned_claim_citing(ref, records_by_revision, "archive.claim/contribution", "1", revision)
@@ -1356,7 +1377,7 @@ def _project_music_claim(store: Store, archive_id: str, core_terms: dict[str, An
         try:
             layers = harmony.check_meter_layers(record_view, stream_claim("meter layers"))
         except harmony.HarmonyError as exc:
-            raise ProjectionError(f"meter layers {revision}: {exc}") from exc
+            raise contract_graphs.UnreadClaim(f"meter layers {revision}: {exc}") from exc
         audio(contract)
         bar_nodes: dict[tuple[int, int], NamedNode] = {}
         layer_nodes: dict[int, NamedNode] = {}
@@ -1448,7 +1469,7 @@ def _project_music_claim(store: Store, archive_id: str, core_terms: dict[str, An
         try:
             contributions.check_contribution(record_view, _targets(claim, records_by_revision))
         except contributions.ContributionError as exc:
-            raise ProjectionError(f"contribution {revision}: {exc}") from exc
+            raise contract_graphs.UnreadClaim(f"contribution {revision}: {exc}") from exc
         scope = payload["scope"]
         _add(store, claim_ref, claim_ref, term(contract, "scope"), Literal(scope))
         credit_fields(contract)
@@ -1642,6 +1663,12 @@ def _read_current(store_root: Path, version: int | None = None) -> Projection:
     if version is not None and projection.version != version:
         raise ProjectionNotServed(version, served_projections(store_root))
     return projection
+
+
+def unread_claims(projection: Projection) -> int:
+    """How many claims this generation set aside because World could not read
+    them (ADR 0142). Each record's `arch:unread` says why."""
+    return sum(1 for _ in projection.store.quads_for_pattern(None, nn(UNREAD), None, projection.records_graph))
 
 
 def selected_generation(store_root: Path, version: int) -> str | None:
@@ -2139,6 +2166,8 @@ def _main(argv: Iterable[str] | None = None) -> int:
                                       for version, item in served.items()}}
             if refreshed.reason:
                 report["reason"] = refreshed.reason
+            if unread := unread_claims(refreshed.projection):
+                report["unread"] = unread
             json.dump(report, sys.stdout, sort_keys=True)
             sys.stdout.write("\n")
         elif args.command == "view":

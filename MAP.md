@@ -218,13 +218,15 @@ Rules: World owns no facts and presents competing claims without choosing
 (INV-10, ADR 0042); additions keep projection version 6 but raise
 `PROJECTION_REVISIONS` in `world.py`; renames and removals make a new
 version served beside the old for 90 days (ADR 0059); incomplete or
-unsupported input fails, never an empty answer (INV-24); refresh must equal a
+unsupported input fails, never an empty answer (INV-24), but one reading of
+music World cannot read is set aside with `arch:unread` (`SET_ASIDE` in
+`contract_graphs.py`; ADR 0142); refresh must equal a
 full rebuild (ADR 0055).
 
 <!-- wf:gen lines world/world.py world/harmony.py world/contributions.py world/documents.py world/notes.py world/circle.py world/tests/test_world.py -->
 | file | lines |
 |---|---|
-| `world/world.py` | 2184 |
+| `world/world.py` | 2213 |
 | `world/harmony.py` | 1061 |
 | `world/contributions.py` | 810 |
 | `world/documents.py` | 1285 |
@@ -234,12 +236,12 @@ full rebuild (ADR 0055).
 <!-- /wf:gen -->
 
 <!-- wf:gen anchors world/world.py#_main world/world.py#_project world/world.py#_project_review_claim world/world.py#_project_derivation_claim world/world.py#_project_music_claim world/world.py#refresh_store -->
-- `world/world.py#_main`: line 2073
-- `world/world.py#_project`: line 273
-- `world/world.py#_project_review_claim`: line 625
-- `world/world.py#_project_derivation_claim`: line 898
-- `world/world.py#_project_music_claim`: line 1143
-- `world/world.py#refresh_store`: line 1854
+- `world/world.py#_main`: line 2100
+- `world/world.py#_project`: line 277
+- `world/world.py#_project_review_claim`: line 646
+- `world/world.py#_project_derivation_claim`: line 919
+- `world/world.py#_project_music_claim`: line 1164
+- `world/world.py#refresh_store`: line 1881
 <!-- /wf:gen -->
 
 ## Relay (Python): HTTP for the browser; no state; loopback only
@@ -267,18 +269,18 @@ speed), 0069 (media by digest), 0114 (local health), 0118 (metrics).
 <!-- wf:gen lines relay/relay.py relay/openapi.json relay/tests/test_relay.py -->
 | file | lines |
 |---|---|
-| `relay/relay.py` | 1542 |
-| `relay/openapi.json` | 7764 |
-| `relay/tests/test_relay.py` | 1997 |
+| `relay/relay.py` | 1549 |
+| `relay/openapi.json` | 7779 |
+| `relay/tests/test_relay.py` | 2008 |
 <!-- /wf:gen -->
 
 <!-- wf:gen anchors relay/relay.py#DOOR_ROUTES relay/relay.py#MEDIA_ROUTES relay/relay.py#ROUTES relay/relay.py#Relay relay/relay.py#make_handler relay/relay.py#main -->
 - `relay/relay.py#DOOR_ROUTES`: line 75
 - `relay/relay.py#MEDIA_ROUTES`: line 82
 - `relay/relay.py#ROUTES`: line 100
-- `relay/relay.py#Relay`: line 858
-- `relay/relay.py#make_handler`: line 1202
-- `relay/relay.py#main`: line 1528
+- `relay/relay.py#Relay`: line 864
+- `relay/relay.py#make_handler`: line 1209
+- `relay/relay.py#main`: line 1535
 <!-- /wf:gen -->
 
 ## enrich (Python)
@@ -381,11 +383,11 @@ shipped extractors").
 <!-- /wf:gen -->
 
 <!-- wf:gen anchors enrich/enrich.py#main enrich/bank.py#Catalog enrich/bank.py#Bank enrich/bank.py#check_equivalence enrich/test_bank.py#SHIPPED -->
-- `enrich/enrich.py#main`: line 674
+- `enrich/enrich.py#main`: line 682
 - `enrich/bank.py#Catalog`: line 452
 - `enrich/bank.py#Bank`: line 1106
 - `enrich/bank.py#check_equivalence`: line 909
-- `enrich/test_bank.py#SHIPPED`: line 115
+- `enrich/test_bank.py#SHIPPED`: line 117
 <!-- /wf:gen -->
 
 ## capture (Python)

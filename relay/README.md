@@ -168,13 +168,13 @@ versions served.
 | --- | --- | --- |
 | `POST /enrich/request` | Exact `{source, stream, region}` | Configured melody preparation status and, when ready, an exact notes pin; operator only |
 | `POST /hum` | `{audio, sample_rate, contents?, limit?}`: 1.5 to 45 seconds of 16-bit mono samples at 16 kHz, as base64 | `{status, hum, recordings, places}`: where the hum was sung or played, closest first, each `{content, part, start, end, distance}`; `status` is `ready`, `preparing`, `no_pitch`, or `not_configured`; operator only (ADR 0137) |
-| `GET /health` | | `{healthy, writes, door, world, commit, build}`; 503 unless Door and World both answer |
+| `GET /health` | | `{healthy, writes, door, world, commit, build}`; 503 unless Door and World both answer. `world.unread` counts claims World could not read, when any (ADR 0142) |
 | `GET /metrics` | | the Prometheus text format, operator or local probe only ([ADR 0118](../docs/decisions/0118-relay-metrics.md)) |
 | `POST /world/query` | `{"query": sparql, "projection": n}` | `{snapshot, projection, media_type, data}`: SPARQL Results JSON or N-Triples |
 | `POST /door/admit-dry-run`, `/door/transition-dry-run` | `{"manifest", "records"}` | `{"door": ...}`, Door's answer |
 | `POST /door/admit`, `/door/transition` | the same | `{"door": ..., "world": {"status": "refreshed" \| "stale", ...}}`; refused unless `writes` is `commit` |
 | `GET /world/views` | | `{views}`: every named view and version World serves |
-| `POST /world/view` | `{"view", "version", "subject", "parameters"?}` | `{snapshot, projection, view, version, subject, parameters, answer, withheld}` |
+| `POST /world/view` | `{"view", "version", "subject", "parameters"?}` | `{snapshot, projection, view, version, subject, parameters, answer, withheld, unread?}` |
 | `GET /media/{digest}/peaks` | | the waveform peaks, `application/octet-stream` |
 | `GET /media/{digest}/overview` | | the peaks at about a second a pixel, `application/octet-stream` (ADR 0130) |
 | `GET /media/{digest}/listen` | | the listening copy, `audio/mp4` |
@@ -316,6 +316,7 @@ answers in the Prometheus text format, version 0.0.4, for a collector on
 the archive machine (`curl -s http://127.0.0.1:PORT/metrics`) or the
 operator. The first request starts a thread that counts every five minutes:
 record revisions by shape and contract from World's selected generation,
+claims World could not read,
 derivation runs by method, feature-bank entries by extractor (made, failed,
 made by another version) and waiting requests, derived media and coverage
 (stems, practice renders, lead sheets, work matches), and store sizes by

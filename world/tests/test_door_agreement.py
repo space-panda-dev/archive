@@ -24,8 +24,10 @@ import unittest
 from pathlib import Path
 from typing import Any, Callable
 
+from pyoxigraph import NamedNode
+
 from world.tests.test_conformance import build_fixture_archive, integration_binaries, remove_tree
-from world.world import ProjectionError, build_projection
+from world.world import UNREAD, ProjectionError, build_projection
 
 ROOT = Path(__file__).resolve().parents[2]
 BY = "pkg:generic/archive-door-agreement-test@0"
@@ -431,7 +433,7 @@ class Agreement(unittest.TestCase):
         return completed.returncode == 0, (completed.stderr or completed.stdout).strip()
 
     def world_admits(self, record: dict[str, Any]) -> tuple[bool, str]:
-        """World's verdict: whether it projects the record beside the
+        """World's verdict: whether it reads the record beside the
         fixture's records. Its projection re-checks the record with
         world/harmony.py or world/contributions.py and checks every pin."""
         from fixture.build import revision_of
@@ -439,9 +441,11 @@ class Agreement(unittest.TestCase):
         candidate["revision_id"] = revision_of({k: v for k, v in candidate.items() if k != "revision_id"})
         export = dict(self.export, records=self.export["records"] + [candidate])
         try:
-            build_projection(export)
+            projection = build_projection(export)
         except ProjectionError as exc:
             return False, str(exc)
+        for quad in projection.store.quads_for_pattern(None, NamedNode(UNREAD), None, projection.records_graph):
+            return False, quad.object.value      # set aside, not projected (ADR 0142)
         return True, ""
 
     def agree(self, cases: list[tuple[str, str, Change, bool]]) -> None:

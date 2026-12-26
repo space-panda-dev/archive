@@ -1,6 +1,7 @@
 # 0055. World refreshes incrementally
 
-Status: accepted
+Status: accepted (amended by [0142](0142-one-unreadable-claim.md): a reading of
+music World cannot read is set aside, and the projection goes on)
 
 World rebuilds its whole store from a full `archive export` on every refresh
 (ADR 0041). Every graph name includes the snapshot commit, so no part of one

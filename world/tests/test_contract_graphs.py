@@ -11,14 +11,15 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from pyoxigraph import Literal, NamedNode
 
-from world import contract_graphs, conformance, view_records
+from world import contract_graphs, conformance, view_records, views
 from world.tests.plan0010 import ROOT, drafted_export
 from world.tests.test_world import fake_archive
 from world.world import (PROJECTION_VERSION, ProjectionError, _read_current, build_projection, nquads,
-                         rebuild_store, refresh_store)
+                         rebuild_store, refresh_store, unread_claims)
 
 ARCH = "urn:uuid:3e8b29f8-70c9-403e-bb4c-2280d59eca7f#"
 RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
@@ -73,9 +74,10 @@ class Projected(unittest.TestCase):
         missing = set()
         for kind, (predicates, classes) in conformance.declared(PROJECTION_VERSION).items():
             missing |= {p for p in predicates - report.predicates.get(kind, set())}
-        # Only the destroy roles the fixture cannot hold (test_conformance).
+        # Only the destroy roles the fixture cannot hold, and the reason of a
+        # claim World cannot read (test_conformance).
         self.assertEqual(missing, {ARCH + "dependent_destroy", ARCH + "dependent_source_gone",
-                                   ARCH + "external_survivor"})
+                                   ARCH + "external_survivor", ARCH + "unread"})
 
     def test_each_new_claim_projects_in_its_own_graph(self):
         for record in self.new:
@@ -132,8 +134,9 @@ class Projected(unittest.TestCase):
 
 
 class Refused(unittest.TestCase):
-    """A claim World's module refuses fails the projection, naming why; it is
-    never projected in part or skipped."""
+    """A claim World's module refuses is never projected in part. A reading of
+    music is set aside, saying why (ADR 0142); any other claim fails the
+    projection, naming why."""
 
     def setUp(self):
         self.export = drafted_export()
@@ -149,19 +152,71 @@ class Refused(unittest.TestCase):
         with self.assertRaisesRegex(ProjectionError, pattern):
             build_projection(self.export)
 
+    def assertUnread(self, record, pattern):
+        projection = build_projection(self.export)
+        [found] = [r for r in view_records.records(projection) if "unread" in r]
+        self.assertEqual(found["revision_id"], record["revision_id"])
+        self.assertRegex(found["unread"], pattern)
+        graph = NamedNode(projection.archive_id + "#revision=" + record["revision_id"])
+        self.assertFalse(list(projection.store.quads_for_pattern(None, None, None, graph)))
+        self.assertEqual(unread_claims(projection), 1)
+        return projection
+
     def test_the_unmutated_drafts_project(self):
-        build_projection(self.export)
+        self.assertEqual(unread_claims(build_projection(self.export)), 0)
 
     def test_a_region_that_ends_before_it_starts(self):
         def change(record):
             record["payload"]["regions"][0]["end_sample"] = 0
+        record = self.mutate(("archive.claim/key_regions", "world-fixture-key-regions"), change)
+        projection = self.assertUnread(record, "key_regions")
+        self.assertEqual(conformance.check_store(projection.store, projection.archive_id, PROJECTION_VERSION).problems, [])
+
+    def test_a_0_0_9_reading_of_music(self):
+        record = next(r for r in self.export["records"] if cites(r) == ("archive.claim/chord_stacks", "1"))
+        record["payload"]["spans"][0]["end_sample"] = 0
+        self.assertUnread(record, "chord stacks")
+
+    def test_a_payload_of_another_form(self):
+        self.assertUnread(self.mutate(("archive.claim/key_regions", "world-fixture-key-regions"),
+                                      lambda r: r.__setitem__("payload", [])), "key_regions")
+
+    def test_a_pin_world_does_not_hold_is_never_set_aside(self):
+        def change(record):
+            record["refs"] = [r for r in record["refs"] if r["role"] != "stream"]
         self.mutate(("archive.claim/key_regions", "world-fixture-key-regions"), change)
-        self.assertRefused("key_regions")
+        self.assertRefused("must pin one stream")
+
+    def test_a_view_of_music_leaves_it_out_and_says_so(self):
+        def change(record):
+            record["payload"]["regions"][0]["end_sample"] = 0
+        record = self.mutate(("archive.claim/key_regions", "world-fixture-key-regions"), change)
+        projection = build_projection(self.export)
+        seen = {}
+
+        def handler(world, subject, parameters):
+            seen["revisions"] = {r["revision_id"] for r in world}
+            return {}
+        for name, version, there in (("stale_lyric_links", "1", False), ("reach", "1", True)):
+            with self.subTest(view=name), patch.dict(views.HANDLERS, {(views.VIEW + name, version): handler}):
+                subject = {} if name == "stale_lyric_links" else {"object": record["object_id"]}
+                answer = view_records.answer(projection, {"view": views.VIEW + name, "version": version, "subject": subject})
+                self.assertEqual((answer["unread"], record["revision_id"] in seen["revisions"]), (1, there))
+        withheld = view_records.answer(projection, {"view": views.VIEW + "stale_lyric_links", "version": "1", "subject": {}},
+                                       readable=[])
+        self.assertNotIn("unread", withheld)
+
+    def test_what_may_be_set_aside_limits_and_permits_nothing(self):
+        ids = {contract for contract, _ in contract_graphs.RECHECKS}
+        self.assertEqual(ids - contract_graphs.SET_ASIDE, {"archive." + name for name in (
+            "claim/document_source", "claim/sensitivity", "claim/rights", "claim/tracklist", "claim/recording_audio",
+            "claim/catalogue_correspondence", "claim/work_origin", "claim/sharing_consent", "claim/export",
+            "transition/publication_approval", "transition/publication_withdrawal")})
 
     def test_a_lead_sheet_asserted_by_software(self):
-        self.mutate(("archive.claim/lead_sheet", "world-fixture-lead-sheet"),
-                    lambda r: r.__setitem__("agent", "pkg:generic/some-tool@1"))
-        self.assertRefused("lead_sheet.*person or a band")
+        record = self.mutate(("archive.claim/lead_sheet", "world-fixture-lead-sheet"),
+                             lambda r: r.__setitem__("agent", "pkg:generic/some-tool@1"))
+        self.assertUnread(record, "lead_sheet.*person or a band")
 
     def test_a_consent_by_the_operator(self):
         operator = next(ref["id"] for r in self.export["records"] for ref in r["refs"] if ref["role"] == "appoints")
@@ -181,8 +236,8 @@ class Refused(unittest.TestCase):
         def change(record):
             record["payload"]["verdict"] = "withdrawn"
             record["agent"] = guest
-        self.mutate(("archive.assessment/judgment", "world-w-judgment-entries"), change)
-        self.assertRefused("judgment")
+        record = self.mutate(("archive.assessment/judgment", "world-w-judgment-entries"), change)
+        self.assertUnread(record, "judgment")
 
 
 class IncrementalRefresh(unittest.TestCase):

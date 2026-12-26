@@ -177,6 +177,12 @@ class ArchiveCountChecks(unittest.TestCase):
         self.assertEqual((counts["works"], counts["works_with_lead_sheet"]), (2, 1))
         self.assertEqual((counts["occurrences"], counts["occurrences_matched"]), (3, 1))
 
+    def test_claims_world_set_aside_are_counted(self) -> None:
+        records = self.records()
+        self.assertEqual(metrics.archive_counts(records)["unread"], 0)
+        records[-1]["unread"] = "why"
+        self.assertEqual(metrics.archive_counts(records)["unread"], 1)
+
     def test_the_counts_cross_a_process_boundary(self) -> None:
         counts = metrics.archive_counts(self.records())
         self.assertEqual(json.loads(json.dumps(counts)), counts)

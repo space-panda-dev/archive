@@ -623,6 +623,11 @@
                         "unchanged"
                       ]
                     }
+                  },
+                  "unread": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "How many claims World could not read and set aside; absent when none (ADR 0142)."
                   }
                 }
               },
@@ -689,6 +694,11 @@
                   },
                   "snapshot": {
                     "type": "string"
+                  },
+                  "unread": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "How many claims World could not read and set aside; absent when none (ADR 0142)."
                   }
                 }
               },
@@ -856,6 +866,11 @@
             "type": "integer",
             "minimum": 0,
             "description": "How many records were kept from the caller (ADR 0082)."
+          },
+          "unread": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "How many claims the caller may read that World could not; a view of music leaves them out. Absent when none (ADR 0142)."
           }
         }
       },

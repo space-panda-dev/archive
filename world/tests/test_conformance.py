@@ -31,7 +31,9 @@ ARCH = "urn:uuid:3e8b29f8-70c9-403e-bb4c-2280d59eca7f#"
 # "external survivor evidence contracts are not installed"; door/test). The
 # fixture therefore cannot hold them.
 UNREACHABLE = {("records", ARCH + "dependent_destroy"), ("records", ARCH + "dependent_source_gone"),
-               ("records", ARCH + "external_survivor")}
+               ("records", ARCH + "external_survivor"),
+               # Only a claim World cannot read has it; test_contract_graphs.py checks that one conforms.
+               ("records", ARCH + "unread")}
 # Installed by specification 0.0.9 but not cited by the fixture: the fixture
 # archive is born at the current release, and Door refuses an upgrade to the
 # version an archive already has. test_upgrade.py projects an upgrade record
