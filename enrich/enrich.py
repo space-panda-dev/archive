@@ -39,8 +39,10 @@ import hashlib
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
+import threading
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -655,7 +657,13 @@ def run_propose(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
     if args.all and args.stream:
         raise CommandError("--stream names one Artifact's stream; it cannot go with --all")
     env = environment()
-    return propose.run(args, env, reader_of(args, env), staging_of(args, env), stream_claims, choose_stream)
+    stopping = threading.Event()
+    if args.all and threading.current_thread() is threading.main_thread():
+        # Told to stop, it ends after the recording it is on, so no admission
+        # is cut off half way (ADR 0112, the amendment on stopping).
+        signal.signal(signal.SIGTERM, lambda *_: stopping.set())
+    return propose.run(args, env, reader_of(args, env), staging_of(args, env), stream_claims, choose_stream,
+                       stopping.is_set)
 
 
 def run_align(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:

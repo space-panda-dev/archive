@@ -287,8 +287,8 @@ def propose_artifact(reader: adapter.ArchiveReader, artifact: dict[str, Any], st
 
 def run(args: argparse.Namespace, env: dict[str, str], reader: adapter.ArchiveReader,
         staging: adapter.Staging | None, stream_claims: Callable[[adapter.ArchiveReader, dict[str, Any]], list],
-        choose_stream: Callable[[adapter.ArchiveReader, dict[str, Any], str | None], dict[str, Any]]
-        ) -> tuple[int, dict[str, Any]]:
+        choose_stream: Callable[[adapter.ArchiveReader, dict[str, Any], str | None], dict[str, Any]],
+        stopping: Callable[[], bool] = lambda: False) -> tuple[int, dict[str, Any]]:
     names = proposer_names(args.proposers)
     if getattr(args, "region", None) is not None and args.all:
         raise ProposeError("--region requires one --artifact, not --all")
@@ -309,6 +309,9 @@ def run(args: argparse.Namespace, env: dict[str, str], reader: adapter.ArchiveRe
     unexamined = 0
     failed: list[str] = []
     for artifact in artifacts:
+        if stopping():
+            raise ProposeError(f"stopped after {len(answers)} recordings; run again for the rest",
+                               {"artifacts": answers})
         artifact = reader.head(artifact["object_id"])  # the reader may have been refreshed since
         claims = stream_claims(reader, artifact)
         if not claims:

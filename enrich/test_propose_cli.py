@@ -3,6 +3,7 @@ archive, the real Door, `archive show`, and World's views (ADR 0079)."""
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import shutil
@@ -219,6 +220,20 @@ class ProposeCommand(unittest.TestCase):
             self.assertIn(self.objects[bad]["object_id"], answer["detail"])
             self.assertIn(by_artifact[self.objects[good]["object_id"]]["status"], ("committed", "unchanged"))
         self.assertEqual(by_artifact[self.objects[good]["object_id"]]["status"], "unchanged")
+
+    def test_all_told_to_stop_ends_between_recordings(self) -> None:
+        import enrich
+        args = argparse.Namespace(archive=str(self.root), archive_command=support.ARCHIVE, door=support.DOOR,
+                                  all=True, artifact=None, stream=None, region=None, proposers="chords-chordino",
+                                  bank=str(self.bank), config=None, dry_run=True, staging=None)
+        done = []
+        one = lambda *given: done.append(propose_artifact(*given)) or done[-1]
+        propose_artifact = propose.propose_artifact
+        with patch.dict(os.environ, self.env), patch.object(propose, "propose_artifact", one), self.assertRaisesRegex(propose.ProposeError, "stopped after 1 ") as told:
+            env = enrich.environment()
+            propose.run(args, env, enrich.reader_of(args, env), None, enrich.stream_claims, enrich.choose_stream,
+                        lambda: bool(done))
+        self.assertEqual(len(told.exception.answer["artifacts"]), 1)
 
     def test_refusals(self) -> None:
         completed = subprocess.run(

@@ -103,10 +103,21 @@ class Steps:
         self.env = dict(env)
         self.lock = threading.Lock()
         self.code: str | None = None
+        self.stopping = False  # the unit was stopped: end what can end early
+        self.proposing: subprocess.Popen | None = None  # the `propose --all` under way, until it is asked to end
 
     def failed(self) -> None:
         with self.lock:
             self.failures += 1
+
+    def stop(self) -> None:
+        """Ask the `propose --all` under way, once, to end after the recording
+        it is on."""
+        with self.lock:
+            self.stopping = True
+            if self.proposing is not None:
+                self.proposing.terminate()
+                self.proposing = None
 
     def common(self) -> list[str]:
         a = self.args
@@ -116,19 +127,35 @@ class Steps:
     def call(self, label: str, command: list[str], ok: tuple[int, ...] = (0,)) -> tuple[Any, bool]:
         """Run one step: its answer, and whether it succeeded."""
         started = time.monotonic()
-        done = subprocess.run(command, capture_output=True, text=True, env=self.env)
+        stoppable = "--all" in command
+        done = self.run_stoppable(command) if stoppable else subprocess.run(
+            command, capture_output=True, text=True, env=self.env)
         try:
             answer = json.loads(done.stdout) if done.stdout.strip() else None
         except ValueError:
             answer = done.stdout[-1500:]
         good = done.returncode in ok
-        if not good:
+        stopped = not good and stoppable and self.stopping
+        if not good and not stopped:
             self.failed()
         brief = answer if not isinstance(answer, dict) or len(json.dumps(answer)) < 3000 else {
             k: answer.get(k) for k in ("status", "detail", "code")}
-        self.note(step=label, exit=done.returncode, ok=good, s=round(time.monotonic() - started, 1), answer=brief,
-                  stderr=done.stderr[-600:] if not good else None)
+        self.note(step=label, exit=done.returncode, ok=good, stopped=stopped or None,
+                  s=round(time.monotonic() - started, 1), answer=brief, stderr=done.stderr[-600:] if not good else None)
         return answer, good
+
+    def run_stoppable(self, command: list[str]) -> subprocess.CompletedProcess[str]:
+        """Run a `propose --all` that `stop` can reach."""
+        with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                              env=self.env) as process:
+            with self.lock:
+                self.proposing = process
+            if self.stopping:
+                self.stop()  # asked before there was anything to ask
+            stdout, stderr = process.communicate()
+            with self.lock:
+                self.proposing = None
+        return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
 
     def enrich_command(self, *words: str) -> list[str]:
         return [sys.executable, str(HERE / "enrich.py"), *words, *self.common()]
@@ -437,11 +464,23 @@ class Follow:
         self.until = time.monotonic() + args.follow_seconds if args.follow_seconds is not None else None
         self.request_ready = request_ready
         self.stopped = False
+        self.stopped_at: float | None = None
         self.last_scan = time.monotonic()
         self.reported: set[str] = set()
 
     def stop(self) -> bool:
         return self.stopped or (self.until is not None and time.monotonic() >= self.until)
+
+    def cut_short(self) -> bool:
+        """Whether running jobs have had their time: `stop_grace_seconds` after
+        the unit was stopped. Never for a run that ends on its own
+        (`--follow-seconds`), which nothing is waiting on."""
+        if not self.stopped:
+            return False
+        if self.stopped_at is None:
+            self.stopped_at = time.monotonic()
+        self.steps.stop()
+        return time.monotonic() - self.stopped_at >= self.planning.schedule.stop_grace_seconds
 
     def intake(self) -> list[Job]:
         added: list[Job] = []

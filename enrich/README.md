@@ -979,6 +979,11 @@ otherwise the asker reads with other parameters, and the request is
 reported and kept: the relay's `bank_parameters` must be the configuration's
 `parameters`.
 
+**Stopped** by a signal, `--follow` starts nothing more, gives the running
+jobs `stop_grace_seconds` (60) and then stops them; the next start makes them
+again, and no failure is recorded. A `propose --all` under way ends after the
+recording it is on (ADR 0112, amendment of 2026-12-26).
+
 **The plan.** For every Artifact with an audio stream claim whose content
 is here, each unit of the configuration (an extractor on the content, or
 `--from` a file feature of it; by default the 0.0.10 set: `stems`,

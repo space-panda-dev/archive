@@ -498,19 +498,6 @@ def work(catalog: bank.Catalog, directory: Path, programs: dict[str, str], paylo
     return {"contract": TASK_RESULT_CONTRACT, "entry": entry.manifest}
 
 
-def stop_on_term() -> None:
-    """Spool stops a run by signalling its process group, which the
-    extractor's own group is not in: pass the signal on, and kill what is
-    left before Spool's own SIGKILL ends this program."""
-    def stop(signal_number: int, frame: Any) -> None:
-        extract.signal_running(signal.SIGTERM)
-        killer = threading.Timer(extract.KILL_GRACE - 2, extract.signal_running, (signal.SIGKILL,))
-        killer.daemon = True
-        killer.start()
-        raise SystemExit(128 + signal_number)
-    signal.signal(signal.SIGTERM, stop)
-
-
 # -- collect ---------------------------------------------------------------------
 
 def file_result(catalog: bank.Catalog, root: Path, spool: Spool, record: dict[str, Any]) -> dict[str, Any]:
@@ -691,7 +678,7 @@ def main(argv: list[str] | None = None) -> int:
 
 def main_work(arguments: argparse.Namespace) -> int:
     """The capability program: the payload on stdin, the result on stdout."""
-    stop_on_term()
+    extract.stop_on_term()  # Spool stops a run by signalling its process group
     try:
         config = extract.load_config(arguments.config)
         if config.get("parameters"):

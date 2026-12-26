@@ -739,6 +739,51 @@ class Tiers(unittest.TestCase):
                         intake=lambda: [], stop=lambda: bool(stopped), tick=tick).run()
         self.assertEqual(ticks, [False])
 
+    def stopped_run(self, seconds: float, cut_short) -> tuple[Job, list[dict], float]:
+        """A stop while one job of `seconds` runs, in a process of its own."""
+        planner, sched, notes = FakePlanner(), schedule((RHYTHM,), poll_seconds=0.01), []
+        stopped, settled = threading.Event(), []
+        job = Job(recording("a"), RHYTHM, 0)
+
+        def run_unit(job: Job):
+            process = subprocess.Popen(["sleep", str(seconds)])
+            job.process = process
+            stopped.set()
+            _, status, _ = os.wait4(process.pid, 0)
+            process.returncode = os.waitstatus_to_exitcode(status)
+            if process.returncode == 0:
+                planner.made(job.recording, job.unit, job.region)
+            return {"status": "ok" if process.returncode == 0 else "failed"}, 0.0
+
+        began = time.monotonic()
+        backfill.Runner([job], planner, sched, shape(sched), 1, 8.0, "eager", lambda **e: notes.append(e), run_unit,
+                        intake=lambda: [], stop=stopped.is_set, cut_short=cut_short, settled=settled.append).run()
+        self.assertEqual(settled, [job] if job.status == "done" else [])
+        return job, notes, time.monotonic() - began
+
+    def test_a_stop_ends_a_long_job_once_its_time_is_up_and_leaves_it_to_make(self) -> None:
+        job, notes, took = self.stopped_run(60, lambda: True)
+        self.assertLess(took, 10)
+        self.assertEqual((job.status, job.interrupted), ("pending", True))  # not failed: the next start makes it
+        self.assertEqual([n["step"] for n in notes], ["stopped before its end; the next start makes it"])
+
+    def test_a_stop_lets_a_job_end_within_its_time(self) -> None:
+        job, notes, _ = self.stopped_run(0.5, lambda: False)
+        self.assertEqual((job.status, job.interrupted), ("done", False))
+
+    def test_only_a_signal_cuts_jobs_short(self) -> None:
+        steps = argparse.Namespace(stop=lambda: None)
+        args = argparse.Namespace(follow_seconds=0.0)
+        planning = argparse.Namespace(schedule=schedule(stop_grace_seconds=0.05))
+        follow = backfill.Follow(planning, args, None, steps, lambda **e: None, Path("/nonexistent"), {}, [],
+                                 lambda *a: ([], []), lambda r: None, lambda *a: None)
+        self.assertTrue(follow.stop())
+        self.assertFalse(follow.cut_short())  # its --follow-seconds passed: nothing waits on it
+        follow.stopped = True
+        self.assertFalse(follow.cut_short())
+        time.sleep(0.06)
+        self.assertTrue(follow.cut_short())
+
     def test_a_request_goes_ahead_of_the_background_and_of_the_fast_tier(self) -> None:
         recs = [recording(n) for n in "abcd"]
         request = {"key": None, "content": recs[3].digest, "region": None, "feature": None,
@@ -1716,6 +1761,28 @@ class Reruns(ScratchBackfill):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StoppingProposals(unittest.TestCase):
+    def test_a_propose_all_asked_to_end_is_not_a_failure(self) -> None:
+        import backfill_proposals
+        program = ("import signal, sys, time\n"
+                   "signal.signal(signal.SIGTERM, lambda *_: sys.exit('stopped'))\n"
+                   "time.sleep(60)\n")
+        for early in (False, True):  # asked while it runs, and just before it starts
+            with self.subTest(early=early):
+                events = []
+                steps = backfill_proposals.Steps(argparse.Namespace(), lambda **e: events.append(e), dict(os.environ))
+                if early:
+                    steps.stop()
+                else:
+                    threading.Timer(1.0, steps.stop).start()
+                began = time.monotonic()
+                _, good = steps.call("propose --all", [sys.executable, "-c", program, "--all"])
+                self.assertLess(time.monotonic() - began, 20)
+                self.assertFalse(good)
+                self.assertTrue(events[0]["stopped"])
+                self.assertEqual(steps.failures, 0)
 
 
 class StepsEnvironment(unittest.TestCase):

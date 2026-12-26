@@ -14,9 +14,11 @@ import json
 import math
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -584,6 +586,26 @@ class Failure(unittest.TestCase):
         self.assertEqual(len(pids), 1)  # anchor: the extractor did start a child
         self.assertTrue(gone_soon(pids[0]), f"child {pids[0]} outlived its extractor's timeout")
         self.assertEqual(list((f.bank / "tmp").iterdir()), [])
+
+    def test_a_stopped_run_stops_its_extractor_and_records_no_failure(self) -> None:
+        f = Fixture(self)
+        f.add("a", mode="grandchild")
+        runner = subprocess.Popen([sys.executable, str(Path(extract.__file__)), "run", "a", "--content",
+                                   str(f.content), "--bank", str(f.bank), "--extractors", str(f.extractors)],
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        deadline = time.monotonic() + 20
+        while not (f.pids.exists() and f.pids.read_text().strip()):
+            self.assertLess(time.monotonic(), deadline, "the extractor never started")
+            time.sleep(0.05)
+        runner.terminate()
+        runner.communicate(timeout=20)
+        self.assertEqual(runner.returncode, 128 + signal.SIGTERM)
+        self.assertTrue(gone_soon(int(f.pids.read_text().split()[0])), "the extractor's child outlived the stop")
+        self.assertEqual(f.entries(), [])
+        self.assertEqual(list((f.bank / "tmp").iterdir()), [])
+        # Not a failure: a backfill makes it again without --retry-failed.
+        key = f.reader().catalog.keys(f.digest, ["a"])["a"]
+        self.assertFalse(bank.failure_path(f.bank, f.digest, "a", key).exists())
 
     def test_what_an_extractor_leaves_running_is_stopped(self) -> None:
         f = Fixture(self)

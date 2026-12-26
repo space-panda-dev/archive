@@ -8,7 +8,9 @@ mechanics the operator did not state are listed under
 backfill makes every recording's missing derived media; accepted by the
 operator, 2026-11-27); amended 2026-11-27 (a stopped follow leaves the end
 of the run to the next start; accepted by the operator, 2026-11-27);
-amendment proposed 2026-12-22 (nothing new, nothing run).
+amendments proposed 2026-12-22 (nothing new, nothing run), 2026-12-25 (one
+recording's failure is its own) and 2026-12-26 (a stop does not wait for a
+long job).
 
 ## Context
 
@@ -807,3 +809,32 @@ On synthetic exports of 20 records a recording that took under a second for 96
 recordings and about 29 minutes for 5,000. The reader now keeps an index
 (`adapter.RecordIndex`), made when first asked for and added to by a refresh:
 under a second for the same 5,000. It is in memory only.
+
+## Amendment, 2026-12-26: a stop does not wait for a long job
+
+Proposed; accepted when the operator merges it.
+
+A stopped `--follow` waited for every running job to end. Separating a
+93-minute recording takes over an hour, so a reread or an import could hold an
+upgrade that long, and the upgrade gives up waiting after 30 minutes and then
+needs recovery by hand. New code could not go out while a long job ran.
+
+**A stop gives the running jobs `stop_grace_seconds` (60), then stops them.**
+A job stopped this way is neither made nor failed: it leaves no entry, no
+failure record and nothing half written, and the next start makes it. What is
+lost is the time already spent on the jobs in flight, at most one per copy;
+every finished entry is kept.
+
+**`propose --all`, told to stop, ends after the recording it is on.** It is
+never cut off inside an admission. It exits 1 and leaves no receipt, so the
+next start proposes the rest. Probing newly admitted recordings also ends
+between two of them.
+
+A run that ends on its own (`--follow-seconds`) still waits for its jobs:
+nothing is waiting on it. A World refresh under way, a proposal for one
+recording and a file being encoded for Spool are waited for.
+
+Left out: keeping a job alive across the restart, or resuming it part way.
+Both would save the lost time, at the cost of a job outliving the code that
+started it, or of every extractor writing checkpoints. If upgrades come often
+enough that a long separation never finishes, that is the time to look again.

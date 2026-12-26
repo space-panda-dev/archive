@@ -63,7 +63,10 @@ for good, or could not put, runs here.
 
 `--follow` keeps it running: new bank requests every `poll_seconds`, first
 in the queue; new admissions every `rescan_seconds`; until stopped (SIGTERM,
-SIGINT) or `--follow-seconds` pass. A request is planned only when the key
+SIGINT) or `--follow-seconds` pass. Stopped, it gives the running jobs
+`stop_grace_seconds` to end, then stops them, unmade and not failed, for the
+next start to make; a `propose --all` under way ends after the recording it
+is on. A request is planned only when the key
 this configuration gives what it asks for is the request's key (the relay's
 `bank_parameters` must be this configuration's `parameters`); otherwise it
 is reported, kept, and not made.
@@ -227,6 +230,9 @@ SCHEDULE = {
     # 2.4 s a run. Proposed recording by recording behind the fast pass, it
     # adds about one of these to time-to-usable (`projection`).
     "propose_seconds_per_recording": 12.0,
+    # --follow, stopped by a signal: how long the running jobs have to end
+    # before they are stopped too, to be made again at the next start.
+    "stop_grace_seconds": 60.0,
 }
 THREAD_VARIABLES = ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NUMEXPR_NUM_THREADS",
                     "VECLIB_MAXIMUM_THREADS", "NUMBA_NUM_THREADS")
@@ -265,6 +271,7 @@ class Schedule:
     reserve_after_seconds: float = 1200.0
     propose_seconds_per_recording: float = 12.0
     lease_fresh_seconds: float = 300.0
+    stop_grace_seconds: float = 60.0
 
     def setting(self, extractor_id: str) -> dict[str, Any]:
         return {**DEFAULT_SETTING, **self.settings.get(extractor_id, {})}
@@ -353,7 +360,7 @@ def schedule_of(config: dict[str, Any], catalog: bank.Catalog) -> Schedule:
                     int(numbers["spool_in_flight"]), bool(numbers["overflow"]),
                     float(numbers["propose_every_seconds"]), float(numbers["rescan_seconds"]),
                     float(numbers["reserve_after_seconds"]), float(numbers["propose_seconds_per_recording"]),
-                    float(numbers["lease_fresh_seconds"]))
+                    float(numbers["lease_fresh_seconds"]), float(numbers["stop_grace_seconds"]))
 
 
 def device_of(parameters: dict[str, Any]) -> str | None:
@@ -966,6 +973,7 @@ def run_extract(job: Job, root: Path, config: str | None, ffmpeg: str | None = N
     environment = {**os.environ, **thread_environment(job.threads)}
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         process = subprocess.Popen(command, stdout=out, stderr=err, stdin=subprocess.DEVNULL, env=environment)
+        job.process = process
         _, status, usage = os.wait4(process.pid, 0)
         process.returncode = os.waitstatus_to_exitcode(status)
         out.seek(0)
@@ -1121,6 +1129,9 @@ def discover(args: argparse.Namespace, env: dict[str, str] | None, steps: "Steps
     note(step="unprobed audio or video Artifacts", count=len(unprobed))
     probed = True
     for artifact in unprobed:
+        if steps.stopping:
+            probed = False  # a unit being stopped leaves the rest to the next start
+            break
         probed = steps.call(f"probe {artifact}", steps.enrich_command(
             "probe", "--artifact", artifact, *([] if commit else ["--dry-run"])), (0, 3))[1] and probed
     if unprobed and commit:
@@ -1304,7 +1315,7 @@ def _main(args: argparse.Namespace, env: dict[str, str] | None = None,
             follow.reported = reported
 
             def stopped(*_: Any) -> None:
-                follow.stopped = True
+                follow.stopped = steps.stopping = True
 
             for signum in (signal.SIGTERM, signal.SIGINT):
                 try:
@@ -1327,6 +1338,7 @@ def _main(args: argparse.Namespace, env: dict[str, str] | None = None,
         runner = Runner(planned.jobs, planner, schedule, shape, cores, memory_gb, args.mode, note,
                         run_unit or (lambda job: run_extract(job, root, args.config, args.ffmpeg)), spool,
                         args.config, intake=follow.intake if follow else None, stop=follow.stop if follow else None,
+                        cut_short=follow.cut_short if follow else None,
                         tick=proposals.tick, hold_background=proposals.hold_background, settled=settled)
         proposals.runner = runner
         proposals.start(present, planned.jobs, current=bool(names) and steps.current())
