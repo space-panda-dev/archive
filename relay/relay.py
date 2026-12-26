@@ -474,6 +474,12 @@ METRICS = "\0metrics"
 RECORDS = "\0records"
 
 
+def _unread(projection: Any) -> dict[str, int]:
+    """How many claims World could not read and set aside, when any (ADR 0142)."""
+    count = world.unread_claims(projection)
+    return {"unread": count} if count else {}
+
+
 def _view_answer(projection: Any, selected: str, held: dict[str, list[dict[str, Any]]], request: Any,
                  caller: str, readable: list[str] | None) -> tuple:
     """One named view (ADR 0082) from the generation's records, given only
@@ -1055,7 +1061,7 @@ class Relay(Served):
             door = "unreachable"
         try:
             selected = world._read_current(self.config.world_store)
-            world_state: dict[str, Any] = {"status": "ok", "snapshot": selected.snapshot}
+            world_state: dict[str, Any] = {"status": "ok", "snapshot": selected.snapshot, **_unread(selected)}
         except (world.ProjectionError, OSError) as exc:
             world_state = {"status": "unavailable", "detail": str(exc)}
         healthy = door == "reachable" and world_state["status"] == "ok"
@@ -1193,7 +1199,8 @@ class Relay(Served):
                                                  archive_command=self.config.archive_command)
                 newest = refreshed[max(refreshed)]
                 answer["world"] = {"status": "refreshed", "snapshot": newest.projection.snapshot,
-                                   "projections": {str(v): item.mode for v, item in sorted(refreshed.items())}}
+                                   "projections": {str(v): item.mode for v, item in sorted(refreshed.items())},
+                                   **_unread(newest.projection)}
             except Exception as exc:  # noqa: BLE001 - the commit stands whatever the refresh does
                 answer["world"] = {"status": "stale", "detail": f"{type(exc).__name__}: {exc}"}
         return answer

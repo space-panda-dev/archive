@@ -12,7 +12,7 @@ pinning a sketch, a lead sheet's timed lyrics carried by notes no pinned
 melody spans selects, an underlay's items and passes against its melody,
 form, and meter, and form spans' passes against the pinned form. The cases
 in WORLD_ONLY show that split as it is stated: Door admits each and World
-refuses it, so a change on either side that moves a rule is seen here.
+cannot read it, so a change on either side that moves a rule is seen here.
 """
 
 from __future__ import annotations
@@ -21,12 +21,14 @@ import copy
 import json
 import os
 import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from typing import Any, Callable
+from unittest.mock import patch
 
-from world import exports, form, lead_sheets, notes
+from world import exports, form, lead_sheets, notes, view_records
 from world.tests import test_door_agreement as agreement
 from world.tests.test_door_agreement import (
     ROOT,
@@ -42,6 +44,7 @@ from world.tests.test_door_agreement import (
     whole,
 )
 from world.tests.test_conformance import build_fixture_archive, integration_binaries, remove_tree
+from world.world import nquads, rebuild_store, refresh_store, unread_claims
 
 
 def at(*path: Any) -> Callable[[dict[str, Any]], Any]:
@@ -274,6 +277,46 @@ class Agreement011(unittest.TestCase):
                 self.assertTrue(door, f"Door: {door_reason}")
                 world, world_reason = self.world_admits(record)
                 self.assertFalse(world, "World admitted a record D-19 says World refuses")
+
+    def test_one_door_admits_and_world_cannot_read_stops_nothing(self):
+        """ADR 0142, end to end: a claim only World refuses is committed, a
+        refresh sets it aside, and one committed after it is still read."""
+        store = self.tmp / "world-store"
+        with patch.dict(os.environ, self.environment):
+            rebuild_store(self.root, store, archive_command=self.archive)
+            key, _, change = next(case for case in WORLD_ONLY if case[1] == "a syllable on a rest")
+            odd = self.commit(key, "odd", change)
+            after = refresh_store(self.root, store, archive_command=self.archive)
+            self.assertEqual((after.mode, unread_claims(after.projection)), ("incremental", 1))
+            good = self.commit("form-open", "good", keep)
+            last = refresh_store(self.root, store, archive_command=self.archive)
+            self.assertEqual((last.mode, unread_claims(last.projection)), ("incremental", 1))
+            full = rebuild_store(self.root, self.tmp / "world-full", archive_command=self.archive)
+        self.assertEqual(nquads(last.projection), nquads(full))
+        read = {r["revision_id"]: r for r in view_records.records(full)}
+        self.assertIn("unread", read[odd])
+        self.assertNotIn("unread", read[good])
+
+    def commit(self, key: str, name: str, change: Change) -> str:
+        """Admit a changed copy of a fixture record for good; its revision."""
+        from fixture.build import object_id
+        record = copy.deepcopy(self.record(key))
+        change(record, self)
+        namespace = "archive.claim/unread-test"
+        objectid = object_id(self.export["archive_id"], namespace, name)
+        record = {k: record[k] for k in ("spec", "shape", "agent", "payload", "refs", "contracts")}
+        record.update(object_id=objectid, supersedes=[], by=agreement.BY)
+        proposal = self.tmp / "committed" / name
+        (proposal / "records").mkdir(parents=True)
+        (proposal / "records" / "claim.json").write_bytes(agreement._canonical(record))
+        (proposal / "manifest.json").write_bytes(agreement._canonical({
+            "protocol": "archive-admission/1", "records": ["records/claim.json"],
+            "identities": [{"object_id": objectid, "namespace": namespace, "name": name}],
+            "expected_heads": [{"object_id": objectid, "revision_id": None}], "contents": []}))
+        done = subprocess.run([self.door, "admit", "--proposal", str(proposal)], cwd=self.root,
+                              env=self.environment, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr or done.stdout)
+        return json.loads(done.stdout)["revision_ids"][0]
 
     def test_every_case_list_has_both_verdicts(self):
         for name, cases in (("form", FORM), ("meter", METER), ("melody", MELODY), ("underlay", UNDERLAY),

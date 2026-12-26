@@ -138,7 +138,9 @@ def archive_counts(records: list[dict[str, Any]]) -> dict[str, Any]:
     sheeted: set[str] = set()
     occurrences: set[str] = set()
     matched: set[str] = set()
+    unread = 0
     for item in records:
+        unread += "unread" in item
         shape = item.get("shape")
         if isinstance(shape, str):
             shapes[shape] = shapes.get(shape, 0) + 1
@@ -173,7 +175,8 @@ def archive_counts(records: list[dict[str, Any]]) -> dict[str, Any]:
     audio = sorted({artifact_digest[o] for o in described if o in artifact_digest} - destroyed)
     return {"shapes": shapes, "contracts": contracts, "methods": methods, "audio": audio,
             "works": len(works), "works_with_lead_sheet": len(works & sheeted),
-            "occurrences": len(occurrences), "occurrences_matched": len(occurrences & matched)}
+            "occurrences": len(occurrences), "occurrences_matched": len(occurrences & matched),
+            "unread": unread}
 
 
 # -- the feature bank --------------------------------------------------------------
@@ -475,6 +478,8 @@ def _world_families(counts: dict[str, Any]) -> list[Family]:
                [("", {"shape": shape}, n) for shape, n in sorted(counts["shapes"].items())]),
         Family("archive_records_by_contract", "gauge", "Record revisions citing each contract, any version.",
                [("", {"contract": contract}, n) for contract, n in sorted(counts["contracts"].items())]),
+        Family("archive_unread_claims", "gauge", "Claims World could not read and set aside (ADR 0142).",
+               [("", {}, counts["unread"])]),
         Family("archive_derivation_runs", "gauge", "Derivation runs recorded in the archive, by method.",
                [("", {"method": method}, n) for method, n in sorted(counts["methods"].items())]),
     ]

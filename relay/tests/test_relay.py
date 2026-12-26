@@ -1481,6 +1481,17 @@ class DoorChecks(Fixture):
         status, _, again = harness.call("POST", "/door/admit", proposal)
         self.assertEqual((status, again["result"]["door"]["retry"], self.head()), (200, True, after))
 
+    def test_a_claim_world_cannot_read_is_said_after_a_save_and_in_health(self) -> None:
+        """ADR 0142: the save stands, and World goes on without the claim."""
+        harness = self.harness(writes="commit", role="scratch")
+        with patch.object(world, "unread_claims", return_value=2):
+            _, _, answer = harness.call("POST", "/door/admit", entity_proposal(self.archive_id, "unread", spec=self.spec))
+            _, _, health = harness.call("GET", "/health")
+        self.assertEqual((answer["result"]["world"]["status"], answer["result"]["world"]["unread"]), ("refreshed", 2))
+        self.assertEqual((health["result"]["world"]["status"], health["result"]["world"]["unread"]), ("ok", 2))
+        _, _, health = harness.call("GET", "/health")
+        self.assertNotIn("unread", health["result"]["world"])
+
     def test_a_failed_refresh_after_a_commit_is_reported_stale(self) -> None:
         harness = self.harness(writes="commit", role="scratch")
         with patch.object(world, "refresh_served", side_effect=world.ProjectionError("store is broken")):

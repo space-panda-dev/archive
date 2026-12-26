@@ -452,6 +452,21 @@ unsupported shape, context term, or requested feature fails with
 `status: unsupported`. Neither result is an empty graph or a successful
 zero-match answer.
 
+One claim does not fail the projection: a reading of music, a contribution, or
+a judgment or mark of one, that its module cannot read
+([ADR 0142](../docs/decisions/0142-one-unreadable-claim.md)). World keeps its
+record, writes no graph for it, and says why with `arch:unread` on the record
+(revision 11). `refresh` and named views state how many as `unread`, when there
+are any. To list them:
+
+```sparql
+SELECT ?claim ?why WHERE { GRAPH ?records {
+  ?claim <urn:uuid:3e8b29f8-70c9-403e-bb4c-2280d59eca7f#unread> ?why } }
+```
+
+`SET_ASIDE` in `contract_graphs.py` names the contracts. A claim that limits or
+permits anything, such as a sensitivity limit or a consent, is never set aside.
+
 ## Tests
 
 ```sh

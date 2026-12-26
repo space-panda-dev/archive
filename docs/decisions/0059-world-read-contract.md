@@ -1,6 +1,7 @@
 # 0059. World publishes a versioned read contract
 
-Status: accepted
+Status: accepted (amended by [0142](0142-one-unreadable-claim.md): a reading of
+music World cannot read is set aside, and the projection goes on)
 
 World is getting its first readers outside this repository, and the
 repository is to be published. A reader's only way to learn what World

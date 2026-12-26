@@ -1021,14 +1021,25 @@ from world import record_views  # noqa: E402
 VIEWS.update(record_views.VIEWS)
 HANDLERS.update(record_views.HANDLERS)
 
+# Views that read every record, a claim World set aside included.
+EVERY_RECORD = frozenset(VIEW + name for name in ("standing", "reach", "readable_set", "may_publish"))
+
 
 def run_view(request: Any, world: list[dict[str, Any]], *, caller: str | None = None,
              withheld: int = 0) -> dict[str, Any]:
     """Check a request and answer it from `world`, the records the caller
     may read. `withheld` is how many records the relay kept from the
     caller; an answer states it, so an empty answer is never mistaken for
-    nothing being there (INV-24)."""
+    nothing being there (INV-24).
+
+    For the same reason it states, as `unread`, how many of the given claims
+    World could not read (ADR 0142). A view of music does not see those. The
+    views of `EVERY_RECORD` do: they say what is judged, limited, or readable,
+    and one that left a record out could widen exposure."""
     checked = check_request(request, caller)
     handler = HANDLERS[(checked["view"], checked["version"])]
+    unread = sum("unread" in record for record in world)
+    if unread and checked["view"] not in EVERY_RECORD:
+        world = [record for record in world if "unread" not in record]
     return {**checked, "answer": handler(world, checked["subject"], checked["parameters"]),
-            "withheld": withheld}
+            "withheld": withheld, **({"unread": unread} if unread else {})}

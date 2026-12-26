@@ -69,6 +69,24 @@ class ContractGraphError(ValueError):
     """A 0.0.10 claim World's re-check refuses, or cannot project."""
 
 
+class UnreadClaim(ContractGraphError):
+    """A claim of `SET_ASIDE` that its contract's module cannot read. World
+    projects its record, says why it is unread, and goes on (ADR 0142)."""
+
+
+# The contracts whose claims World may set aside: readings of music, and what
+# a person says about one. Leaving one out hides a reading and never changes
+# who may read or publish anything. Every other contract fails the projection
+# when World cannot read a claim of it: a sensitivity limit, a right, or a
+# consent World skipped could widen exposure (INV-21, INV-24). A new contract
+# fails until it is named here.
+SET_ASIDE = frozenset("archive." + name for name in (
+    "claim/chord_stacks", "claim/chord_sequence", "claim/meter_layers", "claim/key_sequence", "claim/key_regions",
+    "claim/tuning", "claim/form", "claim/form_spans", "claim/notes", "claim/melody", "claim/melody_spans",
+    "claim/underlay", "claim/timed_lyrics", "claim/lead_sheet", "claim/contribution", "claim/span_annotation",
+    "assessment/judgment"))
+
+
 @dataclass(frozen=True)
 class Lookups:
     """What a re-check reads beyond the record: every record revision World
@@ -318,14 +336,22 @@ RECHECKS: dict[tuple[str, str], Callable[[dict[str, Any], Lookups], Any]] = {
 
 
 def recheck(record: dict[str, Any], contract: tuple[str, str], lookups: Lookups) -> None:
-    """Re-check one record by its contract's module; raise ContractGraphError."""
+    """Re-check one record by its contract's module; raise ContractGraphError,
+    or UnreadClaim when the module cannot read a claim World may set aside.
+    A pin World does not hold and a broken envelope rule are never set aside:
+    Door checks both, so either means the export is not what Door admitted."""
+    where = f"{contract[0]} version {contract[1]} {record['revision_id']}"
     try:
         RECHECKS[contract](record, lookups)
-        envelope_rules.check(record, contract, lookups.entity_kind, lookups.records)
     except ContractGraphError:
         raise
-    except (ValueError, KeyError, TypeError) as exc:
-        raise ContractGraphError(f"{contract[0]} version {contract[1]} {record['revision_id']}: {exc}") from exc
+    except (ValueError, LookupError, TypeError, AttributeError, ArithmeticError) as exc:
+        failure = UnreadClaim if contract[0] in SET_ASIDE else ContractGraphError
+        raise failure(f"{where}: {exc}") from exc
+    try:
+        envelope_rules.check(record, contract, lookups.entity_kind, lookups.records)
+    except envelope_rules.EnvelopeRuleError as exc:
+        raise ContractGraphError(f"{where}: {exc}") from exc
 
 
 # ---------------------------------------------------------------------------
