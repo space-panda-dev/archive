@@ -2,7 +2,11 @@
 
 Status: accepted (operator, 2026-12-22), with its rollback, and with one
 change to its order: the legacy session backfill (condition 7) runs after the
-switch, because saving new reviews does not depend on it. Every step that touches the
+switch, because saving new reviews does not depend on it. **The switch has
+happened:** the relay went live with commits on 2026-12-22 and the V2 import
+units were turned off on 2026-12-25 (checked on the archive machine,
+2026-12-26). What is left is under [after the switch](#after-the-switch).
+Every step that touches the
 shadow, the real archive, the archive machine, or the V2 system needs its own
 operation review and the operator's approval for that step, as the
 [shadow runbook](../shadow-runbook.md) requires.
@@ -11,15 +15,15 @@ operation review and the operator's approval for that step, as the
 becomes the only way new evidence enters: `capture import` takes the cards,
 enrichment and derived media run on what it admits, the relay passes commits
 to Door, and the review client writes its decisions as Archive records. Until
-then the relay runs `dry-run` ([ADR 0056](../decisions/0056-tailnet-relay.md)),
-and new rehearsals enter the V2 system and, with approval per run, the shadow
+then the relay ran `dry-run` ([ADR 0056](../decisions/0056-tailnet-relay.md)),
+and new rehearsals entered the V2 system and, with approval per run, the shadow
 ([ADR 0070](../decisions/0070-capture-import.md)).
 
 This plan lists what must be true first, the order of the remaining steps, how
 to roll back, and where Archive stands against the V2 system's capabilities.
-It was last refreshed for specification 0.0.12; a first go/no-go was held and
-answered no, and a second date, 2026-11-28, passed without the switch. The
-operator set the next go for before 2026-12-29.
+It was written for specification 0.0.12, and its conditions were last checked
+on 2026-12-26. A first go/no-go was held and answered no, and a second date,
+2026-11-28, passed without the switch; the third, before 2026-12-29, was kept.
 
 ## What must be true before cutover
 
@@ -36,11 +40,12 @@ condition that only a person can settle says so.
    was upgraded step by step to 0.0.12, each by one `door transition`
    ([ADR 0068](../decisions/0068-specification-upgrade.md)); later upgrades
    are applied as pinned plans ([ADR 0126](../decisions/0126-fleet-specification-upgrade-boundary.md)).
-   *Checked:* the archive's own `spec` equals `spec/VERSION` on main.
+   *Checked:* the archive's own `spec` equals `spec/VERSION` on main. On
+   2026-12-26 it did not: the archive is at 0.0.12 and main at 0.0.15.
 3. **The deployed build is current.** Door, World and the relay run a build
-   from main after 0.0.12. *Not done:* one later change to World conformance
-   time and memory is not deployed; the redeploy is a pinned plan the operator
-   applies. *Checked:* the relay's commit
+   from main after 0.0.12. *Done for the switch:* the relay runs a build of
+   main from 2026-12-24, which includes the change to World conformance time
+   and memory this condition waited for. *Checked:* the relay's commit
    ([ADR 0118](../decisions/0118-relay-metrics.md)) against main, counting only
    changes to code.
 4. **The importer is in place.** *Done:* `capture import` was rehearsed on a
@@ -60,25 +65,27 @@ condition that only a person can settle says so.
    session names and credits through the relay, reads recordings, peaks and
    listening copies from the relay instead of the V2 streams, and takes dates
    and ensembles from World. Its commit path passes its end-to-end suite
-   against a scratch relay, and that build is deployed. *Not done:* the
+   against a scratch relay, and that build is deployed. *Done:* the
    operator's own sign-in, the only proof with a real identity
-   ([ADR 0088](../decisions/0088-bandmates.md)). *Decided:* a save with the
+   ([ADR 0088](../decisions/0088-bandmates.md)), on 2026-12-23. *Decided:* a save with the
    operator's sign-in through the real relay while it is still `dry-run`
    stands in for a save against a scratch relay, because the deployed client
    reaches only the real relay; the relay's log must name the operator's
    person and commit nothing. *Settled by the operator.*
 7. **Migrated recordings have sessions.** *Moved to after the switch by the
-   operator (2026-12-22); it no longer blocks.* Until it runs, the older
-   recordings have no session in the review client. Recordings migrated without a
+   operator (2026-12-22); it no longer blocks.* Recordings migrated without a
    session get one from the V2 grouping and file order
    ([ADR 0124](../decisions/0124-legacy-session-backfill.md)). *Done:* the
    operator decided the ambiguous groups, and the packaged command's source
-   is prepared. *Not done:* its dry run on the shadow, the operator's review of
-   it, and the apply. *Checked:* session records admitted by the backfill.
+   is prepared; it was applied to the real archive on 2026-12-23. *Open:*
+   recordings outside the backfilled groups still have no session, and whether
+   they should get one is the operator's to say. *Checked:* session records
+   admitted by the backfill.
 8. **The real archive has everything the V2 system has.** *Done:* every
    recording in the V2 system is in the shadow, one mix per take. *Checked:*
    no recording entered the V2 system after the shadow was last completed;
-   checked again on the day.
+   checked again on the day. On 2026-12-26 the V2 system held no audio original
+   newer than 2026-10-18.
 9. **Backups cover the new state.** The archive, with its annexed content, is
    evidence and must be inside the backup scope before the first card is
    imported into it and wiped. *Done in the interim:* the existing nightly
@@ -105,7 +112,8 @@ condition that only a person can settle says so.
     `live` and `writes` `commit`, refreshes World after each commit, and has a
     `media_root` and callers bound to the operator's person
     ([ADR 0060](../decisions/0060-relay-interface-and-role.md)). Switching is
-    its own approval (ADR 0056) and happens on the day. *Checked:* the relay's
+    its own approval (ADR 0056) and happens on the day. *Done:* live with
+   commits since 2026-12-22, and saves have gone through. *Checked:* the relay's
     role and writes.
 12. **The stale gate text is settled.** Specification D-4 still makes
     content-bearing admission unsupported "until the required INV-5 git-annex
@@ -147,7 +155,28 @@ follows 6.
    sessions to the seedbox's music folder, first as a dry run, then with the
    operator's approval, until Archive's path exists.
 
+## After the switch
+
+As checked on 2026-12-26:
+
+- **Done:** the switch itself (step 6, except wiping the first card, which only
+  the operator can confirm), and step 3, the session backfill.
+- **Backup.** The nightly offsite backup still runs from the V2 system's own
+  units and covers the archive. Those units stay until their replacement has
+  completed a backup.
+- **Specification.** The real archive moves from 0.0.12 to the current version
+  as its own pinned plan. Rollback past it discards later commits, as below.
+- **The interim feed** (step 7) is installed, and has never run.
+- **Retirement.** *Decided* (operator, 2026-12-26): the V2 system is retired for
+  good and is no longer kept for rollback, once the backup above has moved.
+  Nothing of it is switched off or removed before the new backup has succeeded.
+  Its records and original recordings are kept, inside the backup's scope.
+
 ## Rollback
+
+Resuming the V2 import, below, is available only until the V2 system is retired
+(see [after the switch](#after-the-switch)). After that, going back means a
+fix forward in Archive or a restore from backup.
 
 - **Before the first commit to the real archive**, rollback is restoring the
   previous unit files and builds. The V2 system is still the importer and

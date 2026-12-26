@@ -226,13 +226,16 @@ class ProposeCommand(unittest.TestCase):
         args = argparse.Namespace(archive=str(self.root), archive_command=support.ARCHIVE, door=support.DOOR,
                                   all=True, artifact=None, stream=None, region=None, proposers="chords-chordino",
                                   bank=str(self.bank), config=None, dry_run=True, staging=None, export=None)
-        done = []
-        one = lambda *given: done.append(propose_artifact(*given)) or done[-1]
+        tried = []
         propose_artifact = propose.propose_artifact
+
+        def one(*given):  # tried, not done: the first recording may be the one that fails here
+            tried.append(given)
+            return propose_artifact(*given)
         with patch.dict(os.environ, self.env), patch.object(propose, "propose_artifact", one), self.assertRaisesRegex(propose.ProposeError, "stopped after 1 ") as told:
             env = enrich.environment()
             propose.run(args, env, enrich.reader_of(args, env), None, enrich.stream_claims, enrich.choose_stream,
-                        lambda: bool(done))
+                        lambda: bool(tried))
         self.assertEqual(len(told.exception.answer["artifacts"]), 1)
 
     def test_refusals(self) -> None:

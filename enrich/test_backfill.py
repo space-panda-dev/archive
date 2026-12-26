@@ -1728,12 +1728,19 @@ class EndToEnd(ScratchBackfill):
         _, key, wrote = bank.ask(bank.Bank(self.bank, bank.Catalog.load(), {}), quiet, "stems", "relay")
         self.assertTrue(wrote)
         starts = []
+        start = backfill.Runner.start
+
+        # Recorded where the runner starts a job, not in the job's own thread: two
+        # jobs started together may run their first lines in either order.
+        def recorded(runner: backfill.Runner, job: Job, backfilled: bool = False) -> None:
+            starts.append((job.recording.digest, job.unit.name, job.tier, job.requested))
+            start(runner, job, backfilled)
 
         def run_unit(job: Job):
-            starts.append((job.recording.digest, job.unit.name, job.tier, job.requested))
             return backfill.run_extract(job, self.bank.resolve(), str(self.config), support.FFMPEG)
 
-        code, events = self.backfill("--commit", run_unit=run_unit)
+        with patch.object(backfill.Runner, "start", recorded):
+            code, events = self.backfill("--commit", run_unit=run_unit)
         self.assertEqual(code, 0, [e for e in events if e.get("ok") is False or e["step"] == "failed"])
         self.assertEqual(starts[0], (quiet, "stems", "background", True))  # the request first
         first_background = min(i for i, s in enumerate(starts) if s[2] == "background" and not s[3])
