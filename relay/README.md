@@ -103,23 +103,27 @@ worker is running. Missing policy or scheduler stays explicit.
 where its own `features` or `units` list that extractor.
 
 `POST /hum` compares a hum with the vocal and bass pitch lines in the same bank
-([`humming.py`](humming.py), [ADR 0137](../docs/decisions/0137-hum-to-find.md)).
+([`music/humming.py`](../music/humming.py), [ADR 0137](../docs/decisions/0137-hum-to-find.md)).
 The relay reads the lines into memory at the first hum (`preparing` until
 then) and looks for new ones every ten minutes. The hum itself is not kept.
 
+The questions below about the music in a recording, and the hum, are read and
+answered in `music/`; the relay decides who may ask
+([ADR 0143](../docs/decisions/0143-music-is-a-layer-on-top.md)).
+
 `GET /media/{digest}/facts` reads the stems' `levels`, `structure`, and
-`quality` from the same bank ([`facts.py`](facts.py),
+`quality` from the same bank ([`music/facts.py`](../music/facts.py),
 [ADR 0135](../docs/decisions/0135-track-copies-and-recording-facts.md)). A
 measure not made is null; an empty list means nothing was found.
 
 `POST /media/{digest}/swing` says whether each stretch it is given swings,
-from the saved `rhythm` ([`swing.py`](swing.py),
+from the saved `rhythm` ([`music/swing.py`](../music/swing.py),
 [ADR 0136](../docs/decisions/0136-swing-from-saved-beats.md)). A `reading` of
 null means the beats do not say clearly, not that they are straight.
 
 `POST /media/{digest}/key` says what key each stretch it is given is in, where
 the key changes, and which 3rd, 7th, and other degrees each section uses, from
-the saved chords ([`home_key.py`](home_key.py),
+the saved chords ([`music/home_key.py`](../music/home_key.py),
 [ADR 0138](../docs/decisions/0138-key-from-saved-chords.md)). A `reading` of
 `close` is too close to call and gives two keys: show both or neither. In
 `degrees`, 1 is always the higher version (a major 3rd, a raised 7th), 0 always

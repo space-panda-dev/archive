@@ -21,6 +21,7 @@ import math
 from functools import lru_cache
 from typing import Any, Iterable, NamedTuple
 
+import asked
 import bank
 import chord_labels
 
@@ -390,3 +391,23 @@ def mode_of(minor: bool, degrees: dict[str, float | None]) -> str | None:
     if sixth:
         return "dorian"
     return None if second is None else "aeolian" if second else "phrygian"
+
+
+def spans_of(body: Any) -> list[Span]:
+    """The stretches a key request names, each with the key a person gave it, if any (ADR 0140)."""
+    given: list[tuple[int, bool] | None] = []
+
+    def plain(span: Any) -> Any:
+        if not isinstance(span, dict) or "given" not in span:
+            given.append(None)
+            return span
+        key = span["given"]
+        if not (isinstance(key, dict) and set(key) == {"tonic", "minor"} and type(key["tonic"]) is int
+                and 0 <= key["tonic"] <= 11 and type(key["minor"]) is bool):
+            raise asked.Unreadable("a given key is {tonic, minor}: 0 to 11, C = 0, and true or false")
+        given.append((key["tonic"], key["minor"]))
+        return {name: value for name, value in span.items() if name != "given"}
+
+    if isinstance(body, dict) and isinstance(body.get("spans"), list):
+        body = {**body, "spans": [plain(span) for span in body["spans"]]}
+    return [Span(*span, key) for span, key in zip(asked.spans_of(body), given)]

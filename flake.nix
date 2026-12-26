@@ -210,7 +210,7 @@
           passthru.runtimePython = python;
         } ''
           mkdir -p $out/share/archive $out/bin
-          cp -r ${self}/world ${self}/relay ${self}/fixture ${self}/enrich ${self}/capture ${self}/migration ${self}/spec ${self}/LICENSES $out/share/archive/
+          cp -r ${self}/world ${self}/relay ${self}/music ${self}/fixture ${self}/enrich ${self}/capture ${self}/migration ${self}/spec ${self}/LICENSES $out/share/archive/
           cp ${self}/fleet.toml $out/share/archive/fleet.toml
           chmod -R u+w $out/share/archive
           # `enrich align-notes` reads documents with the transcription readers.

@@ -88,7 +88,7 @@ timeout_seconds = 1800
 parser = "unittest"
 prelude = true
 tier = 300
-paths = ["relay/**", "world/**", "enrich/**", "door/**", "archive/**", "spec/**", "archive.cabal", "cabal.project"]
+paths = ["relay/**", "music/**", "world/**", "enrich/**", "door/**", "archive/**", "spec/**", "archive.cabal", "cabal.project"]
 
 # Measured: 9 s.
 [suites.enrich-tests]
@@ -233,7 +233,7 @@ ARCHIVE_GIT_EXECUTABLE="$(realpath "$(command -v git)")" ARCHIVE_GIT_ANNEX_EXECU
 '''
 ready = "http://127.0.0.1:$WF_PORT/health"
 data = ".wf/fixture"
-paths = ["relay/**", "world/**", "enrich/derived.py", "fixture/**", "door/**", "archive/**", "spec/**",
+paths = ["relay/**", "music/**", "world/**", "enrich/derived.py", "fixture/**", "door/**", "archive/**", "spec/**",
          "archive.cabal", "cabal.project"]
 slots = 1
 timeout = 300
