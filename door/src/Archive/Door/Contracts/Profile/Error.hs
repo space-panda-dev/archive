@@ -7,7 +7,7 @@
 -- caller can tell refusals apart without matching text; the text the suites
 -- compare is written once, by 'renderRuleError' and 'renderRuleViolation',
 -- where the refusal leaves "Archive.Door.Contracts". A label is the rule's
--- name as its refusals spell it, such as @"pitch stacks rule"@.
+-- name as its refusals spell it, such as @"subset rule"@.
 module Archive.Door.Contracts.Profile.Error
   ( RuleError (..)
   , TargetProblem (..)
@@ -150,9 +150,7 @@ data RuleViolation
   | NotArray Text
   | NotNonEmptyArray Text
   | NotObjects Text
-  | NotIntegers Text
   | NotIntegersOrStrings Text
-  | NotEmpty Text
   | NotText Text
   -- | A path (its field names) met a non-object, or reached a non-integer.
   | PathNotThroughObjects [Text]
@@ -180,24 +178,6 @@ data RuleViolation
   | NotRanges Text Text
   | RangesOutOfOrder Text
   | RangesCross Text
-  | UncertainOverlaps Text
-  -- | The uncertain groups, then their classes field.
-  | UncertainUnordered Text Text
-  | VoicingBass Text
-  | VoicingTones Text
-  -- | The grouping, then the numerator it must add up to.
-  | GroupingSum Text Text
-  | BeatCount Text
-  | BeatsMisplaced Text
-  -- | The links, then the bars field the layer lacks.
-  | LayerWithoutBars Text Text
-  | NoSuchLayer Text
-  | NoEarlierBar Text
-  | BarsNotAdjacent Text
-  | PulseUnmoved Text
-  | LinksOutOfOrder Text
-  -- | The denominator and dots fields.
-  | NotNoteValue Text Text
   -- | A rule read from a schema at admission rather than from a loaded
   -- bundle, found malformed there.
   | BrokenRule RuleError
@@ -217,9 +197,7 @@ renderRuleViolation problem = case problem of
   NotArray name -> name <> " must be an array"
   NotNonEmptyArray name -> name <> " must be a nonempty array"
   NotObjects name -> name <> " must contain objects"
-  NotIntegers name -> name <> " must contain integers"
   NotIntegersOrStrings name -> name <> " must contain integers or strings"
-  NotEmpty name -> name <> " must not be empty"
   NotText name -> name <> " must be text"
   PathNotThroughObjects path -> dotted path <> " must be reached through objects"
   PathNotIntegers path -> dotted path <> " must hold integers"
@@ -243,20 +221,6 @@ renderRuleViolation problem = case problem of
   NotRanges name others -> name <> " must be ranges of positions in " <> others
   RangesOutOfOrder name -> name <> " must be distinct and in order of first position, outer before inner"
   RangesCross name -> name <> " must nest or be apart, never cross"
-  UncertainOverlaps name -> name <> " must not name the bass, a tone, or a class of another group"
-  UncertainUnordered name classes -> name <> " groups must be in ascending order of their " <> classes
-  VoicingBass name -> name <> "'s lowest note must be the bass"
-  VoicingTones name -> name <> "'s upper notes must sound every tone and only tones or uncertain classes"
-  GroupingSum name numerator -> name <> " must add up to the bar's " <> numerator
-  BeatCount name -> name <> " must hold one sample per counted beat"
-  BeatsMisplaced name -> name <> " must start on the bar's downbeat and rise within the bar"
-  LayerWithoutBars name bars -> name <> " must join bars of a layer that holds " <> bars
-  NoSuchLayer name -> name <> " must name a layer of the claim"
-  NoEarlierBar name -> name <> " must name a bar after the first of its layer"
-  BarsNotAdjacent name -> name <> " must join bars that are adjacent"
-  PulseUnmoved name -> name <> " must move the pulse to a note value of another length"
-  LinksOutOfOrder name -> name <> " must be distinct and in order of layer and bar"
-  NotNoteValue denominator dots -> denominator <> " and " <> dots <> " must be a note value"
   BrokenRule rule -> renderRuleError rule
   ForeignViolation text -> text
   where

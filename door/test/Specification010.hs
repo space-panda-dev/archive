@@ -77,8 +77,6 @@ specification010Checks = do
         [ (identifier <> " " <> name, loadWith identifier version (adjust spoil (Key.fromText name)))
         | entry@(identifier, version, _) <- added, name <- declared (schemaOf entry)
         , KeyMap.member (Key.fromText name) (rootOf (schemaOf entry)) ]
-          <> [ ("archive.claim/meter_layers x-archive-written-bars", loadWith "archive.claim/meter_layers" "2"
-                 (whenPinnedElse (adjust spoil "x-archive-written-bars"))) ]
       rootOf value = case value of
         Object root -> root
         _ -> KeyMap.empty
@@ -103,8 +101,8 @@ specification010Checks = do
     , ("a when-pinned map holding a schema keyword is refused when the bundle loads",
         isLeft (loadWith "archive.claim/meter_layers" "2" (whenPinnedElse (KeyMap.insert "type" (String "object")))), "")
     , ("a when-pinned map with a malformed nested rule is refused when the bundle loads",
-        isLeft (loadWith "archive.claim/meter_layers" "2" (whenPinnedElse (KeyMap.insert "x-archive-written-bars"
-          (Aeson.object ["layers" .= ("layers" :: Text), "bars" .= ("layers" :: Text), "modulations" .= ("modulations" :: Text)])))), "")
+        isLeft (loadWith "archive.claim/meter_layers" "2" (whenPinnedElse (KeyMap.insert "x-archive-ascending-items"
+          (Aeson.object ["paths" .= ([] :: [Value])])))), "")
     , ("the meter layers bundle loads as released (anchor)",
         isRight (loadWith "archive.claim/meter_layers" "2" id), "")
     , ("a release rule below the schema root is refused when the bundle loads",
@@ -204,7 +202,7 @@ chordChecks accepts refuses =
       (stacks "[{\"bass\":4,\"tones\":[3,7]},{\"bass\":4,\"root\":0,\"text\":\"/E\"}]" "")
   , refuses "a bass-only reading takes no voicing" "archive.claim/chord_stacks" "2"
       (stacks "[{\"bass\":4,\"voicing\":[40]}]" "")
-  , refuses "a stack's voicing is still checked beside a bass-only reading (anchor)" "archive.claim/chord_stacks" "2"
+  , accepts "a voicing whose lowest note is not the bass is a reader's to judge" "archive.claim/chord_stacks" "2"
       (stacks "[{\"bass\":4,\"tones\":[3,7],\"voicing\":[41,52,55]},{\"bass\":4}]" "")
   , accepts "a chord stacks version 2 claim may cite a bank stem" "archive.claim/chord_stacks" "2"
       (stacks "[{\"bass\":4}]" stem)

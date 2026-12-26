@@ -1,6 +1,6 @@
 {
-  "targetSpecification": "0.0.14",
-  "targetReleaseDigest": "2da372ca40c80ef06c19b41f0a614b34d348c60ac185e8f851b2cf7df54eafc0",
+  "targetSpecification": "0.0.15",
+  "targetReleaseDigest": "99b90aed56c6e2633f7e8cdbbe55d59a129c20c45713c2c2ba785cd29aafda19",
   "targetContracts": [
     {
       "id": "archive.assessment/judgment",
@@ -113,6 +113,11 @@
       "digest": "05f370b4765103aa84b376461584cf14b6f5efa20003dbe0ac2f14066ed4d9bb"
     },
     {
+      "id": "archive.claim/form",
+      "version": "3",
+      "digest": "926a0bc2ec70507281201389fe093878b78c7d32b9e80bde6fab3b43a3a79e5c"
+    },
+    {
       "id": "archive.claim/form_spans",
       "version": "1",
       "digest": "15570546a80d1028f22aa681dc52596ff4092988ab721a31a468ea654a0a47a4"
@@ -121,6 +126,11 @@
       "id": "archive.claim/form_spans",
       "version": "2",
       "digest": "2d2c99f8fef2f8e1307498d75dd42ff7559f5be379ff2a023a4e8c4bbce12a32"
+    },
+    {
+      "id": "archive.claim/form_spans",
+      "version": "3",
+      "digest": "2c9119616349b26f60f760fceaa85b577ca8ec3376b9d15948cffac5fc3c7dc3"
     },
     {
       "id": "archive.claim/groove",
@@ -133,6 +143,11 @@
       "digest": "23479544c3a347c8cc2486f106463df7f3702ec336db610b39cd71d47d2b3926"
     },
     {
+      "id": "archive.claim/key_regions",
+      "version": "2",
+      "digest": "7437ad19781e428af70fea616be6d246dd0b9e1c5134cb97bd195827df9ebc44"
+    },
+    {
       "id": "archive.claim/key_sequence",
       "version": "1",
       "digest": "2857b82a1dfe48685375035137d6f0d8cb225e821719828acedf41022bd8b352"
@@ -141,6 +156,11 @@
       "id": "archive.claim/key_sequence",
       "version": "2",
       "digest": "196441c20d7f2449a458498489c0d389e5fd9bd9f9240e4fe393d40aaadc3d7b"
+    },
+    {
+      "id": "archive.claim/key_sequence",
+      "version": "3",
+      "digest": "73cb2eb52ac4c19e71397ef11f75a10d26f5e966b7133211f8374ddb2d385021"
     },
     {
       "id": "archive.claim/lead_sheet",
@@ -181,6 +201,11 @@
       "id": "archive.claim/meter_layers",
       "version": "3",
       "digest": "8cfb91bb89115ea64f527237f5a3ad3faf3407707303b96334badab11c7a4444"
+    },
+    {
+      "id": "archive.claim/meter_layers",
+      "version": "4",
+      "digest": "5d9856352de6358f6de00c5594f5347c85b8b818bd7f8e7ff32f1b6458da7eaa"
     },
     {
       "id": "archive.claim/notes",

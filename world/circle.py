@@ -84,6 +84,10 @@ MEMBER_CONTRACTS = frozenset({
     ("archive.claim/notes", "1"),                  # ADR 0086
     ("archive.claim/notes", "2"),                  # ADR 0141
     ("archive.claim/groove", "1"),                 # ADR 0141
+    ("archive.claim/key_regions", "2"),            # ADR 0144
+    ("archive.claim/key_sequence", "3"),           # ADR 0144
+    ("archive.claim/form", "3"),                   # ADR 0144
+    ("archive.claim/form_spans", "3"),             # ADR 0144
     ("archive.claim/melody", "1"),                 # ADR 0086
     ("archive.claim/melody_spans", "1"),           # ADR 0086
     ("archive.claim/contribution", "1"),           # ADR 0078

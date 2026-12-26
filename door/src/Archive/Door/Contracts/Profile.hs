@@ -33,17 +33,6 @@ import Archive.Door.Contracts.Profile.Arrays
   , subsetRule
   )
 import Archive.Door.Contracts.Profile.Error (RuleError (..), RuleViolation (..))
-import Archive.Door.Contracts.Profile.Music
-  ( BarBeats
-  , MetricModulations
-  , PitchStacks
-  , barBeatsRule
-  , checkBarBeats
-  , checkMetricModulations
-  , checkPitchStacks
-  , metricModulationsRule
-  , pitchStacksRule
-  )
 import Archive.Door.Contracts.Profile.Payload
   ( MonotonicAnchors
   , OrderedInstants
@@ -86,7 +75,7 @@ import Archive.Door.Contracts.Profile.Spans
   , trackSpansRule
   )
 import Archive.Door.RuleJson (InstanceRef (..), instanceRefs)
-import Archive.Door.RuleSyntax (release011RuleNames, release012RuleNames, releaseRuleNames)
+import Archive.Door.RuleSyntax (readerRuleNames, release012RuleNames, releaseRuleNames)
 import Archive.Door.SpanRules (SequentialSpans, sequentialSpansRule, validateSequentialSpans)
 import Data.Aeson (Value (..))
 import Data.Aeson.Key qualified as Key
@@ -95,6 +84,8 @@ import Data.Bifunctor (bimap, first)
 import Data.Maybe (catMaybes)
 import Data.Text (Text)
 
+-- | Every rule name a bundle may declare. Door enforces all but
+-- 'readerRuleNames', which it only knows by name.
 profileRuleNames :: [Text]
 profileRuleNames =
   [ "x-archive-reference-targets", "x-archive-ordered-sample-spans", "x-archive-unique-sorted-refs"
@@ -102,11 +93,10 @@ profileRuleNames =
   , "x-archive-monotonic-anchors", "x-archive-distinct-refs", "x-archive-ordered-distinct-refs"
   , "x-archive-ordered-instants", "x-archive-sequential-spans", "x-archive-target-measure"
   , "x-archive-same-subject", "x-archive-span-window"
-  , "x-archive-ascending-items", "x-archive-pitch-stacks", "x-archive-bar-beats"
-  , "x-archive-metric-modulations", "x-archive-target-bound", "x-archive-partial-dates"
+  , "x-archive-ascending-items", "x-archive-target-bound", "x-archive-partial-dates"
   , "x-archive-subset", "x-archive-document-order", "x-archive-nested-ranges"
   , "x-archive-target-samples", "x-archive-target-index"
-  ] <> releaseRuleNames <> release011RuleNames <> release012RuleNames
+  ] <> releaseRuleNames <> release012RuleNames <> readerRuleNames
 
 -- | One profile rule of a bundle's schema, parsed. The rules that compare a
 -- record with what it pins ('RuleReferenceTargets', 'RuleDistinctTrackContent'
@@ -128,9 +118,6 @@ data ProfileRule
   | RuleSameSubject SameSubjectRule
   | RuleSpanWindow SpanWindowRule
   | RuleAscendingItems [[Text]]
-  | RulePitchStacks PitchStacks
-  | RuleBarBeats BarBeats
-  | RuleMetricModulations MetricModulations
   | RuleTargetBound TargetBoundRule
   | RulePartialDates PartialDates
   | RuleSubset Subset
@@ -165,9 +152,6 @@ parseProfileRules fields = do
   subject <- fmap RuleSameSubject <$> sameSubjectRule schema
   window <- fmap RuleSpanWindow <$> spanWindowRule schema
   ascending <- rule "x-archive-ascending-items" (fmap RuleAscendingItems . ascendingItemsRule)
-  stacks <- rule "x-archive-pitch-stacks" (fmap RulePitchStacks . pitchStacksRule)
-  beats <- rule "x-archive-bar-beats" (fmap RuleBarBeats . barBeatsRule)
-  modulations <- rule "x-archive-metric-modulations" (fmap RuleMetricModulations . metricModulationsRule)
   bound <- fmap RuleTargetBound <$> targetBoundRule schema
   dates <- rule "x-archive-partial-dates" (fmap RulePartialDates . partialDatesRule)
   subset <- rule "x-archive-subset" (fmap RuleSubset . subsetRule)
@@ -177,8 +161,7 @@ parseProfileRules fields = do
   index <- fmap RuleTargetIndex <$> targetIndexRule schema
   pure $ catMaybes
     [ referenceTargets, orderedSpans, sortedRefs, trackSpans, distinctContent, anchors, distinctRefs
-    , orderedDistinct, instants, sequential, measure, subject, window, ascending, stacks, beats
-    , modulations, bound, dates, subset, documentOrder, ranges, samples, index ]
+    , orderedDistinct, instants, sequential, measure, subject, window, ascending, bound, dates, subset, documentOrder, ranges, samples, index ]
   where
     schema = Object fields
     rule name parse = traverse parse (KeyMap.lookup (Key.fromText name) fields)
@@ -219,9 +202,6 @@ checkInstance profileRule instanceValue = case profileRule of
   RuleSequentialSpans rules -> requiredObject "payload" instanceValue
     >>= first ForeignViolation . validateSequentialSpans rules
   RuleAscendingItems paths -> checkAscendingItems paths instanceValue
-  RulePitchStacks rule -> checkPitchStacks rule instanceValue
-  RuleBarBeats rule -> checkBarBeats rule instanceValue
-  RuleMetricModulations rule -> checkMetricModulations rule instanceValue
   RulePartialDates rule -> checkPartialDates rule instanceValue
   RuleSubset rule -> checkSubset rule instanceValue
   RuleDocumentOrder rule -> checkDocumentOrder rule instanceValue

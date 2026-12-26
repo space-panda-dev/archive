@@ -54,11 +54,14 @@ from world.harmony import (
 KEY_REGIONS = ("archive.claim/key_regions", "1")
 KEY_SEQUENCE = ("archive.claim/key_sequence", "1")
 KEY_SEQUENCE_2 = ("archive.claim/key_sequence", "2")  # ADR 0140
+KEY_REGIONS_2 = ("archive.claim/key_regions", "2")    # ADR 0144
+KEY_SEQUENCE_3 = ("archive.claim/key_sequence", "3")  # ADR 0144
 TUNING = ("archive.claim/tuning", "1")
 
 MAX_REGIONS = 1000
 MAX_DRIFT = 10000
 MAX_MODE = 100
+MAX_SPELLED = 20
 SPAN_ENDS = ("asserted", "held")
 THIRDS = ("major", "minor")
 
@@ -144,7 +147,8 @@ def pitch_name_class(name: str) -> int:
 
 
 @_wrapped
-def check_key_reading(reading: Any, weighted: bool, where: str = "key reading", thirds: bool = False) -> str:
+def check_key_reading(reading: Any, weighted: bool, where: str = "key reading", thirds: bool = False,
+                      as_said: bool = False) -> str:
     """Check one key reading; return its form: `key`, `third`, `no_key`, or `text`.
 
     A key is a `collection` of pitch classes, an optional `tonic` among them,
@@ -152,7 +156,11 @@ def check_key_reading(reading: Any, weighted: bool, where: str = "key reading", 
     asserter's name for each class of the collection in the same order. A
     mode named in MODES must name the collection on that tonic. A tonic and
     `third` alone, which names no other notes, is a reading only where
-    `thirds` allows it (key sequence version 2, ADR 0140)."""
+    `thirds` allows it (key sequence version 2, ADR 0140). With `as_said`
+    (key sequence version 3 and key regions version 2, ADR 0144) the reading
+    is what its asserter said, whether or not its parts agree: a mode over
+    another collection, a tonic outside it, any words for a third or a
+    spelling. A reader that names notes copes (`key_pitch_names`)."""
     if not isinstance(reading, dict):
         raise TonalityError(f"{where} must be an object")
     if weighted != ("weight" in reading):
@@ -170,7 +178,9 @@ def check_key_reading(reading: Any, weighted: bool, where: str = "key reading", 
     if thirds and "third" in reading:
         _closed(reading, {"tonic", "third"}, common, where)
         _int(reading["tonic"], f"{where} tonic", 0, 11)
-        if reading["third"] not in THIRDS:
+        if as_said:
+            _text(reading["third"], f"{where} third", MAX_MODE)
+        elif reading["third"] not in THIRDS:
             raise TonalityError(f"{where} third must be major or minor")
         return "third"
     if "collection" not in reading:
@@ -179,17 +189,20 @@ def check_key_reading(reading: Any, weighted: bool, where: str = "key reading", 
     _closed(reading, {"collection"}, common | {"tonic", "mode", "spelling"}, where)
     collection = _ascending_pitch_classes(reading["collection"], f"{where} collection", 1)
     if "tonic" in reading:
-        if _int(reading["tonic"], f"{where} tonic", 0, 11) not in collection:
+        if _int(reading["tonic"], f"{where} tonic", 0, 11) not in collection and not as_said:
             raise TonalityError(f"{where} tonic is not in its collection")
     if "mode" in reading:
         mode = _text(reading["mode"], f"{where} mode", MAX_MODE)
-        if "tonic" not in reading:
+        if "tonic" not in reading and not as_said:
             raise TonalityError(f"{where} names a mode without a tonic")
-        if mode in MODES:
+        if mode in MODES and not as_said:
             intervals = frozenset((pc - reading["tonic"]) % 12 for pc in collection)
             if intervals not in MODES[mode]:
                 raise TonalityError(f"{where} collection is not the {mode} collection on its tonic")
-    if "spelling" in reading:
+    if "spelling" in reading and as_said:
+        for index, name in enumerate(_list(reading["spelling"], f"{where} spelling", 1, 12)):
+            _text(name, f"{where} spelling[{index}]", MAX_SPELLED)
+    elif "spelling" in reading:
         names = _list(reading["spelling"], f"{where} spelling", len(collection), len(collection))
         for index, (name, pc) in enumerate(zip(names, collection)):
             if pitch_name_class(name) != pc:
@@ -197,10 +210,11 @@ def check_key_reading(reading: Any, weighted: bool, where: str = "key reading", 
     return "key"
 
 
-def _check_readings(value: Any, weighted: bool, where: str, thirds: bool = False) -> list[dict[str, Any]]:
+def _check_readings(value: Any, weighted: bool, where: str, thirds: bool = False,
+                    as_said: bool = False) -> list[dict[str, Any]]:
     readings = _list(value, f"{where} readings", 1, MAX_READINGS)
     for number, reading in enumerate(readings):
-        check_key_reading(reading, weighted, f"{where} reading {number}", thirds)
+        check_key_reading(reading, weighted, f"{where} reading {number}", thirds, as_said)
     if len({_canonical(reading) for reading in readings}) != len(readings):
         raise TonalityError(f"{where} repeats a reading")
     return readings
@@ -220,14 +234,14 @@ def _check_scale(payload: dict[str, Any], where: str) -> bool:
 @_wrapped
 def check_key_sequence(claim: dict[str, Any], chord_sequence_claim: dict[str, Any] | None = None,
                        section_count: int | None = None, version: str = "1") -> list[dict[str, Any]]:
-    """Check an `archive.claim/key_sequence` version 1 or 2 claim: keys over a
+    """Check an `archive.claim/key_sequence` version 1, 2 or 3 claim: keys over a
     Work or a document, in written order, with no times. Its subject is a
     `work`, a `document`, or both. Regions range over the entries of a pinned
     `chord_sequence` or the sections of a pinned `form` claim (ADR 0083) by
     `first` and `last` index; with neither pinned they are in order only.
     Pass the pinned chord sequence claim, or the form's number of sections,
     to bound the indices. Version 2 also allows a reading of a tonic and its
-    third alone (ADR 0140). Returns the regions; raises TonalityError."""
+    third alone (ADR 0140), and version 3 a reading as it was said (ADR 0144). Returns the regions; raises TonalityError."""
     where = "key sequence"
     record = _closed(claim, {"payload", "refs"}, {"revision_id", "agent"}, where)
     by_role = _refs_by_role(record["refs"], KEY_SEQUENCE_ROLES, where)
@@ -271,7 +285,7 @@ def check_key_sequence(claim: dict[str, Any], chord_sequence_claim: dict[str, An
             if line < previous_line:
                 raise TonalityError(f"{at} is located before the region before it")
             previous_line = line
-        _check_readings(region["readings"], weighted, at, version == "2")
+        _check_readings(region["readings"], weighted, at, version != "1", version == "3")
     return regions
 
 
@@ -282,12 +296,13 @@ def check_key_sequence(claim: dict[str, Any], chord_sequence_claim: dict[str, An
 @_wrapped
 def check_key_regions(claim: dict[str, Any], stream_claim: dict[str, Any],
                       sequence_claim: dict[str, Any] | None = None,
-                      tuning_claim: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+                      tuning_claim: dict[str, Any] | None = None, version: str = "1") -> list[dict[str, Any]]:
     """Check an `archive.claim/key_regions` version 1 claim, one asserter's
     keys over sample spans of one audio stream, with the `audio_stream`
     claim its `stream` pins and, optionally, the key sequence and tuning
     claims it pins. Returns the regions; raises TonalityError. As with chord
-    stacks, a gap between regions asserts nothing."""
+    stacks, a gap between regions asserts nothing. Version 2 (ADR 0144) allows
+    a tonic and its third alone, and a reading as it was said."""
     where = "key regions"
     record = _closed(claim, {"payload", "refs"}, {"revision_id", "agent"}, where)
     by_role = _refs_by_role(record["refs"], KEY_REGION_ROLES, where)
@@ -314,7 +329,7 @@ def check_key_regions(claim: dict[str, Any], stream_claim: dict[str, Any],
         if sequence_claim.get("revision_id", by_role["sequence"][0]["revision_id"]) \
                 != by_role["sequence"][0]["revision_id"]:
             raise TonalityError(f"{where} was given a key sequence other than the one it pins")
-        placed = check_key_sequence(sequence_claim)
+        placed = check_key_sequence(sequence_claim, version="1" if version == "1" else "3")
     regions = _list(payload["regions"], f"{where} regions", 1, MAX_REGIONS)
     previous_end, held = 0, False
     for index, region in enumerate(regions):
@@ -330,7 +345,7 @@ def check_key_regions(claim: dict[str, Any], stream_claim: dict[str, Any],
         held = held or region.get("end") == "held"
         if "locator" in region:
             _check_locator(region["locator"], has_document, {"bar"}, at)
-        _check_readings(region["readings"], weighted, at)
+        _check_readings(region["readings"], weighted, at, version == "2", version == "2")
     if held != ("hold_rule" in payload):
         raise TonalityError(f"{where} states a hold_rule exactly when a region's end is held")
     if held:
@@ -447,11 +462,19 @@ def _heptatonic(collection: list[int], first: int) -> dict[int, str] | None:
     return None if best is None else best[1]
 
 
+def _spells(names: list[str], collection: list[int]) -> bool:
+    """Whether a spelling names each class of its collection. It does in
+    every reading but one kept as it was said (ADR 0144)."""
+    return len(names) == len(collection) and all(
+        PITCH_NAME.fullmatch(name) and pitch_name_class(name) == pc for name, pc in zip(names, collection))
+
+
 def key_pitch_names(reading: dict[str, Any] | None) -> tuple[str, ...]:
     """The name of each pitch class 0 to 11 under a checked key reading: the
     view rule by which spelling follows the asserted key.
 
-    1. The reading's own `spelling` names its collection's classes.
+    1. The reading's own `spelling` names its collection's classes, where it
+       does name each of them.
     2. Otherwise a collection of seven classes takes one letter per class,
        ascending from the tonic (or from its lowest class), with the fewest
        accidentals, then the fewest on the tonic, then flats over sharps.
@@ -464,10 +487,11 @@ def key_pitch_names(reading: dict[str, Any] | None) -> tuple[str, ...]:
         return PITCH_NAMES
     collection = list(reading["collection"])
     members: dict[int, str] | None = None
-    if "spelling" in reading:
+    if "spelling" in reading and _spells(reading["spelling"], collection):
         members = dict(zip(collection, reading["spelling"]))
     elif len(collection) == 7:
-        members = _heptatonic(collection, reading.get("tonic", collection[0]))
+        tonic = reading.get("tonic")
+        members = _heptatonic(collection, tonic if tonic in collection else collection[0])
     if members is None:
         return PITCH_NAMES
     flats = any(ACCIDENTALS[n[1:]] < 0 for n in members.values())

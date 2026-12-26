@@ -1,14 +1,14 @@
 {-# LANGUAGE OverloadedStrings #-}
 
 -- | The profile rules specification 0.0.10 adds (D-18), as Door parses them
--- when a bundle loads, and the names of those 0.0.11 adds (D-19).
+-- when a bundle loads, and the names of the rules it leaves to readers (D-25).
 --
 -- Every rule here is closed and root-only, names distinct fields, and is
 -- refused when unknown or malformed. The evaluators parse a rule through the
 -- same functions, so a rule that loads is the rule that is enforced.
 module Archive.Door.RuleSyntax
   ( releaseRuleNames
-  , release011RuleNames
+  , readerRuleNames
   , release012RuleNames
   , captureStartRule
   , operatorAgentRule
@@ -23,11 +23,8 @@ module Archive.Door.RuleSyntax
   , containedSpansRule
   , distinctValuesRule
   , fileNamesRule
-  , SpellingsRule (..)
-  , spellingsRule
   , WhenPinnedRule (..)
   , whenPinnedRule
-  , writtenBarsRule
   , TargetFormRule (..)
   , targetFormRule
   , PinnedSubjects (..)
@@ -43,7 +40,6 @@ module Archive.Door.RuleSyntax
   , supersessionRule
   , asserterOnlyRule
   , roleRule
-  , formStructureRule
   , adoptionRule
   , tracklistPositionsRule
   , tracklistEntryRule
@@ -56,7 +52,6 @@ module Archive.Door.RuleSyntax
 import Archive.Door.RuleJson
 import Archive.Door.SpanRules (containedSpansRule)
 import Archive.Door.BeyondCircle (beyondCircleRule)
-import Archive.Door.PlacedItems (passListsRule, placedItemsRule)
 import Data.Aeson (Value (..))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
@@ -65,7 +60,7 @@ import Data.List (nub)
 import Data.Text (Text)
 import Data.Text qualified as Text
 
--- | Every rule name the release adds, in D-18's order.
+-- | Every rule name 0.0.10 adds that Door enforces, in D-18's order.
 releaseRuleNames :: [Text]
 releaseRuleNames = map fst parsers <> ["x-archive-when-pinned"]
 
@@ -78,8 +73,6 @@ parsers =
   , ("x-archive-contained-spans", () <$$ containedSpansRule)
   , ("x-archive-distinct-values", () <$$ distinctValuesRule)
   , ("x-archive-file-names", () <$$ fileNamesRule)
-  , ("x-archive-spellings", () <$$ spellingsRule)
-  , ("x-archive-written-bars", () <$$ writtenBarsRule)
   , ("x-archive-target-form", () <$$ targetFormRule)
   , ("x-archive-pinned-subjects", () <$$ pinnedSubjectsRule)
   , ("x-archive-target-values", () <$$ targetValuesRule)
@@ -93,7 +86,6 @@ parsers =
   , ("x-archive-asserter-only", () <$$ asserterOnlyRule)
   , ("x-archive-judged-scope", () <$$ roleRule "judged scope rule")
   , ("x-archive-mark-about", () <$$ roleRule "mark about rule")
-  , ("x-archive-form-structure", () <$$ formStructureRule)
   , ("x-archive-adoption", () <$$ adoptionRule)
   , ("x-archive-tracklist-positions", () <$$ tracklistPositionsRule)
   , ("x-archive-tracklist-entry", () <$$ tracklistEntryRule)
@@ -105,18 +97,25 @@ parsers =
   where
     (<$$) unit parse value = unit <$ parse value
 
--- | Every rule name specification 0.0.11 adds (D-19). Its parsers live with
--- their evaluators in "Archive.Door.PlacedItems".
-release011RuleNames :: [Text]
-release011RuleNames = map fst parsers011
-
-parsers011 :: [(Text, Value -> Either Text ())]
-parsers011 =
-  [ ("x-archive-placed-items", \value -> () <$ placedItemsRule value)
-  , ("x-archive-pass-lists", \value -> () <$ passListsRule value)
+-- | The rules that judge music (D-25): whether a chord's notes agree, whether
+-- beats add up to a bar, how a form repeats, what a note's name sounds, and
+-- which words share a note. Bundles installed before 0.0.15 declare them, and
+-- their bytes never change, so a bundle naming one still loads. Door neither
+-- reads nor enforces it: a claim that breaks one is admitted, and whoever
+-- reads the claim checks it.
+readerRuleNames :: [Text]
+readerRuleNames =
+  [ "x-archive-pitch-stacks"
+  , "x-archive-bar-beats"
+  , "x-archive-metric-modulations"
+  , "x-archive-spellings"
+  , "x-archive-written-bars"
+  , "x-archive-form-structure"
+  , "x-archive-placed-items"
+  , "x-archive-pass-lists"
   ]
 
--- | Parse every 0.0.10 and 0.0.11 rule at a schema's root. @nested@ checks
+-- | Parse every rule of 0.0.10 and later at a schema's root. @nested@ checks
 -- the schema each of @x-archive-when-pinned@'s maps makes, the root without
 -- the rule and with the map's rules (the caller owns the earlier rules'
 -- parsers); its results for the two maps come back with the rule's role, so
@@ -127,7 +126,7 @@ validateReleaseRules
   :: (Text -> e) -> (KeyMap.KeyMap Value -> Either e a) -> KeyMap.KeyMap Value -> Either e (Maybe (Text, a, a))
 validateReleaseRules refuse nested schema = do
   first refuse $ mapM_ (\(name, parse) -> maybe (Right ()) parse (KeyMap.lookup (Key.fromText name) schema))
-    (parsers <> parsers011 <> [("x-archive-capture-start", captureStartRule), ("x-archive-operator-agent", operatorAgentRule)])
+    (parsers <> [("x-archive-capture-start", captureStartRule), ("x-archive-operator-agent", operatorAgentRule)])
   case KeyMap.lookup "x-archive-when-pinned" schema of
     Nothing -> Right Nothing
     Just value -> do
@@ -204,18 +203,6 @@ fileNamesRule value = do
   textsField label "fields" fields
   where label = "file names rule"
 
-data SpellingsRule = SpellingsRule
-  { spellingsPath :: [Text], spellingsClasses :: Text, spellingsNames :: Text }
-
-spellingsRule :: Value -> Either Text SpellingsRule
-spellingsRule value = do
-  fields <- ruleObject label value
-  exactKeys label ["payload", "classes", "names"] fields
-  rule <- SpellingsRule <$> pathField label "payload" fields <*> textField label "classes" fields
-    <*> textField label "names" fields
-  if spellingsClasses rule == spellingsNames rule then Left (label <> " must name two fields") else Right rule
-  where label = "spellings rule"
-
 -- | @x-archive-when-pinned@: two maps of earlier rules, chosen by whether
 -- the record pins a reference in @role@.
 data WhenPinnedRule = WhenPinnedRule
@@ -234,12 +221,6 @@ whenPinnedRule value = do
     rules name fields = case KeyMap.lookup name fields of
       Just (Object map') | not (KeyMap.null map') -> Right map'
       _ -> Left (label <> " " <> Key.toText name <> " must be a non-empty map of rules")
-
-writtenBarsRule :: Value -> Either Text NamedFields
-writtenBarsRule = namedFields "written bars rule" ["layers", "bars", "modulations"]
-
-formStructureRule :: Value -> Either Text NamedFields
-formStructureRule = namedFields "form structure rule" ["sections", "repeats", "jumps"]
 
 tracklistPositionsRule :: Value -> Either Text NamedFields
 tracklistPositionsRule = namedFields "tracklist positions rule" ["media", "tracks", "position", "partial"]

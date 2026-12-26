@@ -1,6 +1,6 @@
 # Archive Specification
 
-Version: 0.0.14
+Version: 0.0.15
 Status: draft
 
 This is the contract an archive is governed by. It is copied into every archive
@@ -2472,8 +2472,9 @@ object's number of properties). Each applies only to an object instance.
 earlier bundle's meaning changes. The release adds the rules below. Each is
 closed and root-only, names distinct fields, and an unknown or malformed rule
 MUST be refused when the bundle loads. A Door that installs a bundle declaring
-a rule it does not enforce MUST refuse every record citing that bundle, and a
-generic schema success MUST NOT bypass a rule. A "timed form" means a record
+a rule it does not enforce MUST refuse every record citing that bundle, unless
+it is one of the reader rules D-25 lists, and a generic schema success MUST NOT
+bypass a rule Door enforces. A "timed form" means a record
 that pins a reference in the rule's role; "the active operator" is the person
 D-13 names.
 
@@ -2721,7 +2722,8 @@ not one.
 **Profile rules.** The release adds two rules, which are closed and
 root-only, name distinct fields, and are refused when unknown or malformed,
 as D-18's are; a Door that installs a bundle declaring one it does not
-enforce MUST refuse every record citing that bundle. It also widens one.
+enforce MUST refuse every record citing that bundle. It also widens one. Since
+0.0.15 all three are reader rules (D-25).
 
 - `x-archive-placed-items` names `lines`, `words`, `syllables`, and
   `items`: across the payload, in document order, the integers in each
@@ -2936,3 +2938,77 @@ note to follow where several start together, `highest` when absent.
 Two grooves of one part both stand, and no projection chooses between them.
 The member contracts of D-18 include both contracts. Melody spans version 1,
 timed lyrics version 1, and lead sheets still pin notes version 1 only.
+
+### D-25. Music is a reader's to judge (0.0.15, ADR 0144)
+
+Specification 0.0.15 adds `archive.claim/key_sequence` version 3,
+`archive.claim/key_regions` version 2, `archive.claim/form` version 3,
+`archive.claim/form_spans` version 3, and `archive.claim/meter_layers` version
+4 beside every 0.0.14 contract with its exact bytes. The core context and
+layout are unchanged; adoption is additive under D-15. Earlier versions keep
+their meaning. An asserter that needs none of these additions MAY write either.
+
+**Admission checks form, never music.** A claim is well formed when its
+fields, types, and sizes are its contract's, its references pin what they may
+pin, its spans are in order and inside the stream, and an index into a Claim it
+pins falls inside it where a rule that stays Door's says so. Whether what it
+says makes sense as music is not a reason to refuse it: a claim once refused is
+lost, and one admitted can be judged again by a better reader.
+
+**Reader rules.** These profile rules, which earlier bundles declare, are a
+reader's to check and not Door's:
+
+- `x-archive-pitch-stacks`, `x-archive-bar-beats`, and
+  `x-archive-metric-modulations` (D-17);
+- `x-archive-spellings`, `x-archive-written-bars`, and
+  `x-archive-form-structure` (D-18);
+- `x-archive-placed-items` and `x-archive-pass-lists` (D-19).
+
+This changes what D-17, D-18 and D-19 say of them, for every bundle that
+declares one, whenever it was installed. Door MUST know these names, so that a bundle
+declaring one loads; it MUST NOT refuse a bundle or a record by one, and need
+not read its value. Every other rule stays Door's. What each rule states is
+unchanged and is still true of a claim that keeps it: an asserter MUST keep it,
+and a reader MUST check it, MUST NOT serve a claim that breaks it as what it
+says, and MUST NOT let such a claim keep it from reading the others, as D-24
+states. A claim admitted before 0.0.15 keeps these rules, because Door refused
+the ones that did not.
+
+The JSON Schemas of earlier versions also limit some words and numbers for a
+musical reason. Those bytes never change, so the versions below replace them.
+
+**Key sequence version 3 and key regions version 2** hold a key reading as its
+asserter said it. A `mode` MAY stand over any `collection`, and without a
+`tonic`; a `tonic` MAY lie outside the `collection`; `third` is text of 1 to
+100 characters; and `spelling` is 1 to 12 names of 1 to 20 characters. Key
+regions version 2 also has the tonic and third reading of D-23. A pitch class
+is still an integer from 0 to 11. A reader MUST show such a reading as it is,
+MUST NOT correct one part of it by another, and names notes by its own rule
+where the `spelling` does not name each class of the `collection`.
+
+**Form version 3** is version 2 where a section's `kind`, and a jump's `kind`
+and `then`, are text of the asserter's own, `times` MAY be 1, and a repeat MAY
+have one ending. A jump MAY carry any of its fields. Reader: the repeats and
+endings can be followed, as D-18 and D-19 state, and so can a jump whose
+`kind` and `then` are words those sections define. A reader that meets a jump
+in other words shows the form and MUST say that the order played is unknown,
+never guess one.
+
+**Form spans version 3** is version 2 where a span's `kind` is text of the
+asserter's own.
+
+**Meter layers version 4** is version 3 with these changes. A numerator, a
+denominator, and a note value's `denominator` are integers from 1 to 1024; a
+note value has at most 8 `dots`; a bar has at most 1024 groups and 1024
+beats; a layer's `role` is text of the asserter's own, and a `felt` layer
+needs no `written` one; and a tempo's `bpm` is decimal text of at most 9
+digits before the point and 9 after. Reader: a grouping adds up to its
+numerator, a bar's beats start on its downbeat and rise within it, and a
+modulation joins two adjacent bars and moves something, as earlier versions
+state.
+
+**What they pin.** Where one of these versions could pin an earlier version of
+any of the five, it MAY also pin the new one. Lead sheets, melodies,
+underlays, grooves, and chord stacks still pin only the versions they did. The
+member contracts of D-18 include the new versions of key sequence, key
+regions, form, and form spans.

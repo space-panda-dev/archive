@@ -447,5 +447,27 @@ class Jams(unittest.TestCase):
         self.assertIsNone(annotation["data"][0]["confidence"])
 
 
+class AsSaid(unittest.TestCase):
+    """A key reading kept as its asserter said it (ADR 0144)."""
+
+    def test_its_parts_need_not_agree(self):
+        for reading, form in (({"tonic": 9, "mode": "minor", "collection": [0, 2, 4, 7, 9]}, "key"),
+                              ({"tonic": 1, "collection": [0, 4, 7]}, "key"),
+                              ({"mode": "major", "collection": [0, 4, 7]}, "key"),
+                              ({"tonic": 1, "third": "neutral"}, "third")):
+            with self.subTest(reading=reading):
+                self.assertEqual(check_key_reading(reading, False, thirds=True, as_said=True), form)
+                with self.assertRaises(TonalityError):
+                    check_key_reading(reading, False, thirds=True)
+
+    def test_notes_are_named_whatever_was_said(self):
+        major = [0, 2, 4, 5, 7, 9, 11]
+        plain = key_pitch_names({"tonic": 0, "collection": major})
+        # A spelling that does not name each note is not used to name any.
+        for spelling in (["H"], ["D", "D", "E", "F", "G", "A", "B"]):
+            self.assertEqual(key_pitch_names({"tonic": 0, "collection": major, "spelling": spelling}), plain)
+        self.assertEqual(key_pitch_names({"tonic": 1, "collection": major}), plain)
+
+
 if __name__ == "__main__":
     unittest.main()

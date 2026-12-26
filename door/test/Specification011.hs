@@ -3,7 +3,7 @@
 -- | Checks of the specification 0.0.11 bundles in Door's own evaluator
 -- (D-19, ADRs 0113 and 0116): the catalog adds exactly the seven contract
 -- versions; every bundle loads; every profile rule the release adds is
--- declared by some bundle and refused when malformed; and the JSON Schema and
+-- declared by some bundle and left to a reader (D-25); and the JSON Schema and
 -- record rules of each new version accept and refuse the shapes the ADRs
 -- state: a sketch, an underlay, an open repeat, a span's passes, a lead
 -- sheet's underlay, a written bar's directions, and an iReal export.
@@ -15,7 +15,7 @@ import Archive.Door.Catalog (loadContractCatalog)
 import Archive.Door.Contracts (validateContractBundle, validateContractInstance)
 import Archive.Door.Json (decodeUnique)
 import Archive.Door.RecordRules (exportKey)
-import Archive.Door.RuleSyntax (release011RuleNames, releaseRuleNames)
+import Archive.Door.RuleSyntax (readerRuleNames)
 import qualified Data.Aeson.Key as Key
 import Data.Aeson (Value (..), (.=))
 import qualified Data.Aeson as Aeson
@@ -63,9 +63,7 @@ specification011Checks = do
         Object bundle | Just (Object root) <- KeyMap.lookup "schema" bundle ->
           validateContractBundle name version zeroDigest (Object (KeyMap.insert "schema" (Object (change root)) bundle))
         _ -> Left "the bundle is not in the catalog"
-      malformedRules =
-        [ (identifier <> " " <> name, loadWith identifier version (adjust spoil (Key.fromText name)))
-        | entry@(identifier, version, _) <- added, name <- declared release011RuleNames (schemaOf entry) ]
+      added011 = ["x-archive-pass-lists", "x-archive-placed-items"] :: [Text]
   pure $
     [ ("the 0.0.11 catalog adds exactly ADR 0113's six contract versions and ADR 0116's export 2 to 0.0.10's and keeps every 0.0.10 entry",
         sort [(identifier, version) | (identifier, version, _) <- added]
@@ -74,20 +72,11 @@ specification011Checks = do
           && all (`elem` current) previous, show added)
     , ("every 0.0.11 bundle loads by its digest",
         not (null loads) && all (isRight . snd) loads, show [entry | (entry, Left _) <- loads])
-    , ("every rule 0.0.11 adds is declared by an added bundle, and no 0.0.10 bundle declares one",
-        Set.fromList release011RuleNames == Set.fromList (concatMap (declared release011RuleNames . schemaOf) added)
-          && not (any (not . null . declared release011RuleNames . schemaOf) previous), show release011RuleNames)
-    , ("0.0.11 adds no rule name 0.0.10 already has",
-        not (any (`elem` releaseRuleNames) release011RuleNames), "")
-    , ("every declared 0.0.11 rule with an unknown key added is refused when its bundle loads",
-        not (null malformedRules) && all (\(_, result) -> isLeft result) malformedRules,
-        show [name | (name, Right _) <- malformedRules])
-    , ("a pass lists rule naming no path is refused when the bundle loads",
-        isLeft (loadWith "archive.claim/underlay" "1" (KeyMap.insert "x-archive-pass-lists"
-          (Aeson.object ["paths" .= ([] :: [Value])]))), "")
-    , ("a placed items rule naming one field twice is refused when the bundle loads",
-        isLeft (loadWith "archive.claim/underlay" "1" (KeyMap.insert "x-archive-placed-items"
-          (Aeson.object ["lines" .= ("lines" :: Text), "words" .= ("lines" :: Text), "syllables" .= ("syllables" :: Text), "items" .= ("items" :: Text)]))), "")
+    , ("both rules 0.0.11 adds are a reader's, and no 0.0.10 bundle declares one",
+        all (`elem` readerRuleNames) added011 && Set.fromList added011 == Set.fromList (concatMap (declared added011 . schemaOf) added)
+          && not (any (not . null . declared added011 . schemaOf) previous), show readerRuleNames)
+    , ("a reader rule's value never stops its bundle loading",
+        isRight (loadWith "archive.claim/underlay" "1" (KeyMap.insert "x-archive-pass-lists" (Bool True))), "")
     , ("the underlay bundle loads as released (anchor)",
         isRight (loadWith "archive.claim/underlay" "1" id), "")
     ]
@@ -98,15 +87,6 @@ specification011Checks = do
     <> leadSheetChecks accepts refuses
     <> directionChecks accepts refuses
     <> exportChecks accepts refuses
-
--- | A rule with an unknown key.
-spoil :: Value -> Value
-spoil (Object fields) = Object (KeyMap.insert "unknown" (String "x") fields)
-spoil (Array items) = Array (fmap spoil items)
-spoil value = value
-
-adjust :: (Value -> Value) -> Key.Key -> KeyMap.KeyMap Value -> KeyMap.KeyMap Value
-adjust change key fields = maybe fields (\value -> KeyMap.insert key (change value) fields) (KeyMap.lookup key fields)
 
 zeroDigest :: Text
 zeroDigest = "sha256:" <> Text.replicate 64 "0"
@@ -171,12 +151,12 @@ underlayChecks accepts refuses =
       (instanceOf (oneLine "{\"word\":1,\"items\":[0],\"syllables\":[{\"syllable\":1,\"start_char\":0,\"end_char\":3,\"items\":[1]}]}") plain)
   , refuses "items name melody indices, never a fraction" "archive.claim/underlay" "1"
       (instanceOf (oneLine "{\"word\":1,\"items\":[0.5]}") plain)
-  , refuses "two words never share a note" "archive.claim/underlay" "1"
+  , accepts "words that share a note are a reader's to judge" "archive.claim/underlay" "1"
       (instanceOf (oneLine "{\"word\":1,\"items\":[0,1]},{\"word\":2,\"items\":[1]}") plain)
-  , refuses "words never cross notes across lines" "archive.claim/underlay" "1"
+  , accepts "words that cross notes across lines are a reader's to judge" "archive.claim/underlay" "1"
       (instanceOf ("{\"lines\":[{\"line\":1,\"words\":[{\"word\":1,\"items\":[4]}]},"
         <> "{\"line\":2,\"words\":[{\"word\":1,\"items\":[3]}]}]}") plain)
-  , refuses "a melisma's items strictly increase" "archive.claim/underlay" "1"
+  , accepts "a melisma whose items go back is a reader's to judge" "archive.claim/underlay" "1"
       (instanceOf (oneLine "{\"word\":1,\"items\":[2,1]}") plain)
   , refuses "lines strictly increase" "archive.claim/underlay" "1"
       (instanceOf ("{\"lines\":[{\"line\":2,\"words\":[{\"word\":1,\"items\":[0]}]},"
@@ -192,9 +172,9 @@ underlayChecks accepts refuses =
       (instanceOf (verse ",\"passes\":{\"repeat\":0,\"passes\":[1,3,\"last\"]}") withForm)
   , accepts "an underlay may name the last pass alone" "archive.claim/underlay" "1"
       (instanceOf (verse ",\"passes\":{\"repeat\":0,\"passes\":[\"last\"]}") withForm)
-  , refuses "last comes only at the end of the passes" "archive.claim/underlay" "1"
+  , accepts "last before the end of the passes is a reader's to judge" "archive.claim/underlay" "1"
       (instanceOf (verse ",\"passes\":{\"repeat\":0,\"passes\":[\"last\",2]}") withForm)
-  , refuses "passes are distinct and ascending" "archive.claim/underlay" "1"
+  , accepts "passes out of order are a reader's to judge" "archive.claim/underlay" "1"
       (instanceOf (verse ",\"passes\":{\"repeat\":0,\"passes\":[2,1]}") withForm)
   , refuses "a pass is a positive number" "archive.claim/underlay" "1"
       (instanceOf (verse ",\"passes\":{\"repeat\":0,\"passes\":[0]}") withForm)
@@ -219,19 +199,19 @@ formChecks accepts refuses =
       (form (repeat' "\"instruction\":\"vamp until cue\""))
   , accepts "an open repeat may number its first passes beside the default and the last" "archive.claim/form" "2"
       (form (repeat' "\"endings\":[{\"first\":2,\"last\":2,\"passes\":[1]},{\"first\":3,\"last\":3},{\"first\":4,\"last\":4,\"passes\":[\"last\"]}]"))
-  , refuses "an open repeat has exactly one default ending" "archive.claim/form" "2"
+  , accepts "an open repeat with two default endings is a reader's to judge" "archive.claim/form" "2"
       (form (repeat' "\"endings\":[{\"first\":2,\"last\":2},{\"first\":3,\"last\":3},{\"first\":4,\"last\":4,\"passes\":[\"last\"]}]"))
-  , refuses "an open repeat has a last-time ending" "archive.claim/form" "2"
+  , accepts "an open repeat with no last-time ending is a reader's to judge" "archive.claim/form" "2"
       (form (repeat' "\"endings\":[{\"first\":3,\"last\":3},{\"first\":4,\"last\":4,\"passes\":[1]}]"))
-  , refuses "an open repeat's numbered endings name distinct passes" "archive.claim/form" "2"
+  , accepts "an open repeat naming a pass twice is a reader's to judge" "archive.claim/form" "2"
       (form "{\"first\":0,\"last\":4,\"endings\":[{\"first\":1,\"last\":1,\"passes\":[1]},{\"first\":2,\"last\":2,\"passes\":[1]},{\"first\":3,\"last\":3},{\"first\":4,\"last\":4,\"passes\":[\"last\"]}]}")
   , refuses "a last-time ending names no numbers" "archive.claim/form" "2"
       (form (repeat' "\"endings\":[{\"first\":3,\"last\":3},{\"first\":4,\"last\":4,\"passes\":[2,\"last\"]}]"))
   , accepts "a fixed repeat keeps version 1's endings and may carry an instruction" "archive.claim/form" "2"
       (form (repeat' "\"times\":2,\"instruction\":\"2x\",\"endings\":[{\"first\":3,\"last\":3,\"passes\":[1]},{\"first\":4,\"last\":4,\"passes\":[2]}]"))
-  , refuses "a fixed repeat has no default ending" "archive.claim/form" "2"
+  , accepts "a fixed repeat with a default ending is a reader's to judge" "archive.claim/form" "2"
       (form (repeat' "\"times\":2,\"endings\":[{\"first\":3,\"last\":3,\"passes\":[1]},{\"first\":4,\"last\":4}]"))
-  , refuses "a fixed repeat has no last-time ending" "archive.claim/form" "2"
+  , accepts "a fixed repeat with a last-time ending is a reader's to judge" "archive.claim/form" "2"
       (form (repeat' "\"times\":2,\"endings\":[{\"first\":3,\"last\":3,\"passes\":[1]},{\"first\":4,\"last\":4,\"passes\":[\"last\"]}]"))
   , refuses "an instruction is at most 200 characters" "archive.claim/form" "2"
       (form (repeat' ("\"instruction\":\"" <> replicate 201 'a' <> "\"")))

@@ -10,6 +10,9 @@ record the real Door admitted into the published fixture archive
 beside the fixture's records read back from `archive export`. Every case
 states the expected verdict, so the two cannot agree by both being wrong, and
 each list has accepted and refused cases, so agreement is not vacuous.
+
+Door does not judge music (ADR 0144), so a third verdict, READER, is a claim
+Door admits and World reads as a claim it cannot serve.
 """
 
 from __future__ import annotations
@@ -32,6 +35,9 @@ from world.world import UNREAD, ProjectionError, build_projection
 ROOT = Path(__file__).resolve().parents[2]
 BY = "pkg:generic/archive-door-agreement-test@0"
 TROMBONE = "https://musicbrainz.org/instrument/f6100277-c7b8-4c8d-aa26-d8cd014b6761"
+
+# Door admits it, because its form is right; World sets it aside (D-25).
+READER = "a reader's to judge"
 
 Change = Callable[[dict[str, Any], "Agreement"], None]
 
@@ -114,8 +120,8 @@ def unweighted(p: dict[str, Any]) -> None:
             item.pop("weight", None)
 
 
-# (base fixture key, what changes, whether both must admit it)
-CHORDS: list[tuple[str, str, Change, bool]] = [
+# (base fixture key, what changes, whether both must admit it, or READER)
+CHORDS: list[tuple[str, str, Change, bool | str]] = [
     ("chords", "the machine's chord stacks as admitted", keep, True),
     ("chords-chart", "the chart's chord stacks as admitted", keep, True),
     ("chords", "no weight scale and no weights", payload(unweighted), True),
@@ -138,20 +144,20 @@ CHORDS: list[tuple[str, str, Change, bool]] = [
     ("chords", "a reading without its weight", delete_in(reading(1, 1), "weight"), False),
     ("chords", "a weight that is not decimal text", set_in(reading(1, 1), "weight", "0,3"), False),
     ("chords", "an uncertain class that is a tone", set_in(reading(1, 0), "uncertain",
-                                                         [{"pitch_classes": [4, 8], "present": "exactly_one"}]), False),
+                                                         [{"pitch_classes": [4, 8], "present": "exactly_one"}]), READER),
     ("chords", "an uncertain class that is the bass", set_in(reading(1, 0), "uncertain",
-                                                           [{"pitch_classes": [8, 9], "present": "exactly_one"}]), False),
+                                                           [{"pitch_classes": [8, 9], "present": "exactly_one"}]), READER),
     ("chords", "exactly one of one class", set_in(reading(1, 0), "uncertain",
                                                  [{"pitch_classes": [7], "present": "exactly_one"}]), False),
     ("chords", "uncertain groups out of order", set_in(reading(1, 0), "uncertain",
                                                      [{"pitch_classes": [8], "present": "maybe"},
-                                                      {"pitch_classes": [7], "present": "maybe"}]), False),
+                                                      {"pitch_classes": [7], "present": "maybe"}]), READER),
     ("chords", "a class in two uncertain groups", set_in(reading(1, 0), "uncertain",
                                                         [{"pitch_classes": [7], "present": "maybe"},
-                                                         {"pitch_classes": [7, 8], "present": "exactly_one"}]), False),
-    ("chords", "a voicing whose lowest note is not the bass", set_in(reading(1, 0), "voicing", [61, 64, 69]), False),
-    ("chords", "a voicing missing a tone", set_in(reading(1, 0), "voicing", [57, 61]), False),
-    ("chords", "a voicing with a note outside the stack", set_in(reading(1, 0), "voicing", [57, 61, 64, 70]), False),
+                                                         {"pitch_classes": [7, 8], "present": "exactly_one"}]), READER),
+    ("chords", "a voicing whose lowest note is not the bass", set_in(reading(1, 0), "voicing", [61, 64, 69]), READER),
+    ("chords", "a voicing missing a tone", set_in(reading(1, 0), "voicing", [57, 61]), READER),
+    ("chords", "a voicing with a note outside the stack", set_in(reading(1, 0), "voicing", [57, 61, 64, 70]), READER),
     ("chords", "a voicing sounding an uncertain class", set_in(reading(1, 0), "voicing", [57, 61, 64, 67]), True),
     ("chords", "a voicing out of order", set_in(reading(1, 0), "voicing", [57, 64, 61]), False),
     ("chords", "no chord that is false", set_in(reading(0, 0), "no_chord", False), False),
@@ -204,33 +210,33 @@ CHORDS: list[tuple[str, str, Change, bool]] = [
     ("chords-correction", "an alignment without a document or sequence", set_in(whole, "alignment", {"method": "manual"}), False),
 ]
 
-METER: list[tuple[str, str, Change, bool]] = [
+METER: list[tuple[str, str, Change, bool | str]] = [
     ("meter-chart", "the chart's meter as admitted", keep, True),
     ("meter-beats", "the tracked beats as admitted", keep, True),
     ("meter-chart", "no modulations", delete_in(whole, "modulations"), True),
     ("meter-chart", "an empty list of modulations", set_in(whole, "modulations", []), True),
     ("meter-chart", "a link that still states a ratio", set_in(link(0), "ratio", [2, 3]), False),
     ("meter-chart", "an equation of a note value with itself", set_in(link(0), "after", {"denominator": 4}), True),
-    ("meter-chart", "a regrouping whose pulse does not move", set_in(link(1), "pulse_after", {"denominator": 4}), False),
+    ("meter-chart", "a regrouping whose pulse does not move", set_in(link(1), "pulse_after", {"denominator": 4}), READER),
     ("meter-chart", "a regrouping to the eighth",
      set_in(link(1), "pulse_after", {"denominator": 8, "dots": 0}), True),
     ("meter-chart", "an equation with a regrouping's fields", set_in(link(0), "kind", "regrouping"), False),
     ("meter-chart", "a link of another kind", set_in(link(0), "kind", "modulation"), False),
     ("meter-chart", "a modulation of the first bar", set_in(link(0), "bar", 0), False),
-    ("meter-chart", "a modulation past the last bar", set_in(link(0), "bar", 2), False),
-    ("meter-chart", "a modulation of a layer that does not exist", set_in(link(1), "layer", 2), False),
-    ("meter-chart", "a modulation joining bars that do not touch", set_in(bar(0, 0), "end_sample", 1999), False),
+    ("meter-chart", "a modulation past the last bar", set_in(link(0), "bar", 2), READER),
+    ("meter-chart", "a modulation of a layer that does not exist", set_in(link(1), "layer", 2), READER),
+    ("meter-chart", "a modulation joining bars that do not touch", set_in(bar(0, 0), "end_sample", 1999), READER),
     ("meter-chart", "two modulations of one bar", payload(lambda p: p["modulations"].append(
-        copy.deepcopy(p["modulations"][0]))), False),
-    ("meter-chart", "modulations out of order", payload(lambda p: p["modulations"].reverse()), False),
+        copy.deepcopy(p["modulations"][0]))), READER),
+    ("meter-chart", "modulations out of order", payload(lambda p: p["modulations"].reverse()), READER),
     ("meter-chart", "three dots", set_in(lambda p: p["modulations"][0]["after"], "dots", 3), False),
-    ("meter-chart", "a grouping that does not add up", set_in(bar(0, 1), "grouping", [3, 2]), False),
+    ("meter-chart", "a grouping that does not add up", set_in(bar(0, 1), "grouping", [3, 2]), READER),
     ("meter-chart", "a grouping of 2+2+2 with three beats",
      both(set_in(bar(0, 1), "grouping", [2, 2, 2]), set_in(bar(0, 1), "beats", [2000, 2600, 3300])), True),
-    ("meter-chart", "too few beats", set_in(bar(0, 0), "beats", [0, 500, 1000]), False),
-    ("meter-chart", "a first beat after the downbeat", set_in(bar(0, 0), "beats", [1, 500, 1000, 1500]), False),
-    ("meter-chart", "beats that fall back", set_in(bar(0, 0), "beats", [0, 1000, 500, 1500]), False),
-    ("meter-chart", "a beat at the bar's end", set_in(bar(0, 1), "beats", [2000, 4000]), False),
+    ("meter-chart", "too few beats", set_in(bar(0, 0), "beats", [0, 500, 1000]), READER),
+    ("meter-chart", "a first beat after the downbeat", set_in(bar(0, 0), "beats", [1, 500, 1000, 1500]), READER),
+    ("meter-chart", "beats that fall back", set_in(bar(0, 0), "beats", [0, 1000, 500, 1500]), READER),
+    ("meter-chart", "a beat at the bar's end", set_in(bar(0, 1), "beats", [2000, 4000]), READER),
     ("meter-chart", "a denominator of 6", set_in(bar(0, 0), "denominator", 6), False),
     ("meter-chart", "a numerator of 65", set_in(bar(1, 0), "numerator", 65), False),
     ("meter-chart", "overlapping bars in one layer", set_in(bar(0, 1), "start_sample", 1900), False),
@@ -249,7 +255,7 @@ METER: list[tuple[str, str, Change, bool]] = [
     ("meter-chart", "a beat-only layer beside the bars", payload(lambda p: p["layers"].append(
         {"role": "felt", "beats": [0, 1333, 2667], "downbeats": [0]})), True),
     ("meter-chart", "a link of a beat-only layer", both(payload(lambda p: p["layers"].insert(0, {"beats": [0, 2000]})),
-                                                        set_in(link(1), "layer", 2)), False),
+                                                        set_in(link(1), "layer", 2)), READER),
     ("meter-beats", "a layer with both bars and beats", set_in(lambda p: p["layers"][0], "bars",
         [{"start_sample": 0, "end_sample": 4000, "numerator": 4, "denominator": 4}]), False),
     ("meter-beats", "beats out of order", set_in(lambda p: p["layers"][0], "beats", [0, 2000, 1000, 3000]), False),
@@ -269,7 +275,7 @@ METER: list[tuple[str, str, Change, bool]] = [
      set_in(lambda p: p["layers"][0], "role", "felt"), False),
 ]
 
-SEQUENCES: list[tuple[str, str, Change, bool]] = [
+SEQUENCES: list[tuple[str, str, Change, bool | str]] = [
     ("sequence", "the chart's sequence as admitted", keep, True),
     ("sequence", "a sequence about the Work alone",
      both(drop_role("document"), delete_in(whole, "document_url"),
@@ -306,7 +312,37 @@ SEQUENCES: list[tuple[str, str, Change, bool]] = [
     ("sequence", "tones out of order", set_in(lambda p: p["entries"][0]["readings"][0], "tones", [7, 4]), False),
     ("sequence", "a weight without a scale", set_in(lambda p: p["entries"][0]["readings"][0], "weight", "1"), False),
 ]
-CREDITS: list[tuple[str, str, Change, bool]] = [
+# Specification 0.0.15's versions: what the asserter said, in their own words.
+SAID: list[tuple[str, str, Change, bool | str]] = [
+    *[(key, f"{key} as admitted", keep, True) for key in (
+        "form-said", "meter-said", "key-said", "form-spans-said", "key-regions-said")],
+    ("key-said", "a tonic outside its notes", set_in(lambda p: p["regions"][0]["readings"][0], "tonic", 1), True),
+    ("key-said", "a mode without a tonic", delete_in(lambda p: p["regions"][0]["readings"][0], "tonic"), True),
+    ("key-said", "a spelling that sounds other notes",
+     set_in(lambda p: p["regions"][0]["readings"][0], "spelling", ["H", "Fes"]), True),
+    ("key-said", "a pitch class of 12", set_in(lambda p: p["regions"][0]["readings"][0], "tonic", 12), False),
+    ("key-said", "a third beside other notes", set_in(lambda p: p["regions"][0]["readings"][0], "third", "minor"), False),
+    ("key-said", "regions out of order", payload(lambda p: p["regions"].reverse()), False),
+    ("key-regions-said", "minor over a pentatonic",
+     set_in(lambda p: p["regions"][0], "readings", [{"tonic": 9, "mode": "minor", "collection": [0, 2, 4, 7, 9]}]), True),
+    ("key-regions-said", "a region past the stream", set_in(lambda p: p["regions"][0], "end_sample", 4001), False),
+    ("form-said", "a jump in the usual words", set_in(whole, "jumps", [{"after": 1, "kind": "da_capo", "then": "end"}]), True),
+    ("form-said", "a jump in the usual words to nowhere", set_in(whole, "jumps", [{"after": 9, "kind": "da_capo", "then": "end"}]), READER),
+    ("form-said", "a section with an empty kind", set_in(lambda p: p["sections"][0], "kind", ""), False),
+    ("form-said", "a repeat past the last section", set_in(lambda p: p["repeats"][0], "last", 2), False),
+    ("form-said", "one ending for its only pass",
+     set_in(whole, "repeats", [{"first": 0, "last": 1, "times": 1, "endings": [{"first": 1, "last": 1, "passes": [1]}]}]), True),
+    ("form-said", "a pass with no ending",
+     set_in(whole, "repeats", [{"first": 0, "last": 1, "times": 2, "endings": [{"first": 1, "last": 1, "passes": [1]}]}]), READER),
+    ("form-spans-said", "a span of no named kind", delete_in(lambda p: p["spans"][0], "kind"), True),
+    ("form-spans-said", "a span past the stream", set_in(lambda p: p["spans"][0], "end_sample", 4001), False),
+    ("meter-said", "a felt layer alone", set_in(lambda p: p["layers"][0], "role", "felt"), True),
+    ("meter-said", "a grouping that does not add up", set_in(bar(0, 0), "grouping", [3, 3]), READER),
+    ("meter-said", "a bar of nothing", set_in(bar(0, 0), "numerator", 0), False),
+    ("meter-said", "a tempo in words", set_in(lambda p: bar(0, 0)(p)["directions"][0]["tempo"], "bpm", "fast"), False),
+]
+
+CREDITS: list[tuple[str, str, Change, bool | str]] = [
     *[(key, f"{key} as admitted", keep, True) for key in (
         "contribution-work", "contribution-release", "contribution-recording", "contribution-span",
         "contribution-channel", "contribution-place", "contribution-detected", "membership", "membership-ended")],
@@ -448,17 +484,20 @@ class Agreement(unittest.TestCase):
             return False, quad.object.value      # set aside, not projected (ADR 0142)
         return True, ""
 
-    def agree(self, cases: list[tuple[str, str, Change, bool]]) -> None:
+    def agree(self, cases: list[tuple[str, str, Change, bool | str]]) -> None:
         verdicts = {case[3] for case in cases}
-        self.assertEqual(verdicts, {True, False}, "a case list needs accepted and refused cases")
+        self.assertLessEqual({True, False}, verdicts, "a case list needs accepted and refused cases")
         for key, label, change, admitted in cases:
             with self.subTest(base=key, case=label):
                 record = copy.deepcopy(self.record(key))
                 change(record, self)
                 door, door_reason = self.door_admits(record)
                 world, world_reason = self.world_admits(record)
-                self.assertEqual(door, admitted, f"Door: {door_reason}")
-                self.assertEqual(world, admitted, f"World: {world_reason}")
+                self.assertEqual(door, admitted is not False, f"Door: {door_reason}")
+                self.assertEqual(world, admitted is True, f"World: {world_reason}")
+
+    def test_what_was_said_in_its_own_words(self):
+        self.agree(SAID)
 
     def test_chord_stacks(self):
         self.agree(CHORDS)

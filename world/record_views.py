@@ -41,14 +41,13 @@ VIEW = "archive.view/"
 OPERATOR_INITIALIZATION = ("archive.transition/operator_initialization", "1")
 JUDGMENT = {("archive.assessment/judgment", "1"), ("archive.assessment/judgment", "2")}
 FORM = ("archive.claim/form", "1")
-FORMS = {FORM, ("archive.claim/form", "2")}            # played order version 2 reads both (ADR 0113)
+FORMS = set(form.FORM_CHECKS)                          # played order version 2 reads every one (ADR 0113)
 METER = {("archive.claim/meter_layers", "1"), ("archive.claim/meter_layers", "2")}
-METERS = METER | {("archive.claim/meter_layers", "3")}
+METERS = METER | {form.METER_LAYERS_V3, form.METER_LAYERS_V4}
 MELODY_SPANS = ("archive.claim/melody_spans", "1")
 NOTES = ("archive.claim/notes", "1")
 TIMED_LYRICS = ("archive.claim/timed_lyrics", "1")
-METER_TIMED = {("archive.claim/meter_layers", "1"), ("archive.claim/meter_layers", "2"),
-               ("archive.claim/meter_layers", "3")}
+METER_TIMED = METERS
 RHYTHM = "2"        # the written rhythm and bass line views' version, and their rule's (`notes.RHYTHM_RULES`)
 APPROVALS = {("archive.transition/publication_approval", "1"), ("archive.transition/publication_approval", "2")}
 LEAD_SHEETS = {("archive.claim/lead_sheet", "1"), ("archive.claim/lead_sheet", "2")}
@@ -286,7 +285,7 @@ def _sections(world: list[dict[str, Any]], subject: dict[str, Any], version: str
     further passes (ADR 0113)."""
     claim = _record(world, subject["form"], {FORM} if version == "1" else FORMS, "a form")
     try:
-        (form.check_form_v2 if _contract(claim) == ("archive.claim/form", "2") else form.check_form)(_view(claim))
+        form.FORM_CHECKS[_contract(claim)](_view(claim))
         order = form.form_order(claim["payload"], marked=True)
     except ValueError as error:
         raise _fail(error) from None

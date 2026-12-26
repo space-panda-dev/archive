@@ -11,7 +11,8 @@ verdict, and each contract's cases include accepted and refused ones, so the
 two cannot agree by both being wrong or by both refusing everything.
 
 The cases aim at D-18's profile rules, which Door evaluates in its own
-modules and World in its own code. The cross-claim checks D-18 leaves to
+modules and World in its own code. A case marked READER breaks a rule that is
+only World's since D-25: Door admits it, and World does not serve it. The cross-claim checks D-18 leaves to
 World (a section or entry index within a pinned form or sequence, a placed
 bar's time signature, a tune fitting its meter, a melody span within its
 notes range) are not compared here: Door does not refuse them.
@@ -33,6 +34,7 @@ from typing import Any, Callable
 from world import catalogue, circle, documents, exports, form, harmony, judgments, lead_sheets, notes, tonality
 from world.tests import test_door_agreement as agreement
 from world.tests.test_door_agreement import (
+    READER,
     BY,
     ROOT,
     _canonical,
@@ -85,7 +87,7 @@ def carried_by(key: str) -> Change:
     return change
 
 
-Case = tuple[str, str, Change, bool]
+Case = tuple[str, str, Change, bool | str]
 
 HARMONY: list[Case] = [
     ("chords-v2", "chord stacks version 2 as admitted, with a bass-only reading and a stem", keep, True),
@@ -102,32 +104,32 @@ HARMONY: list[Case] = [
 
 METER: list[Case] = [
     ("meter-written", "the written meter as admitted", keep, True),
-    ("meter-written", "a grouping that does not add up", set_in(at("layers", 0, "bars", 4), "grouping", [3, 2]), False),
-    ("meter-written", "a section that goes back", set_in(at("layers", 0, "bars", 2), "section", 0), False),
+    ("meter-written", "a grouping that does not add up", set_in(at("layers", 0, "bars", 4), "grouping", [3, 2]), READER),
+    ("meter-written", "a section that goes back", set_in(at("layers", 0, "bars", 2), "section", 0), READER),
     ("meter-written", "a bar in the same section as the one before", set_in(at("layers", 0, "bars", 2), "section", 1), True),
     ("meter-written", "an entry held over a bar line and listed again", set_in(at("layers", 0, "bars", 1, "chords", 0), "entry", 0), True),
     ("meter-written", "an entry before the previous bar's",
      both(set_in(at("layers", 0, "bars", 0, "chords", 0), "entry", 1),
-          set_in(at("layers", 0, "bars", 1, "chords", 0), "entry", 0)), False),
+          set_in(at("layers", 0, "bars", 1, "chords", 0), "entry", 0)), READER),
     ("meter-written", "a chord at the bar's end",
-     set_in(at("layers", 0, "bars", 1, "chords", 1), "at", {"count": 4, "unit": 4}), False),
+     set_in(at("layers", 0, "bars", 1, "chords", 1), "at", {"count": 4, "unit": 4}), READER),
     ("meter-written", "a chord at the same offset as the one before",
-     set_in(at("layers", 0, "bars", 1, "chords", 1), "at", {"count": 0, "unit": 4}), False),
+     set_in(at("layers", 0, "bars", 1, "chords", 1), "at", {"count": 0, "unit": 4}), READER),
     ("meter-written", "a triplet offset", set_in(at("layers", 0, "bars", 1, "chords", 1), "at", {"count": 1, "unit": 12}), True),
     ("meter-written", "a modulation of the first bar", set_in(at("modulations", 0), "bar", 0), False),
-    ("meter-written", "a modulation past the last bar", set_in(at("modulations", 0), "bar", 5), False),
-    ("meter-written", "a modulation of a layer that does not exist", set_in(at("modulations", 0), "layer", 1), False),
+    ("meter-written", "a modulation past the last bar", set_in(at("modulations", 0), "bar", 5), READER),
+    ("meter-written", "a modulation of a layer that does not exist", set_in(at("modulations", 0), "layer", 1), READER),
     ("meter-written", "a regrouping whose pulse does not move",
      set_in(whole, "modulations", [{"layer": 0, "bar": 4, "kind": "regrouping",
-                                    "pulse_before": {"denominator": 4}, "pulse_after": {"denominator": 4, "dots": 0}}]), False),
+                                    "pulse_before": {"denominator": 4}, "pulse_after": {"denominator": 4, "dots": 0}}]), READER),
     ("meter-written", "two modulations out of order",
      set_in(whole, "modulations", [{"layer": 0, "bar": 4, "kind": "equation", "before": {"denominator": 4},
                                     "after": {"denominator": 8}},
                                    {"layer": 0, "bar": 2, "kind": "equation", "before": {"denominator": 4},
-                                    "after": {"denominator": 8}}]), False),
+                                    "after": {"denominator": 8}}]), READER),
     ("meter-written", "a document bar that goes back",
      both(pin("document", "chart"), set_in(at("layers", 0, "bars", 0), "locator", {"bar": 2}),
-          set_in(at("layers", 0, "bars", 1), "locator", {"bar": 1})), False),
+          set_in(at("layers", 0, "bars", 1), "locator", {"bar": 1})), READER),
     ("meter-placed", "the placed meter as admitted", keep, True),
     ("meter-placed", "a placed bar past the stream", set_in(at("layers", 0, "bars", 1), "end_sample", 4001), False),
     ("meter-placed", "placed bars that overlap", set_in(at("layers", 0, "bars", 1), "start_sample", 1999), False),
@@ -137,22 +139,22 @@ METER: list[Case] = [
 
 FORM: list[Case] = [
     ("form", "the form as admitted", keep, True),
-    ("form", "sections located by line and by bar", set_in(at("sections", 2), "locator", {"bar": 3}), False),
-    ("form", "a section located before the one before it", set_in(at("sections", 2), "locator", {"line": 1}), False),
-    ("form", "endings that give pass 1 twice", set_in(at("repeats", 0, "endings", 1), "passes", [1]), False),
-    ("form", "endings with a gap", set_in(at("repeats", 0, "endings", 0), "last", 1), False),
+    ("form", "sections located by line and by bar", set_in(at("sections", 2), "locator", {"bar": 3}), READER),
+    ("form", "a section located before the one before it", set_in(at("sections", 2), "locator", {"line": 1}), READER),
+    ("form", "endings that give pass 1 twice", set_in(at("repeats", 0, "endings", 1), "passes", [1]), READER),
+    ("form", "endings with a gap", set_in(at("repeats", 0, "endings", 0), "last", 1), READER),
     ("form", "an ending with no body before it",
-     set_in(at("repeats", 0), "endings", [{"first": 1, "last": 2, "passes": [1]}, {"first": 3, "last": 3, "passes": [2]}]), False),
-    ("form", "a coda inside the repeat", set_in(at("jumps", 0), "coda", 2), False),
+     set_in(at("repeats", 0), "endings", [{"first": 1, "last": 2, "passes": [1]}, {"first": 3, "last": 3, "passes": [2]}]), READER),
+    ("form", "a coda inside the repeat", set_in(at("jumps", 0), "coda", 2), READER),
     ("form", "a da capo to the end", set_in(at("jumps", 0), "then", "end"), False),
     ("form", "a da capo to the end, without coda fields",
      set_in(whole, "jumps", [{"after": 3, "kind": "da_capo", "then": "end"}]), True),
     ("form", "a dal segno landing inside the repeat",
-     set_in(whole, "jumps", [{"after": 3, "kind": "dal_segno", "to": 2, "then": "end"}]), False),
+     set_in(whole, "jumps", [{"after": 3, "kind": "dal_segno", "to": 2, "then": "end"}]), READER),
     ("form", "a dal segno to the repeat's first section",
      set_in(whole, "jumps", [{"after": 3, "kind": "dal_segno", "to": 1, "then": "end"}]), True),
     ("form", "jumps out of written order",
-     set_in(whole, "jumps", [{"after": 3, "kind": "da_capo", "then": "end"}, {"after": 0, "kind": "da_capo", "then": "end"}]), False),
+     set_in(whole, "jumps", [{"after": 3, "kind": "da_capo", "then": "end"}, {"after": 0, "kind": "da_capo", "then": "end"}]), READER),
     ("form-spans", "the form spans as admitted", keep, True),
     ("form-spans", "form spans that overlap", set_in(at("spans", 1), "start_sample", 999), False),
 ]
@@ -160,18 +162,18 @@ FORM: list[Case] = [
 KEYS: list[Case] = [
     ("key-sequence", "the key sequence as admitted", keep, True),
     ("key-sequence", "a spelling that does not sound its class",
-     set_in(at("regions", 0, "readings", 0), "spelling", ["C#", "D", "E", "F", "G", "A", "B"]), False),
+     set_in(at("regions", 0, "readings", 0), "spelling", ["C#", "D", "E", "F", "G", "A", "B"]), READER),
     ("key-sequence", "an enharmonic spelling",
      set_in(at("regions", 0, "readings", 0), "spelling", ["B#", "D", "Fb", "E#", "G", "A", "Cb"]), True),
     ("key-sequence", "a spelling one name short",
-     set_in(at("regions", 0, "readings", 0), "spelling", ["C", "D", "E", "F", "G", "A"]), False),
+     set_in(at("regions", 0, "readings", 0), "spelling", ["C", "D", "E", "F", "G", "A"]), READER),
     ("key-sequence", "a region that ends before it starts", set_in(at("regions", 0), "first", 2), False),
     ("key-sequence", "regions that overlap", set_in(at("regions", 1), "first", 1), False),
     ("key-sequence", "a sequence derived from and correcting one revision",
      both(pin("derived_from", "sequence"), pin("corrects", "key-sequence")), True),
     ("key-regions", "the key regions as admitted", keep, True),
     ("key-regions", "a spelling that does not sound its class",
-     set_in(at("regions", 0, "readings", 0), "spelling", ["C", "D", "E", "F", "G", "A", "Bb"]), False),
+     set_in(at("regions", 0, "readings", 0), "spelling", ["C", "D", "E", "F", "G", "A", "Bb"]), READER),
     ("key-regions", "regions that overlap", set_in(at("regions", 1), "start_sample", 1999), False),
     ("key-regions", "a region past the stream", set_in(at("regions", 1), "end_sample", 4001), False),
     ("tuning", "the tuning as admitted", keep, True),
@@ -603,9 +605,9 @@ class Agreement010(unittest.TestCase):
                 record = copy.deepcopy(self.record(key))
                 change(record, self)
                 door, door_reason = self.door_transitions(record)
-                self.assertEqual(door, admitted, f"Door: {door_reason}")
+                self.assertEqual(door, admitted is not False, f"Door: {door_reason}")
                 world, world_reason = self.world_transitions(record)
-                self.assertEqual(world, admitted, f"World: {world_reason}")
+                self.assertEqual(world, admitted is True, f"World: {world_reason}")
 
     def agree(self, cases: list[Case], world_too: bool = True) -> None:
         for key, label, change, admitted in cases:
@@ -613,10 +615,10 @@ class Agreement010(unittest.TestCase):
                 record = copy.deepcopy(self.record(key))
                 change(record, self)
                 door, door_reason = self.door_admits(record)
-                self.assertEqual(door, admitted, f"Door: {door_reason}")
+                self.assertEqual(door, admitted is not False, f"Door: {door_reason}")
                 if world_too:
                     world, world_reason = self.world_admits(record)
-                    self.assertEqual(world, admitted, f"World: {world_reason}")
+                    self.assertEqual(world, admitted is True, f"World: {world_reason}")
 
     def test_harmony_version_2(self):
         self.agree(HARMONY)
@@ -660,7 +662,7 @@ class Agreement010(unittest.TestCase):
                             ("notes", NOTES), ("catalogue", CATALOGUE), ("bandmates", BANDMATES),
                             ("exports", EXPORTS), ("Door only", DOOR_ONLY)):
             with self.subTest(cases=name):
-                self.assertEqual({case[3] for case in cases}, {True, False})
+                self.assertLessEqual({True, False}, {case[3] for case in cases})
 
     def test_every_new_contract_is_covered(self):
         # Enumerate the release's additions rather than naming them here.

@@ -20,6 +20,7 @@ data-files:
   , spec/0.0.12/context.jsonld
   , spec/0.0.13/context.jsonld
   , spec/0.0.14/context.jsonld
+  , spec/0.0.15/context.jsonld
   , spec/0.0.1/contracts.json
   , spec/0.0.2/contracts.json
   , spec/0.0.3/contracts.json
@@ -34,6 +35,7 @@ data-files:
   , spec/0.0.12/contracts.json
   , spec/0.0.13/contracts.json
   , spec/0.0.14/contracts.json
+  , spec/0.0.15/contracts.json
   , spec/contracts/*.json
 
 library
@@ -82,7 +84,6 @@ library
     , Archive.Door.Contracts.Profile
     , Archive.Door.Contracts.Profile.Arrays
     , Archive.Door.Contracts.Profile.Error
-    , Archive.Door.Contracts.Profile.Music
     , Archive.Door.Contracts.Profile.Paths
     , Archive.Door.Contracts.Profile.Payload
     , Archive.Door.Contracts.Profile.PinnedTargets
@@ -105,17 +106,14 @@ library
     , Archive.Door.Reach
     , Archive.Door.SharingGate
     , Archive.Door.SpanRules
-    , Archive.Door.FormStructure
     , Archive.Door.JudgedScope
     , Archive.Door.PinnedRules
-    , Archive.Door.PlacedItems
     , Archive.Door.RecordRules
     , Archive.Door.ReleaseAdmission
     , Archive.Door.RuleJson
     , Archive.Door.RuleRecords
     , Archive.Door.RuleSyntax
     , Archive.Door.WhenPinned
-    , Archive.Door.WrittenBars
     , Archive.Door.Proposal
     , Archive.Door.ProposalContracts
     , Archive.Door.ProposalProblem

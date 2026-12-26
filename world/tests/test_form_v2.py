@@ -14,11 +14,13 @@ from world.form import (
     FORM_SPANS_V2,
     FORM_V2,
     METER_LAYERS_V3,
+    FormError,
     bar_order,
     check_form,
     check_form_spans,
     check_form_spans_v2,
     check_form_v2,
+    check_form_v3,
     check_meter_layers_v2,
     check_meter_layers_v3,
     departures,
@@ -363,6 +365,28 @@ class MeterV3Test(unittest.TestCase):
             check_meter_layers_v3(claim)  # bars going back need no form to refuse
         with self.assertRaises(HarmonyError):
             check_meter_layers_v3({**claim, "refs": refs()})
+
+
+class OwnWords(unittest.TestCase):
+    """Form version 3 (ADR 0144)."""
+
+    def claim(self, **payload):
+        ref = {"role": "work", "id": "urn:uuid:00000000-0000-4000-8000-000000000001", "revision_id": "sha256:" + "0" * 64}
+        return {"payload": {"sections": [{"label": "T", "kind": "turnaround"}, {"label": "A"}], **payload}, "refs": [ref]}
+
+    def test_a_jump_in_unknown_words_is_read_and_gives_no_order(self):
+        claim = self.claim(jumps=[{"after": 1, "kind": "back to the top", "then": "on cue"}])
+        self.assertEqual(len(check_form_v3(claim)), 2)
+        with self.assertRaisesRegex(FormError, "order played is not known"):
+            form_order(claim["payload"])
+
+    def test_the_usual_words_are_followed(self):
+        claim = self.claim(jumps=[{"after": 1, "kind": "da_capo", "then": "end"}],
+                           repeats=[{"first": 0, "last": 0, "times": 1}])
+        check_form_v3(claim)
+        self.assertEqual(form_order(claim["payload"]), [0, 1, 0, 1])
+        with self.assertRaises(FormError):
+            check_form_v2(claim)
 
 
 if __name__ == "__main__":

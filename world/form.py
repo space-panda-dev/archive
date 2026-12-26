@@ -58,9 +58,9 @@ from itertools import combinations
 from typing import Any, Callable
 
 from world.harmony import (
-    DENOMINATORS,
     LAYER_ROLES,
     MAX_BARS,
+    MAX_COUNT,
     MAX_LABEL,
     MAX_LAYERS,
     MAX_REPEATS,
@@ -72,6 +72,7 @@ from world.harmony import (
     HarmonyError,
     _check_bar,
     _check_beat_layer,
+    _check_denominator,
     _check_modulation,
     _check_span_bounds,
     _check_stream,
@@ -93,6 +94,11 @@ METER_LAYERS_V2 = ("archive.claim/meter_layers", "2")
 FORM_V2 = ("archive.claim/form", "2")
 FORM_SPANS_V2 = ("archive.claim/form_spans", "2")
 METER_LAYERS_V3 = ("archive.claim/meter_layers", "3")
+# Specification 0.0.15's versions (ADR 0144): the words and numbers the
+# earlier ones limit for a musical reason are the asserter's own here.
+FORM_V3 = ("archive.claim/form", "3")
+FORM_SPANS_V3 = ("archive.claim/form_spans", "3")
+METER_LAYERS_V4 = ("archive.claim/meter_layers", "4")
 FOLDED_CHART = ("archive.view/folded_chart", "1")
 
 MAX_SECTIONS = 1000
@@ -106,6 +112,8 @@ MAX_DIRECTION = 200
 # A target tempo's `bpm` (ADR 0106): exact decimal text from 1 to 999 with at
 # most three places, one spelling for canonical JSON (no trailing zero).
 BPM = re.compile(r"[1-9][0-9]{0,2}(\.[0-9]{0,2}[1-9])?\Z")
+# Meter layers version 4's: any decimal text of the length its bundle holds.
+BPM_V4 = re.compile(r"(0|[1-9][0-9]{0,8})(\.[0-9]{1,9})?\Z")
 
 # A form spans version 2 alignment's precision, with a passage alignment's
 # meanings (ADR 0113). Unstated, a person's placement reads `approximate` and
@@ -212,10 +220,12 @@ def _check_alignment(payload: dict[str, Any], aligned: bool, where: str, precisi
             raise FormError(f"{where} alignment precision must be one of {PRECISIONS}")
 
 
-def _check_label(value: dict[str, Any], where: str) -> None:
+def _check_label(value: dict[str, Any], where: str, own_words: bool = False) -> None:
     if "label" in value:
         _text(value["label"], f"{where} label", MAX_LABEL)
-    if "kind" in value and value["kind"] not in SECTION_KINDS:
+    if own_words and "kind" in value:
+        _text(value["kind"], f"{where} kind", MAX_LABEL)
+    elif "kind" in value and value["kind"] not in SECTION_KINDS:
         raise FormError(f"{where} kind must be one of {SECTION_KINDS}")
 
 
@@ -252,8 +262,19 @@ def check_form_v2(claim: dict[str, Any]) -> list[dict[str, Any]]:
     return _check_form(claim, True)
 
 
-def _check_form(claim: dict[str, Any], v2: bool) -> list[dict[str, Any]]:
-    where = "form v2" if v2 else "form"
+def check_form_v3(claim: dict[str, Any]) -> list[dict[str, Any]]:
+    """Check an `archive.claim/form` version 3 claim (ADR 0144): version 2,
+    where a section's and a jump's `kind` and a jump's `then` are the
+    asserter's own words, and a repeat may be played once or have one ending.
+    What cannot be followed is still refused here: repeats that cross,
+    endings that leave a pass without one. A jump in words this reader does
+    not know is read and shown; only the order played cannot be worked out
+    (`form_order`). Versions 1 and 2 read as version 3."""
+    return _check_form(claim, True, True)
+
+
+def _check_form(claim: dict[str, Any], v2: bool, own_words: bool = False) -> list[dict[str, Any]]:
+    where = "form v3" if own_words else "form v2" if v2 else "form"
     record = _closed(claim, {"payload", "refs"}, {"revision_id", "agent"}, where)
     by_role = _refs_by_role(record["refs"], FORM_ROLES, where)
     payload = _closed(record["payload"], {"sections"}, {"repeats", "jumps", "document_url"}, f"{where} payload")
@@ -265,7 +286,7 @@ def _check_form(claim: dict[str, Any], v2: bool) -> list[dict[str, Any]]:
     for index, section in enumerate(sections):
         at = f"{where} section {index}"
         _closed(section, {"label"}, {"kind", "locator"}, at)
-        _check_label(section, at)
+        _check_label(section, at, own_words)
         if "locator" in section:
             if not has_document:
                 raise FormError(f"{at} has a locator but the claim pins no document")
@@ -273,14 +294,15 @@ def _check_form(claim: dict[str, Any], v2: bool) -> list[dict[str, Any]]:
             if previous is not None and (located[0] != previous[0] or located[1] < previous[1]):
                 raise FormError(f"{at} is located by another kind of locator, or before the section before it")
             previous = located
-    repeats = _check_repeats(payload.get("repeats", []), len(sections), where, v2)
-    _check_jumps(payload.get("jumps", []), len(sections), repeats, where)
+    repeats = _check_repeats(payload.get("repeats", []), len(sections), where, v2, 1 if own_words else 2)
+    _check_jumps(payload.get("jumps", []), len(sections), repeats, where, own_words)
     return sections
 
 
-def _check_repeats(value: Any, count: int, where: str, v2: bool = False) -> list[dict[str, Any]]:
+def _check_repeats(value: Any, count: int, where: str, v2: bool = False, fewest: int = 2) -> list[dict[str, Any]]:
     """Chord sequence version 1's repeat rules over sections, plus endings;
-    in version 2, open repeats and instructions."""
+    in version 2, open repeats and instructions. `fewest` is the least
+    `times` and the least endings: 2, and 1 in version 3."""
     repeats = _list(value, f"{where} repeats", 0, MAX_REPEATS)
     ranges = []
     for index, repeat in enumerate(repeats):
@@ -295,9 +317,9 @@ def _check_repeats(value: Any, count: int, where: str, v2: bool = False) -> list
             # The source's own words, verbatim; nothing parses them.
             _text(repeat["instruction"], f"{at} instruction", MAX_INSTRUCTION)
         if "times" in repeat:
-            times = _int(repeat["times"], f"{at} times", 2, MAX_PASS)
+            times = _int(repeat["times"], f"{at} times", fewest, MAX_PASS)
             if "endings" in repeat:
-                _check_endings(repeat["endings"], first, last, times, at)
+                _check_endings(repeat["endings"], first, last, times, at, fewest)
         elif "endings" in repeat:
             _check_open_endings(repeat["endings"], first, last, at)
         ranges.append((first, -last))
@@ -350,10 +372,10 @@ def _pass_numbers(value: Any, high: int, where: str) -> list[int]:
     return numbers
 
 
-def _check_endings(value: Any, first: int, last: int, times: int, where: str) -> None:
+def _check_endings(value: Any, first: int, last: int, times: int, where: str, fewest: int = 2) -> None:
     """A fixed repeat's endings tile its end; each pass of the repeat takes
     exactly one, so each names its passes."""
-    endings = _list(value, f"{where} endings", 2, MAX_ENDINGS)
+    endings = _list(value, f"{where} endings", fewest, MAX_ENDINGS)
     _tile_endings(endings, first, last, where, {"passes"})
     passes: list[int] = []
     for index, ending in enumerate(endings):
@@ -409,7 +431,11 @@ def _takes(repeat: dict[str, Any], ending: dict[str, Any], number: int) -> bool:
     return number in passes
 
 
-def _check_jumps(value: Any, count: int, repeats: list[dict[str, Any]], where: str) -> None:
+def _known_jump(jump: dict[str, Any]) -> bool:
+    return jump["kind"] in JUMP_KINDS and jump["then"] in JUMP_ENDS
+
+
+def _check_jumps(value: Any, count: int, repeats: list[dict[str, Any]], where: str, own_words: bool = False) -> None:
     """A D.C. or D.S. sign at the end of section `after`: go back to the start
     or to the segno at section `to`, then play to the end, to the end of the
     `fine` section, or to the end of `coda_from` and on from the `coda`."""
@@ -417,6 +443,15 @@ def _check_jumps(value: Any, count: int, repeats: list[dict[str, Any]], where: s
     afters = []
     for index, jump in enumerate(jumps):
         at = f"{where} jump {index}"
+        if own_words:
+            _closed(jump, {"after", "kind", "then"}, {"to", "fine", "coda_from", "coda", "repeats_on_return"}, at)
+            for key in ("kind", "then"):
+                _text(jump[key], f"{at} {key}", MAX_LABEL)
+            if not _known_jump(jump):
+                for key in {"after", "to", "fine", "coda_from", "coda"} & set(jump):
+                    _int(jump[key], f"{at} {key}", 0, count - 1)
+                afters.append(jump["after"])
+                continue
         if not isinstance(jump, dict) or jump.get("kind") not in JUMP_KINDS or jump.get("then") not in JUMP_ENDS:
             raise FormError(f"{at} kind must be one of {JUMP_KINDS} and then one of {JUMP_ENDS}")
         required = {"after", "kind", "then"} | ({"to"} if jump["kind"] == "dal_segno" else set())
@@ -508,11 +543,15 @@ def form_order(payload: dict[str, Any], *, marked: bool = False) -> list[Any]:
     `repeats_on_return`. An open repeat (form version 2) is listed as its
     shape (see `_passes`). With `marked`, each entry is a pair (section,
     open): whether it is played in a pass marked open. A view of a checked
-    payload of form version 1 or 2, never stored."""
+    payload of a form, never stored. A version 3 jump in words this reader does
+    not know raises FormError: it gives no order rather than a guessed one."""
     sections = payload["sections"]
     repeats = payload.get("repeats", [])
     jumps = {jump["after"]: jump for jump in payload.get("jumps", [])}
     last = len(sections) - 1
+    for jump in jumps.values():
+        if not _known_jump(jump):
+            raise FormError(f"the order played is not known: a jump is {jump['kind']!r} then {jump['then']!r}")
 
     def play_from(start: int, take: bool) -> list[tuple[int, bool, bool]]:
         return _play(start, last, [r for r in repeats if r["first"] >= start], take, True)
@@ -564,9 +603,17 @@ def check_form_spans_v2(claim: dict[str, Any], stream_claim: dict[str, Any],
     return _check_form_spans(claim, stream_claim, form_claim, True)
 
 
+def check_form_spans_v3(claim: dict[str, Any], stream_claim: dict[str, Any],
+                        form_claim: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """Check an `archive.claim/form_spans` version 3 claim (ADR 0144):
+    version 2, where a span's `kind` is the asserter's own word and the
+    pinned form may be any version."""
+    return _check_form_spans(claim, stream_claim, form_claim, True, True)
+
+
 def _check_form_spans(claim: dict[str, Any], stream_claim: dict[str, Any],
-                      form_claim: dict[str, Any] | None, v2: bool) -> list[dict[str, Any]]:
-    where = "form spans v2" if v2 else "form spans"
+                      form_claim: dict[str, Any] | None, v2: bool, own_words: bool = False) -> list[dict[str, Any]]:
+    where = "form spans v3" if own_words else "form spans v2" if v2 else "form spans"
     record = _closed(claim, {"payload", "refs"}, {"revision_id", "agent"}, where)
     by_role = _refs_by_role(record["refs"], FORM_SPANS_V2_ROLES if v2 else FORM_SPANS_ROLES, where)
     rate, count = _check_stream(by_role, stream_claim, where)
@@ -579,7 +626,7 @@ def _check_form_spans(claim: dict[str, Any], stream_claim: dict[str, Any],
     sections = repeats = None
     if placed and form_claim is not None:
         _pinned(form_claim, by_role["form"][0], where, "form")
-        sections = check_form_v2(form_claim) if v2 else check_form(form_claim)
+        sections = _check_form(form_claim, v2, own_words)
         repeats = form_claim["payload"].get("repeats", [])
     previous_end = 0
     extra = {"passes", "return"} if v2 else set()
@@ -587,7 +634,7 @@ def _check_form_spans(claim: dict[str, Any], stream_claim: dict[str, Any],
         at = f"{where} span {index}"
         _closed(span, {"start_sample", "end_sample"}, {"label", "kind", "section", "locator"} | extra, at)
         _, previous_end = _check_span_bounds(span["start_sample"], span["end_sample"], previous_end, count, at)
-        _check_label(span, at)
+        _check_label(span, at, own_words)
         if "section" in span:
             if not placed:
                 raise FormError(f"{at} names a form section but the claim pins no form")
@@ -603,6 +650,11 @@ def _check_form_spans(claim: dict[str, Any], stream_claim: dict[str, Any],
                 raise FormError(f"{at} has a locator but the claim pins no document")
             _one_locator(span["locator"], {"line", "bar"}, at)
     return payload["spans"]
+
+
+FORM_CHECKS = {FORM: check_form, FORM_V2: check_form_v2, FORM_V3: check_form_v3}
+FORM_SPANS_CHECKS = {FORM_SPANS: check_form_spans, FORM_SPANS_V2: check_form_spans_v2,
+                     FORM_SPANS_V3: check_form_spans_v3}
 
 
 def enclosing(repeats: list[dict[str, Any]], section: int) -> list[int]:
@@ -732,7 +784,7 @@ def check_meter_layers_v2(claim: dict[str, Any], stream_claim: dict[str, Any] | 
     placed bar naming the bar it came from. An untimed claim is about a Work
     or a document: bars without samples, optionally in form sections and
     holding chord sequence entries. Returns the layers; raises FormError."""
-    return _check_meter(claim, stream_claim, untimed_claim, form_claim, sequence_claim, False)
+    return _check_meter(claim, stream_claim, untimed_claim, form_claim, sequence_claim, 2)
 
 
 def check_meter_layers_v3(claim: dict[str, Any], stream_claim: dict[str, Any] | None = None, *,
@@ -747,25 +799,39 @@ def check_meter_layers_v3(claim: dict[str, Any], stream_claim: dict[str, Any] | 
     version 2 payload is a version 3 payload, so either is checked here with
     version 3's rules); an untimed bar may carry `directions` (ADR 0116).
     Returns the layers; raises FormError."""
-    return _check_meter(claim, stream_claim, untimed_claim, form_claim, sequence_claim, True)
+    return _check_meter(claim, stream_claim, untimed_claim, form_claim, sequence_claim, 3)
+
+
+def check_meter_layers_v4(claim: dict[str, Any], stream_claim: dict[str, Any] | None = None, *,
+                          untimed_claim: dict[str, Any] | None = None,
+                          form_claim: dict[str, Any] | None = None,
+                          sequence_claim: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """Check an `archive.claim/meter_layers` version 4 claim (ADR 0144):
+    version 3, where a time signature may have any denominator, a layer any
+    `role`, with or without a written one beside it, and a tempo any number.
+    A grouping that does not add up to its bar, and a modulation that joins
+    nothing, are still refused here."""
+    return _check_meter(claim, stream_claim, untimed_claim, form_claim, sequence_claim, 4)
 
 
 def _check_meter(claim: dict[str, Any], stream_claim: dict[str, Any] | None,
                  untimed_claim: dict[str, Any] | None, form_claim: dict[str, Any] | None,
-                 sequence_claim: dict[str, Any] | None, v3: bool) -> list[dict[str, Any]]:
+                 sequence_claim: dict[str, Any] | None, version: int) -> list[dict[str, Any]]:
     if is_untimed_meter(claim):
-        return _check_untimed_meter(claim, form_claim, sequence_claim, v3)
+        return _check_untimed_meter(claim, form_claim, sequence_claim, version)
     if stream_claim is None:
-        raise FormError(f"meter layers {'v3' if v3 else 'v2'} pins a source, so its stream claim is needed")
-    return _check_timed_meter(claim, stream_claim, untimed_claim, v3)
+        raise FormError(f"meter layers v{version} pins a source, so its stream claim is needed")
+    return _check_timed_meter(claim, stream_claim, untimed_claim, version)
 
 
-def _check_layer_header(layer: Any, where: str) -> None:
+def _check_layer_header(layer: Any, where: str, version: int) -> None:
     if not isinstance(layer, dict):
         raise FormError(f"{where} must be an object")
     if "label" in layer:
         _text(layer["label"], f"{where} label", MAX_LABEL)
-    if "role" in layer and layer["role"] not in LAYER_ROLES:
+    if version >= 4 and "role" in layer:
+        _text(layer["role"], f"{where} role", MAX_LABEL)
+    elif "role" in layer and layer["role"] not in LAYER_ROLES:
         raise FormError(f"{where} role must be one of {LAYER_ROLES}")
 
 
@@ -776,8 +842,8 @@ def _check_roles(layers: list[dict[str, Any]], where: str) -> None:
 
 
 def _check_timed_meter(claim: dict[str, Any], stream_claim: dict[str, Any],
-                       untimed_claim: dict[str, Any] | None, v3: bool = False) -> list[dict[str, Any]]:
-    where = "meter layers v3" if v3 else "meter layers v2"
+                       untimed_claim: dict[str, Any] | None, version: int) -> list[dict[str, Any]]:
+    where = f"meter layers v{version}"
     record = _closed(claim, {"payload", "refs"}, {"revision_id", "agent"}, where)
     by_role = _refs_by_role(record["refs"], TIMED_METER_ROLES, where)
     rate, count = _check_stream(by_role, stream_claim, where)
@@ -794,15 +860,15 @@ def _check_timed_meter(claim: dict[str, Any], stream_claim: dict[str, Any],
         _pinned(untimed_claim, by_role["meter"][0], where, "meter")
         if not is_untimed_meter(untimed_claim):
             raise FormError(f"{where} places a meter claim that is not untimed")
-        written = _check_untimed_meter(untimed_claim, None, None, v3)
+        written = _check_untimed_meter(untimed_claim, None, None, version)
     layers = _list(payload["layers"], f"{where} layers", 1, MAX_LAYERS)
     for number, layer in enumerate(layers):
         at = f"{where} layer {number}"
-        _check_layer_header(layer, at)
+        _check_layer_header(layer, at, version)
         if ("bars" in layer) == ("beats" in layer):
             raise FormError(f"{at} must hold exactly one of bars or beats")
         if "beats" in layer:
-            _check_beat_layer(layer, count, at)
+            _check_beat_layer(layer, count, at, version >= 4)
             continue
         _closed(layer, {"bars"}, {"label", "role"}, at)
         previous_end = 0
@@ -811,13 +877,14 @@ def _check_timed_meter(claim: dict[str, Any], stream_claim: dict[str, Any],
             if not isinstance(bar, dict):
                 raise FormError(f"{bat} must be an object")
             plain = {key: value for key, value in bar.items() if key != "placed"}
-            previous_end = _check_bar(plain, previous_end, count, has_document, bat)
+            previous_end = _check_bar(plain, previous_end, count, has_document, bat, version >= 4)
             if "placed" in bar:
                 if not placed:
                     raise FormError(f"{bat} names a placed bar but the claim pins no meter claim")
                 _check_placed(bar, written, bat)
-    _check_roles(layers, where)
-    seen = [_check_modulation(link, layers, f"{where} modulation {index}")
+    if version < 4:
+        _check_roles(layers, where)
+    seen = [_check_modulation(link, layers, f"{where} modulation {index}", version >= 4)
             for index, link in enumerate(_list(payload.get("modulations", []), f"{where} modulations", 0, MAX_BARS))]
     if seen != sorted(set(seen)):
         raise FormError(f"{where} modulations must be distinct and in order of layer and bar")
@@ -840,8 +907,8 @@ def _check_placed(bar: dict[str, Any], written: list[dict[str, Any]] | None, whe
 
 
 def _check_untimed_meter(claim: dict[str, Any], form_claim: dict[str, Any] | None,
-                         sequence_claim: dict[str, Any] | None, v3: bool = False) -> list[dict[str, Any]]:
-    where = "untimed meter layers v3" if v3 else "untimed meter layers"
+                         sequence_claim: dict[str, Any] | None, version: int) -> list[dict[str, Any]]:
+    where = f"untimed meter layers v{version}"
     record = _closed(claim, {"payload", "refs"}, {"revision_id", "agent"}, where)
     by_role = _refs_by_role(record["refs"], UNTIMED_METER_ROLES, where)
     payload = _closed(record["payload"], {"layers"}, {"modulations", "document_url"}, f"{where} payload")
@@ -850,21 +917,21 @@ def _check_untimed_meter(claim: dict[str, Any], form_claim: dict[str, Any] | Non
     sections = entries = None
     if by_role["form"] and form_claim is not None:
         _pinned(form_claim, by_role["form"][0], where, "form")
-        sections = check_form_v2(form_claim) if v3 else check_form(form_claim)
+        sections = _check_form(form_claim, version >= 3, version >= 4)
     if by_role["sequence"] and sequence_claim is not None:
         _pinned(sequence_claim, by_role["sequence"][0], where, "sequence")
         entries = check_chord_sequence_v2(sequence_claim)
     layers = _list(payload["layers"], f"{where} layers", 1, MAX_LAYERS)
     for number, layer in enumerate(layers):
         at = f"{where} layer {number}"
-        _check_layer_header(layer, at)
+        _check_layer_header(layer, at, version)
         _closed(layer, {"bars"}, {"label", "role"}, f"{at} (an untimed layer holds bars, never beats)")
         last_section, last_entry, last_locator = 0, 0, 0
         for index, bar in enumerate(_list(layer["bars"], f"{at} bars", 1, MAX_BARS)):
             bat = f"{at} bar {index}"
             _closed(bar, {"numerator", "denominator"},
-                    {"grouping", "locator", "section", "chords"} | ({"directions"} if v3 else set()), bat)
-            length = _check_signature(bar, bat)
+                    {"grouping", "locator", "section", "chords"} | ({"directions"} if version >= 3 else set()), bat)
+            length = _check_signature(bar, bat, version >= 4)
             if "locator" in bar:
                 if not has_document:
                     raise FormError(f"{bat} has a locator but the claim pins no document")
@@ -880,8 +947,9 @@ def _check_untimed_meter(claim: dict[str, Any], form_claim: dict[str, Any] | Non
                     raise FormError(f"{bat} holds chord entries but the claim pins no sequence")
                 last_entry = _check_chords(bar["chords"], length, entries, last_entry, bat)
             if "directions" in bar:
-                check_directions(bar["directions"], f"{bat} directions")
-    _check_roles(layers, where)
+                check_directions(bar["directions"], f"{bat} directions", version >= 4)
+    if version < 4:
+        _check_roles(layers, where)
     seen = []
     for index, link in enumerate(_list(payload.get("modulations", []), f"{where} modulations", 0, MAX_BARS)):
         at = f"{where} modulation {index}"
@@ -890,26 +958,29 @@ def _check_untimed_meter(claim: dict[str, Any], form_claim: dict[str, Any] | Non
         # Untimed bars are adjacent by position: give the timed check samples that say so.
         stand_in = [{"bars": [{"start_sample": i, "end_sample": i + 1} for i in range(len(l["bars"]))]}
                     if i == layer else l for i, l in enumerate(layers)]
-        seen.append(_check_modulation(plain, stand_in, at))
+        seen.append(_check_modulation(plain, stand_in, at, version >= 4))
     if seen != sorted(set(seen)):
         raise FormError(f"{where} modulations must be distinct and in order of layer and bar")
     return layers
 
 
-def check_target_tempo(value: Any, where: str) -> dict[str, Any]:
+def check_target_tempo(value: Any, where: str, unusual: bool = False) -> dict[str, Any]:
     """A target tempo in ADR 0106's shape: `bpm`, exact decimal text from 1
     to 999 with at most three places, and an optional `beat`, the note value
     counted. An intention, never a measurement. Returns it."""
     tempo = _closed(value, {"bpm"}, {"beat"}, where)
-    if not isinstance(tempo["bpm"], str) or not BPM.match(tempo["bpm"]):
+    if unusual:
+        if not isinstance(tempo["bpm"], str) or not BPM_V4.match(tempo["bpm"]):
+            raise FormError(f"{where} bpm must be decimal text")
+    elif not isinstance(tempo["bpm"], str) or not BPM.match(tempo["bpm"]):
         raise FormError(f"{where} bpm must be decimal text from 1 to 999 with at most three places, "
                         "and no trailing zero")
     if "beat" in tempo:
-        note_value(tempo["beat"], f"{where} beat")
+        note_value(tempo["beat"], f"{where} beat", unusual)
     return tempo
 
 
-def check_directions(value: Any, where: str) -> list[dict[str, Any]]:
+def check_directions(value: Any, where: str, unusual: bool = False) -> list[dict[str, Any]]:
     """An untimed bar's written directions (ADR 0116, decision D): 1 to 8,
     each `text` (1 to 200 characters, verbatim) and an optional target
     `tempo`. A direction is never a lyric line; that is the asserter's to
@@ -920,7 +991,7 @@ def check_directions(value: Any, where: str) -> list[dict[str, Any]]:
         direction = _closed(item, {"text"}, {"tempo"}, at)
         _text(direction["text"], f"{at} text", MAX_DIRECTION)
         if "tempo" in direction:
-            check_target_tempo(direction["tempo"], f"{at} tempo")
+            check_target_tempo(direction["tempo"], f"{at} tempo", unusual)
     return directions
 
 
@@ -930,14 +1001,14 @@ def _rising(value: int, previous: int, where: str, what: str) -> int:
     return value
 
 
-def _check_signature(bar: dict[str, Any], where: str) -> Fraction:
+def _check_signature(bar: dict[str, Any], where: str, unusual: bool = False) -> Fraction:
     """A bar's numerator, denominator, and grouping, as version 1 states them.
     Returns the bar's length in whole notes."""
-    numerator = _int(bar["numerator"], f"{where} numerator", 1, 64)
-    if bar["denominator"] not in DENOMINATORS or isinstance(bar["denominator"], bool):
-        raise FormError(f"{where} denominator must be one of {DENOMINATORS}")
+    most = MAX_COUNT if unusual else 64
+    numerator = _int(bar["numerator"], f"{where} numerator", 1, most)
+    _check_denominator(bar["denominator"], where, unusual)
     if "grouping" in bar:
-        grouping = _list(bar["grouping"], f"{where} grouping", 1, 64)
+        grouping = _list(bar["grouping"], f"{where} grouping", 1, most)
         for index, group in enumerate(grouping):
             _int(group, f"{where} grouping[{index}]", 1)
         if sum(grouping) != numerator:

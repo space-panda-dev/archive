@@ -155,3 +155,4 @@ matters belong in [open-questions.md](../open-questions.md), not here.
 | [0141](0141-grooves.md) | A groove for each part of a section is a view of its notes, and a person may choose the bars |
 | [0142](0142-one-unreadable-claim.md) | One claim World cannot read is set aside, and said, and does not stop World (proposed; amends 0055 and 0059) |
 | [0143](0143-music-is-a-layer-on-top.md) | What the saved measurements say about the music is worked out in `music/`, and the relay only carries it (proposed; moves 0135 to 0138 and 0140) |
+| [0144](0144-door-does-not-judge-music.md) | Door checks a claim's form and leaves its music to a reader: eight rules leave Door, and five contracts take the asserter's own words (proposed; amends 0077, 0080, 0083, and 0113) |

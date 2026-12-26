@@ -118,7 +118,7 @@ reviewContractProfileChecks check = do
     (either (const False) (isLeft . validateCoreContextForSpecification "archive/0.0.5") priorContext)
     ExitSuccess "" ""
   (kindCode, kindOutput, kindErrors) <- dryRun
-    (replace "archive/0.0.14" "archive/0.0.4"
+    (replace "archive/0.0.15" "archive/0.0.4"
       (replace "{\"kind\":\"person\"" "{\"kind\":\"recording_session\"" (entityDraft entity)))
   check "specification 0.0.4 refuses the later recording_session kind"
     (kindCode /= ExitSuccess && "entity kind is not defined by the core context" `contains` kindErrors)
@@ -363,9 +363,9 @@ musicAndCreditProfileChecks check = do
         other -> other)
   instanceRefused "x-archive-ascending-items refuses tones out of order" chords
     (reading (withKey "tones" (decoded "[4,1]")) chordInstance)
-  instanceRefused "x-archive-pitch-stacks refuses an uncertain class that is a tone" chords
+  instanceAccepted "an uncertain class that is a tone is admitted: a reader judges it" chords
     (reading (withKey "uncertain" (decoded "[{\"pitch_classes\":[4,8],\"present\":\"exactly_one\"}]")) chordInstance)
-  instanceRefused "x-archive-pitch-stacks refuses a voicing whose lowest note is not the bass" chords
+  instanceAccepted "a voicing whose lowest note is not the bass is admitted: a reader judges it" chords
     (reading (withKey "voicing" (decoded "[61,64,69]")) chordInstance)
   instanceRefused "anyOf refuses exactly one of a single uncertain class" chords
     (reading (withKey "uncertain" (decoded "[{\"pitch_classes\":[7],\"present\":\"exactly_one\"}]")) chordInstance)
@@ -379,15 +379,15 @@ musicAndCreditProfileChecks check = do
             let layer' = Aeson.Object (KeyMap.insert "bars" (Aeson.toJSON (first : f second : rest)) layer)
             in Aeson.Object (KeyMap.insert "layers" (Aeson.toJSON (layer' : others)) p)
         other -> other)
-  instanceRefused "x-archive-bar-beats refuses a grouping that does not add up" meter
+  instanceAccepted "a grouping that does not add up is admitted: a reader judges it" meter
     (meterBar (withKey "grouping" (decoded "[3,2]")) meterInstance)
-  instanceRefused "x-archive-bar-beats refuses a beat at the bar's end" meter
+  instanceAccepted "a beat at the bar's end is admitted: a reader judges it" meter
     (meterBar (withKey "beats" (decoded "[2000,4000]")) meterInstance)
   instanceRefused "x-archive-sequential-spans with within refuses overlapping bars in one layer" meter
     (meterBar (withKey "start_sample" (decoded "1900")) meterInstance)
-  instanceRefused "x-archive-metric-modulations refuses a regrouping whose pulse does not move" meter
+  instanceAccepted "a regrouping whose pulse does not move is admitted: a reader judges it" meter
     (onPayload (withKey "modulations" (decoded "[{\"layer\":0,\"bar\":1,\"kind\":\"regrouping\",\"pulse_before\":{\"denominator\":4},\"pulse_after\":{\"denominator\":4,\"dots\":0}}]") . withoutKey "modulations") meterInstance)
-  instanceRefused "x-archive-metric-modulations refuses a link of a beat-only layer" meter
+  instanceAccepted "a link of a beat-only layer is admitted: a reader judges it" meter
     (onPayload (withKey "layers" (decoded "[{\"beats\":[0,1000]},{\"bars\":[{\"start_sample\":0,\"end_sample\":2000,\"numerator\":4,\"denominator\":4}]}]")
       . withKey "modulations" (decoded "[{\"layer\":0,\"bar\":1,\"kind\":\"equation\",\"before\":{\"denominator\":4},\"after\":{\"denominator\":8}}]")) meterInstance)
   instanceRefused "anyOf refuses a link with a ratio" meter
@@ -449,16 +449,12 @@ musicAndCreditProfileChecks check = do
     (withRule chords "x-archive-ascending-items" (withKey "paths" (decoded "[\"spans\"]")))
   refusedOnLoad "an ascending items rule repeating a path is refused" chords
     (withRule chords "x-archive-ascending-items" (withKey "paths" (decoded "[[\"spans\"],[\"spans\"]]")))
-  refusedOnLoad "a pitch stacks rule missing its voicing field is refused" chords
-    (withRule chords "x-archive-pitch-stacks" (withoutKey "voicing"))
-  refusedOnLoad "a pitch stacks rule naming one field twice is refused" chords
-    (withRule chords "x-archive-pitch-stacks" (withKey "voicing" (Aeson.String "tones")))
-  refusedOnLoad "a bar beats rule with an extra key is refused" meter
-    (withRule meter "x-archive-bar-beats" (withKey "count" (Aeson.String "beats")))
-  refusedOnLoad "a metric modulations rule missing dots is refused" meter
-    (withRule meter "x-archive-metric-modulations" (withoutKey "dots"))
-  refusedOnLoad "a metric modulations rule still naming a ratio is refused" meter
-    (withRule meter "x-archive-metric-modulations" (withKey "ratio" (Aeson.String "ratio")))
+  -- A reader rule is a name Door knows and leaves alone (D-25): its value is
+  -- a reader's to read, so no value of it stops the bundle loading.
+  instanceAccepted "a pitch stacks rule's value is not read" (withRule chords "x-archive-pitch-stacks" (const (Aeson.Bool True))) chordInstance
+  instanceAccepted "a bar beats rule's value is not read" (withRule meter "x-archive-bar-beats" (const (Aeson.Bool True))) meterInstance
+  refusedOnLoad "a rule Door does not know is still refused" chords
+    (withKey "x-archive-pitch-stack" (ruleOf "x-archive-pitch-stacks" chords) chords)
   refusedOnLoad "a subset rule comparing an array with itself is refused" meter
     (withRule meter "x-archive-subset" (withKey "of" (Aeson.String "downbeats")))
   refusedOnLoad "a target samples rule whose role pins an Artifact is refused" meter
@@ -501,7 +497,7 @@ musicAndCreditProfileChecks check = do
       && isLeft (validateCoreContextForSpecification "archive/0.0.8" context))
     ExitSuccess "" ""
   refuses "specification 0.0.8 refuses the later release kind"
-    (replace "archive/0.0.14" "archive/0.0.8" (replace "{\"kind\":\"person\"" "{\"kind\":\"release\"" (entityDraft entity)))
+    (replace "archive/0.0.15" "archive/0.0.8" (replace "{\"kind\":\"person\"" "{\"kind\":\"release\"" (entityDraft entity)))
     "entity kind is not defined by the core context"
   succeeds "specification 0.0.11 keeps the recording kind of 0.0.9"
     (replace "{\"kind\":\"person\"" "{\"kind\":\"recording\"" (entityDraft entity))
@@ -603,6 +599,7 @@ tests = fmap (testGroup "contracts") $ sequence
   , rowsOf "captureStartChecks" captureStartChecks
   , rowsOf "tonicAndThirdChecks" tonicAndThirdChecks
   , rowsOf "looseNotesChecks" looseNotesChecks
+  , rowsOf "asSaidChecks" asSaidChecks
   , rowsOf "contractCatalogChecks" contractCatalogChecks
   ]
 
@@ -644,6 +641,56 @@ tonicAndThirdChecks check = do
   judge "version 2 refuses a tonic alone" False second [tonic]
   judge "version 2 refuses a third that is a mode" False second [tonic, "third" .= ("dorian" :: Text.Text)]
   judge "version 2 refuses a third beside a mode and notes" False second (minor : dorian)
+
+-- | Specification 0.0.15's five versions (D-25, ADR 0144) hold a claim to its
+-- form. Its words and numbers are the asserter's, however odd the music.
+asSaidChecks :: Recorder -> IO ()
+asSaidChecks check = do
+  sequence' <- installedSchema "spec/contracts/sha256-73cb2eb52ac4c19e71397ef11f75a10d26f5e966b7133211f8374ddb2d385021.json"
+  regions <- installedSchema "spec/contracts/sha256-7437ad19781e428af70fea616be6d246dd0b9e1c5134cb97bd195827df9ebc44.json"
+  form <- installedSchema "spec/contracts/sha256-926a0bc2ec70507281201389fe093878b78c7d32b9e80bde6fab3b43a3a79e5c.json"
+  spans <- installedSchema "spec/contracts/sha256-2c9119616349b26f60f760fceaa85b577ca8ec3376b9d15948cffac5fc3c7dc3.json"
+  meter <- installedSchema "spec/contracts/sha256-5d9856352de6358f6de00c5594f5347c85b8b818bd7f8e7ff32f1b6458da7eaa.json"
+  let decoded = either (const Aeson.Null) id . decodeUnique . LazyByteString.pack
+      pin role = Aeson.object ["role" .= (role :: Text.Text), "id" .= Text.pack entity, "revision_id" .= Text.pack zeroDigest]
+      judge label expected schema roles payload =
+        let found = validateContractInstance schema (Aeson.object ["payload" .= decoded payload, "refs" .= map pin roles])
+        in check label ((found == Right ()) == expected) ExitSuccess (show found) ""
+      key label expected reading = judge label expected sequence' ["work"] ("{\"regions\":[{\"readings\":[" <> reading <> "]}]}")
+      heard label expected reading = judge label expected regions ["source", "stream"]
+        ("{\"sample_rate\":8000,\"regions\":[{\"start_sample\":0,\"end_sample\":10,\"readings\":[" <> reading <> "]}]}")
+      sections label expected = judge label expected form ["work"]
+      timed label expected layers = judge label expected meter ["source", "stream"] ("{\"sample_rate\":8000,\"layers\":[" <> layers <> "]}")
+      written label expected layers = judge label expected meter ["work"] ("{\"layers\":[" <> layers <> "]}")
+  key "key sequence 3 admits minor over a pentatonic" True "{\"tonic\":9,\"mode\":\"minor\",\"collection\":[0,2,4,7,9]}"
+  key "key sequence 3 admits a tonic outside its notes" True "{\"tonic\":1,\"collection\":[0,4,7]}"
+  key "key sequence 3 admits a neutral third" True "{\"tonic\":1,\"third\":\"neutral\"}"
+  key "key sequence 3 admits a spelling that sounds other notes" True "{\"collection\":[0,4],\"spelling\":[\"H\",\"Fes\"]}"
+  key "key sequence 3 refuses a pitch class that is not one" False "{\"tonic\":12,\"collection\":[0,4,7]}"
+  key "key sequence 3 refuses an unknown field" False "{\"tonic\":1,\"third\":\"major\",\"colour\":\"blue\"}"
+  heard "key regions 2 admits a tonic and its third" True "{\"tonic\":11,\"third\":\"minor\"}"
+  heard "key regions 2 admits a mode over other notes" True "{\"tonic\":0,\"mode\":\"dorian\",\"collection\":[0,4,7]}"
+  heard "key regions 2 refuses an empty reading" False "{}"
+  sections "form 3 admits any kind of section" True "{\"sections\":[{\"label\":\"T\",\"kind\":\"turnaround\"}]}"
+  sections "form 3 admits a jump in other words" True
+    "{\"sections\":[{\"label\":\"A\"}],\"jumps\":[{\"after\":0,\"kind\":\"back to the top\",\"then\":\"on cue\"}]}"
+  sections "form 3 admits a repeat played once" True "{\"sections\":[{\"label\":\"A\"}],\"repeats\":[{\"first\":0,\"last\":0,\"times\":1}]}"
+  sections "form 3 refuses a repeat past the last section" False
+    "{\"sections\":[{\"label\":\"A\"}],\"repeats\":[{\"first\":0,\"last\":4,\"times\":2}]}"
+  sections "form 3 refuses no sections" False "{\"sections\":[]}"
+  judge "form spans 3 admits any kind of section" True spans ["source", "stream"]
+    "{\"sample_rate\":8000,\"spans\":[{\"start_sample\":0,\"end_sample\":10,\"label\":\"T\",\"kind\":\"turnaround\"}]}"
+  judge "form spans 3 refuses a span that ends before it starts" False spans ["source", "stream"]
+    "{\"sample_rate\":8000,\"spans\":[{\"start_sample\":10,\"end_sample\":10,\"label\":\"T\"}]}"
+  timed "meter layers 4 admits a bar of 4/3" True "{\"bars\":[{\"start_sample\":0,\"end_sample\":10,\"numerator\":4,\"denominator\":3}]}"
+  timed "meter layers 4 leaves a grouping that does not add up to a reader" True
+    "{\"bars\":[{\"start_sample\":0,\"end_sample\":10,\"numerator\":4,\"denominator\":4,\"grouping\":[3,2]}]}"
+  timed "meter layers 4 admits a felt layer alone" True "{\"role\":\"felt\",\"beats\":[0,5]}"
+  timed "meter layers 4 refuses beats that go back" False "{\"beats\":[5,0]}"
+  written "meter layers 4 admits any role and tempo" True
+    "{\"role\":\"clave\",\"bars\":[{\"numerator\":7,\"denominator\":12,\"directions\":[{\"text\":\"Still\",\"tempo\":{\"bpm\":\"0.5\"}}]}]}"
+  written "meter layers 4 refuses a tempo that is not a number" False
+    "{\"bars\":[{\"numerator\":4,\"denominator\":4,\"directions\":[{\"text\":\"Fast\",\"tempo\":{\"bpm\":\"fast\"}}]}]}"
 
 -- | Notes version 2 and the groove (D-24, ADR 0141) are held to their form.
 -- What is musical is World's to check, so each of these is admitted.

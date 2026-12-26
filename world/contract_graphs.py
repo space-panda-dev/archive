@@ -57,15 +57,20 @@ JUDGMENT_2 = ("archive.assessment/judgment", "2")
 FORM_2 = form.FORM_V2
 FORM_SPANS_2 = form.FORM_SPANS_V2
 METER_LAYERS_3 = form.METER_LAYERS_V3
+# Specification 0.0.15's (ADR 0144).
+FORM_3 = form.FORM_V3
+FORM_SPANS_3 = form.FORM_SPANS_V3
+METER_LAYERS_4 = form.METER_LAYERS_V4
 MELODY_2 = notes.MELODY_V2
 UNDERLAY = notes.UNDERLAY
 LEAD_SHEET_2 = lead_sheets.LEAD_SHEET_V2
 # Specification 0.0.14's (ADR 0141).
 NOTES_2 = notes.NOTES_V2
 GROOVE = notes.GROOVE
-SECOND_VERSIONS = frozenset({CHORD_STACKS_2, CHORD_SEQUENCE_2, METER_LAYERS_2, JUDGMENT_2, METER_LAYERS_3})
-# Meter layers version 3 is version 2's payload: one set of projection rules.
-METER_LAYERS = (METER_LAYERS_2, METER_LAYERS_3)
+SECOND_VERSIONS = frozenset({CHORD_STACKS_2, CHORD_SEQUENCE_2, METER_LAYERS_2, JUDGMENT_2, METER_LAYERS_3,
+                             METER_LAYERS_4})
+# Meter layers versions 3 and 4 have version 2's shape: one set of projection rules.
+METER_LAYERS = (METER_LAYERS_2, METER_LAYERS_3, METER_LAYERS_4)
 
 
 class ContractGraphError(ValueError):
@@ -297,7 +302,7 @@ def _with_operator(check: Callable[..., Any], contract: tuple[str, str]) -> Call
                                          _operator(lookups, contract))
 
 
-# Every contract specification 0.0.10, 0.0.11, 0.0.13 or 0.0.14 adds, and how World re-checks it. The
+# Every contract specification 0.0.10, 0.0.11, 0.0.13, 0.0.14 or 0.0.15 adds, and how World re-checks it. The
 # conformance tests enumerate the catalogs against this table, so a contract
 # a release adds cannot be projected unchecked.
 RECHECKS: dict[tuple[str, str], Callable[[dict[str, Any], Lookups], Any]] = {
@@ -352,6 +357,14 @@ RECHECKS: dict[tuple[str, str], Callable[[dict[str, Any], Lookups], Any]] = {
     NOTES_2: lambda r, l: notes.check_notes(
         record_view(r), _stream(r, l, NOTES_2), _one(r, "tuning", l), version="2"),
     GROOVE: _groove,
+    # Specification 0.0.15 (ADR 0144): the words and numbers are the asserter's.
+    tonality.KEY_SEQUENCE_3: lambda r, l: _key_sequence(r, l, "3"),
+    tonality.KEY_REGIONS_2: lambda r, l: tonality.check_key_regions(
+        record_view(r), _stream(r, l, tonality.KEY_REGIONS_2), _one(r, "sequence", l), _one(r, "tuning", l), "2"),
+    FORM_3: lambda r, l: form.check_form_v3(record_view(r)),
+    FORM_SPANS_3: lambda r, l: form.check_form_spans_v3(
+        record_view(r), _stream(r, l, FORM_SPANS_3), _one(r, "form", l)),
+    METER_LAYERS_4: _meter(form.check_meter_layers_v4),
 }
 
 
@@ -598,11 +611,13 @@ INDEXES: dict[tuple[tuple[str, str], str], tuple[tuple[str | None, str], ...]] =
     (("archive.claim/span_annotation", "1"), "entries.last"): (("sequence", "entry"),),
     (("archive.claim/form_spans", "1"), "spans.*.section"): (("form", "section"),),
     (FORM_SPANS_2, "spans.*.section"): (("form", "section"),),
+    (FORM_SPANS_3, "spans.*.section"): (("form", "section"),),
     (UNDERLAY, "passes.repeat"): (("form", "repeat"),),
-    (("archive.claim/key_regions", "1"), "regions.*.region"): (("sequence", "region"),),
+    (tonality.KEY_REGIONS, "regions.*.region"): (("sequence", "region"),),
+    (tonality.KEY_REGIONS_2, "regions.*.region"): (("sequence", "region"),),
     **{(("archive.claim/key_sequence", version), f"regions.*.{end}"): (("chord_sequence", "entry"), ("form", "section"))
-       for version in ("1", "2") for end in ("first", "last")},
-    **{(version, path): ((None, "section"),) for version in (("archive.claim/form", "1"), FORM_2) for path in (
+       for version in ("1", "2", "3") for end in ("first", "last")},
+    **{(version, path): ((None, "section"),) for version in (("archive.claim/form", "1"), FORM_2, FORM_3) for path in (
         "repeats.*.first", "repeats.*.last", "repeats.*.endings.*.first", "repeats.*.endings.*.last",
         "jumps.*.after", "jumps.*.to", "jumps.*.coda", "jumps.*.coda_from", "jumps.*.fine")},
 }
