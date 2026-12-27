@@ -1,6 +1,7 @@
 # 0119. Door evaluates contract schemas, patterns and canonical numbers with its own code, so its behaviour is part of the specification
 
-Status: proposed (2026-10-24). Records a choice made in code without a
+Status: accepted (operator, 2026-12-27) for R, its decision; S, T and B under
+"Decisions for the operator" stay open. Records a choice made in code without a
 record; builds on ADRs [0014](0014-boundaries-and-languages.md),
 [0021](0021-portable-identifiers.md),
 [0025](0025-versioned-json-ld-contexts.md) and

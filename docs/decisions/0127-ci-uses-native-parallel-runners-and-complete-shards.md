@@ -1,6 +1,6 @@
 # 0127. CI uses native parallel runners and complete test shards
 
-Status: proposed; amends [ADR 0117](0117-ci-builds-haskell-once-and-runs-suites-side-by-side.md)
+Status: accepted (operator, 2026-12-27); built; amends [ADR 0117](0117-ci-builds-haskell-once-and-runs-suites-side-by-side.md)
 
 ## Context
 

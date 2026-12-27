@@ -8,7 +8,8 @@ no personal archival data belongs here.
 ## Find what governs your change
 
 Read [MAP.md](MAP.md) first: it names the map of each area, which says where
-things live, their tests, and the ADRs and invariants that govern them. Then search instead of reading whole documents:
+things live, their tests, and the ADRs and invariants that govern them.
+Then search instead of reading whole documents:
 
 - the decision: `python3 scripts/decisions.py <topic>` (titles and statuses),
   then that record;
