@@ -26,7 +26,7 @@ common tasks. Find a symbol a map names with `rg -n '<name>' <folder>`.
 | `migration/`, `shadow/` | V2 records and legacy sessions into proposals, the specification upgrade command, shadow runs, scratch archives | [migration/MAP.md](migration/MAP.md) |
 | `fixture/` | a synthetic published archive for any client's tests | [fixture/README.md](fixture/README.md) |
 | `deployment/`, `flake.nix`, `fleet.toml` | packages, the release image, what a host must supply | the comments in each |
-| `scripts/` | `check.py` (`make check`), `ci_tests.py` (CI's test shards), `prove.py` (`wf prove`) | the docstring of each |
+| `scripts/` | `check.py` (`make check`), `ci_tests.py` (CI's test shards), `prove.py` (`wf prove`), `nix_cache.py` (publishes CI's Haskell package) | the docstring of each |
 | `docs/` | [vocabulary](docs/vocabulary.md), [invariants](docs/invariants.md), [decisions](docs/decisions/README.md), [open questions](docs/open-questions.md), [backlog](docs/backlog.md); `docs/proposals/` holds proposed contract bundles and plans | search it (AGENTS.md) |
 
 ## Tests
