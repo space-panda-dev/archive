@@ -1,11 +1,15 @@
 {-# LANGUAGE OverloadedStrings #-}
 
--- | Shared helpers of door-test that need no Door library: the assertions,
+-- | Shared helpers of door-test: the version Door carries, the assertions,
 -- the row machinery that makes independent checks separate cases, the
 -- scratch directories and environment settings that are undone however a
 -- case ends, shell and string helpers, and the draft builders.
 module Support
-  ( writer
+  ( currentSpec
+  , currentSpecField
+  , currentVersion
+  , laterSpec
+  , writer
   , person
   , entity
   , claim
@@ -67,6 +71,7 @@ module Support
   , windowMatchPayload
   ) where
 
+import Archive.Door.Layout (archiveVersion)
 import Control.Exception
   ( SomeAsyncException
   , SomeException
@@ -78,6 +83,7 @@ import Control.Exception
   , try
   )
 import Control.Monad (unless, when)
+import qualified Data.Text as Text
 import Data.IORef (newIORef, modifyIORef', readIORef)
 import GHC.Stack (HasCallStack)
 import System.Directory (removePathForcibly)
@@ -87,6 +93,20 @@ import System.IO (hPutStrLn, stderr)
 import System.Process (readProcessWithExitCode)
 import Test.Tasty (TestName, TestTree, testGroup)
 import Test.Tasty.HUnit (assertFailure, testCase)
+
+-- | The specification this build carries, as a record and the manifest write
+-- it (@archive/<version>@), as a JSON field, and as its bare version. A check
+-- about the current release uses these; a check about one release, whichever
+-- is current, writes that release's version.
+currentSpec, currentSpecField, currentVersion :: String
+currentSpec = Text.unpack archiveVersion
+currentSpecField = "\"spec\":" <> jsonString currentSpec
+currentVersion = drop (length ("archive/" :: String)) currentSpec
+
+-- | The release after the one this build carries, which it knows nothing of.
+laterSpec :: String
+laterSpec = "archive/" <> reverse rest <> show (read (reverse patch) + 1 :: Integer)
+  where (patch, rest) = break (== '.') (reverse currentVersion)
 
 writer, person, entity, claim, assessment, zeroDigest, otherDigest :: String
 writer = "pkg:hackage/archive@0.0.1.0"
@@ -108,7 +128,7 @@ claimDraft objectId target = envelope objectId "claim" "{}"
 
 envelope :: String -> String -> String -> String -> String -> String
 envelope objectId shape payload refs extra =
-  "{\"spec\":\"archive/0.0.15\",\"object_id\":\"" <> objectId
+  "{" <> currentSpecField <> ",\"object_id\":\"" <> objectId
   <> "\",\"shape\":\"" <> shape <> "\",\"by\":\"" <> writer
   <> "\",\"agent\":\"" <> person <> "\",\"payload\":" <> payload
   <> ",\"refs\":" <> refs <> ",\"supersedes\":[]" <> extra <> "}"
@@ -337,7 +357,7 @@ retireDraft :: String -> String -> String -> String -> String
             -> (String, String, String) -> String
 retireDraft objectId operatorId operatorRevision targetId targetRevision
     (contractId, version, digest) =
-  "{\"spec\":\"archive/0.0.15\",\"object_id\":" <> jsonString objectId
+  "{" <> currentSpecField <> ",\"object_id\":" <> jsonString objectId
   <> ",\"shape\":\"claim\",\"by\":" <> jsonString writer
   <> ",\"agent\":" <> jsonString operatorId
   <> ",\"payload\":{\"reason\":\"test retirement\"},\"refs\":["
@@ -352,7 +372,7 @@ destroyDraft :: String -> String -> String -> String -> String -> String
              -> Integer -> (String, String, String) -> String
 destroyDraft objectId operatorId operatorRevision targetId targetRevision digest size
     (contractId, version, contractDigest) =
-  "{\"spec\":\"archive/0.0.15\",\"object_id\":" <> jsonString objectId
+  "{" <> currentSpecField <> ",\"object_id\":" <> jsonString objectId
   <> ",\"shape\":\"claim\",\"by\":" <> jsonString writer
   <> ",\"agent\":" <> jsonString operatorId
   <> ",\"payload\":{\"content\":{\"digest\":" <> jsonString digest

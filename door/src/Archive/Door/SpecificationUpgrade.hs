@@ -24,7 +24,7 @@ import Archive.Door.Catalog (CatalogEntry, loadContractCatalog)
 import Archive.Door.Contracts (ContractBundle, validateContractBundle, validateCoreContextForSpecification)
 import Archive.Door.Hex (hexText)
 import Archive.Door.Json (decodeUnique)
-import Archive.Door.Layout (specVersion, specificationLayout)
+import Archive.Door.Layout (specVersion, specificationLayout, versionNumbers)
 import Control.Exception (IOException, try)
 import qualified Crypto.Hash.SHA256 as SHA256
 import Data.Aeson (Value (..))
@@ -88,13 +88,9 @@ additiveUpgrade current target = do
 -- | Order two specification identifiers by their numeric versions.
 compareSpecifications :: Text -> Text -> Either Text Ordering
 compareSpecifications left right = do
-  leftVersion <- numeric left
-  rightVersion <- numeric right
+  leftVersion <- versionNumbers left
+  rightVersion <- versionNumbers right
   pure (compare leftVersion rightVersion)
-  where
-    numeric specification = do
-      version <- specVersion specification
-      pure (map (read . Text.unpack) (Text.splitOn "." version) :: [Integer])
 
 -- | A release this Door can install into an archive at @current@: the bundles
 -- it adds, each verified against the target catalog, and the files the

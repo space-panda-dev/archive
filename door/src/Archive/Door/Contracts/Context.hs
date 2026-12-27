@@ -22,6 +22,7 @@ import Archive.Door.Contracts.Fields
   , requiredObject
   , requiredText
   )
+import Archive.Door.Layout (releasedSince)
 import Data.Aeson (Value (..))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
@@ -149,23 +150,12 @@ validateCoreContextForSpecification specification value = do
   validateCoreContext value
   context <- objectValue "core context" value >>= requiredObject "@context"
   let keys = Set.fromList (map Key.toText (KeyMap.keys context))
-      expected = case specification of
-        "archive/0.0.1" -> Set.fromList coreContextKeys
-        "archive/0.0.2" -> Set.fromList coreContextKeys
-        "archive/0.0.3" -> Set.fromList worldContextKeys
-        "archive/0.0.4" -> Set.fromList worldContextKeys
-        "archive/0.0.5" -> Set.fromList reviewContextKeys
-        "archive/0.0.6" -> Set.fromList reviewContextKeys
-        "archive/0.0.7" -> Set.fromList reviewContextKeys
-        "archive/0.0.8" -> Set.fromList reviewContextKeys
-        "archive/0.0.9" -> Set.fromList creditContextKeys
-        "archive/0.0.10" -> Set.fromList creditContextKeys
-        "archive/0.0.11" -> Set.fromList creditContextKeys
-        "archive/0.0.12" -> Set.fromList creditContextKeys
-        "archive/0.0.13" -> Set.fromList creditContextKeys
-        "archive/0.0.14" -> Set.fromList creditContextKeys
-        "archive/0.0.15" -> Set.fromList creditContextKeys
-        _ -> Set.empty
+      expected
+        | releasedSince "archive/0.0.9" specification = Set.fromList creditContextKeys
+        | releasedSince "archive/0.0.5" specification = Set.fromList reviewContextKeys
+        | releasedSince "archive/0.0.3" specification = Set.fromList worldContextKeys
+        | releasedSince "archive/0.0.1" specification = Set.fromList coreContextKeys
+        | otherwise = Set.empty
   if not (Set.null expected) && keys == expected
     then Right ()
     else Left TermsNotForSpecification

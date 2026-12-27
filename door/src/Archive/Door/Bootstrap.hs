@@ -28,7 +28,6 @@ import Archive.Door.Bootstrap.Abort
 import Archive.Door.Bootstrap.Contents
   ( InitResult (..)
   , InstalledContract (..)
-  , archiveVersion
   , contractDestinationFiles
   , contractInstance
   , currentTimestamp
@@ -98,6 +97,7 @@ import Archive.Door.Layout
   , archiveManifestBytes
   , archiveManifestPath
   , archiveRoot
+  , archiveVersion
   , contractsDirectoryPath
   , makeArchiveManifest
   , recordsDirectoryPath
