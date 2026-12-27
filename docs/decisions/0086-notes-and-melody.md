@@ -1,7 +1,10 @@
 # 0086. Note events per part, and melody at two levels
 
 Status: accepted (operator, 2026-10-18); amended 2026-10-19 (articulation,
-written rhythm, and the bass line; accepted by the operator, 2026-10-19); amended 2026-11-26 (written rhythm version 3; accepted by the operator, 2026-11-27)
+written rhythm, and the bass line; accepted by the operator, 2026-10-19);
+amended 2026-10-20 by [ADR 0113](0113-editing-lead-sheets.md) (sketches);
+amended 2026-11-26 (written rhythm version 3; accepted by the operator,
+2026-11-27)
 
 ## Context
 

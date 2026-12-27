@@ -21,18 +21,18 @@ export archive_datadir="$PWD" ARCHIVE_REQUIRE_INTEGRATION=1
 
 # ---- tier 1 and 5: before every commit ----------------------------------------
 
-# Links, orphans, the specification's version, ADR index, licences: every
+# Links, orphans, the specification's version, decision records, licences: every
 # file counts (REUSE), so no paths. Measured: 0.4 s here, 1.3 s on the laptop.
 [suites.check]
 run = 'python3 scripts/check.py "$@"'
 timeout_seconds = 60
 tier = 1
 
-# Status claims and generated blocks in AGENTS, MAP, README, CONTEXT and docs/
+# Status claims in AGENTS, README, CONTEXT, docs/ and every MAP
 # (`lens stale`; decision records are history and left out).
 # Measured: 0.2 s; wf runs here, so it stays here.
 [suites.docs]
-run = 'wf vet --docs "$@"'
+run = 'wf vet --docs "$@" && { test $# -gt 0 || wf vet --docs */MAP.md; }'
 where = "local"
 timeout_seconds = 60
 tier = 1
@@ -279,10 +279,11 @@ timeout_seconds = 180
 tier = 5
 paths = ["flake.nix", "flake.lock", "deployment/**", "archive.cabal"]
 
-# CI partitions discovery only; upstream unittest-parallel owns execution.
+# How CI partitions the suites (upstream unittest-parallel owns execution), and
+# what `check` refuses in the decision records.
 [suites.ci-discovery]
-run = 'python3 -m unittest discover -s scripts -p test_ci_tests.py "$@"'
+run = 'python3 -m unittest discover -s scripts -p "test_*.py" "$@"'
 where = "local"
 timeout_seconds = 60
 tier = 5
-paths = ["scripts/ci_tests.py", "scripts/test_ci_tests.py", "flake.nix"]
+paths = ["scripts/**", "flake.nix"]

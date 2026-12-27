@@ -445,7 +445,7 @@ the real archive is not in scope before cutover.
 
 ## Filling the feature bank
 
-This procedure is **proposed**. [`enrich backfill`](../enrich/README.md#enrich-backfill)
+This procedure is **proposed**. [`enrich backfill`](../enrich/docs/backfill.md)
 ([ADR 0112](decisions/0112-bulk-import-at-scale.md)) replaces the
 hand-written backfill scripts: it probes the unprobed recordings, fills the
 bank, proposes `--all`, and refreshes World. It probes and proposes through

@@ -72,7 +72,7 @@ closed to others. A `commit` relay refreshes World after each commit with
 `archive_command`, which needs `ARCHIVE_GIT_EXECUTABLE` and
 `ARCHIVE_GIT_ANNEX_EXECUTABLE` in the relay's environment, as Door does.
 `media_root` is optional: it names the derived-media root that
-[`enrich/media.py`](../enrich/README.md) writes. Without it the relay works as
+[`enrich/media.py`](../enrich/docs/derived-media.md) writes. Without it the relay works as
 before, and the media routes refuse with `media_not_derived`. The relay must
 run as the user that made the derived media, whose files only that user can
 read. `bank_root` is the feature bank's root (often the same directory), and
@@ -155,7 +155,8 @@ seedbox, and never separates stems: it mixes stems the bank already holds.
 
 [`openapi.json`](openapi.json) is the description: every route, body, answer,
 status, and refusal code, as OpenAPI 3.1 with JSON Schema 2020-12. The tests
-validate every answer against it.
+validate every answer against it. The table below only says what each route is
+for; [Add a route](#add-a-route) says how to extend it.
 
 Every request must carry an allowed `Tailscale-User-Login`, except a local
 probe's `GET /health` (no identity, not forwarded), which is answered
@@ -168,35 +169,36 @@ most 1 MiB. Answers are `{"ok": true, "archive": ..., "result": ...}` or
 the archive, its specification, the relay's role, and the World projection
 versions served.
 
-| Route | Body | Result |
-| --- | --- | --- |
-| `POST /enrich/request` | Exact `{source, stream, region}` | Configured melody preparation status and, when ready, an exact notes pin; operator only |
-| `POST /hum` | `{audio, sample_rate, contents?, limit?}`: 1.5 to 45 seconds of 16-bit mono samples at 16 kHz, as base64 | `{status, hum, recordings, places}`: where the hum was sung or played, closest first, each `{content, part, start, end, distance}`; `status` is `ready`, `preparing`, `no_pitch`, or `not_configured`; operator only (ADR 0137) |
-| `GET /health` | | `{healthy, writes, door, world, commit, build}`; 503 unless Door and World both answer. `world.unread` counts claims World could not read, when any (ADR 0142) |
-| `GET /metrics` | | the Prometheus text format, operator or local probe only ([ADR 0118](../docs/decisions/0118-relay-metrics.md)) |
-| `POST /world/query` | `{"query": sparql, "projection": n}` | `{snapshot, projection, media_type, data}`: SPARQL Results JSON or N-Triples |
-| `POST /door/admit-dry-run`, `/door/transition-dry-run` | `{"manifest", "records"}` | `{"door": ...}`, Door's answer |
-| `POST /door/admit`, `/door/transition` | the same | `{"door": ..., "world": {"status": "refreshed" \| "stale", ...}}`; refused unless `writes` is `commit` |
-| `GET /world/views` | | `{views}`: every named view and version World serves |
-| `POST /world/view` | `{"view", "version", "subject", "parameters"?}` | `{snapshot, projection, view, version, subject, parameters, answer, withheld, unread?, caveats?}` |
-| `GET /media/{digest}/peaks` | | the waveform peaks, `application/octet-stream` |
-| `GET /media/{digest}/overview` | | the peaks at about a second a pixel, `application/octet-stream` (ADR 0130) |
-| `GET /media/{digest}/listen` | | the listening copy, `audio/mp4` |
-| `GET /media/{digest}/listen-small` | | the small listening copy, `audio/mp4` (ADR 0130) |
-| `GET /media/{digest}/bank` | | `{content, features, missing, queued?}`: the configured features made for this content; with a scheduler, `queued` names each one not made with the key its entry will have |
-| `GET /media/{digest}/bank/{extractor}/{output}` | | one configured feature's file, such as a stem; with a scheduler, `feature_queued` (202) while it is not made |
-| `GET /media/{digest}/talk` | | `{status, talk}`: the stretches that sound like people talking, `{start, end}` in seconds; `status` is `ready`, `not_made`, or `not_configured` (ADR 0134) |
-| `GET /media/{digest}/bank/{extractor}/{output}/listen` | | the small copy of that feature, `audio/mp4`, where [`enrich/track_copies.py`](../enrich/track_copies.py) made one; the listing's `listen` names it (ADR 0135) |
-| `GET /media/{digest}/facts` | | `{status, levels, structure, quality}`: what was measured of the recording, each null where it was not (ADR 0135) |
-| `POST /media/{digest}/swing` | `{"spans": [{"start", "end"}, ...]}`, seconds, 1 to 200 | `{status, spans}`: each stretch with its `reading` (`swung`, `straight`, or null) and `offbeat` (ADR 0136) |
-| `POST /media/{digest}/key` | `{"spans": [{"start", "end", "given"?: {"tonic", "minor"}}, ...]}`, seconds, 1 to 200 | `{status, spans}`: each stretch with its `key` (`reading`: `clear`, `close`, or null; `keys`: each `tonic` (C = 0), `minor`, `mode`, `degrees`, `sides`), its `regions` and `sections`, and `given` when one was sent (ADRs 0138, 0140) |
-| `POST /media/{digest}/practice` | a practice request | `{key, status, media_type, bytes?, listen?, speed, semitones}`; `status` is `ready`, `rendering`, or `queued` (the stems are asked for) |
-| `GET /media/{digest}/practice/{key}` | | a ready practice render, `audio/flac` |
-| `GET /media/{digest}/practice/{key}/listen` | | the render's small copy, `audio/mp4`, made with it (ADR 0135) |
-| `POST /documents/stage` | `{"media_type", "content", "filename"?}`, bytes as base64 | `{digest, size, annex_key, staging_remote, media_type, artifacts}` |
-| `GET /documents/{digest}` | | an admitted document's bytes, with its document source's media type |
-| `POST /exports` | an export request | `{key, format, media_type, bytes, losses}` |
-| `GET /exports/{key}` | | a made export's bytes |
+| Route | What it is for |
+| --- | --- |
+| `POST /enrich/request` | ask for the configured melody of a recording, or read its status; operator only |
+| `POST /hum` | where a hummed line was sung or played, closest first; operator only (ADR 0137) |
+| `GET /health` | whether Door and World answer, 503 unless both do; `world.unread` counts claims World could not read, when any (ADR 0142) |
+| `GET /metrics` | the Prometheus text format, operator or local probe only ([ADR 0118](../docs/decisions/0118-relay-metrics.md)) |
+| `POST /world/query` | one SPARQL query, answered as SPARQL Results JSON or as RDF |
+| `POST /door/admit-dry-run`, `/door/transition-dry-run` | Door's prediction for a proposal; writes nothing |
+| `POST /door/admit`, `/door/transition` | the same proposal committed, then World refreshed or `stale`; refused unless `writes` is `commit` |
+| `GET /world/views` | every named view and version World serves |
+| `POST /world/view` | one named view of one subject; `caveats`, when any, says what does not add up in a claim it names (ADR 0145) |
+| `GET /media/{digest}/peaks` | the waveform peaks |
+| `GET /media/{digest}/overview` | the peaks at about a second a pixel (ADR 0130) |
+| `GET /media/{digest}/listen` | the listening copy |
+| `GET /media/{digest}/listen-small` | the small listening copy (ADR 0130) |
+| `GET /media/{digest}/bank` | which configured features exist for this content, which are missing, and which are queued |
+| `GET /media/{digest}/bank/{extractor}/{output}` | one configured feature's file, such as a stem |
+| `GET /media/{digest}/bank/{extractor}/{output}/{key}` | the same from the entry with this key, which may cover one region (ADR 0112) |
+| `GET /media/{digest}/bank/{extractor}/{output}/listen` | the small copy of that feature, where [`enrich/track_copies.py`](../enrich/track_copies.py) made one (ADR 0135) |
+| `GET /media/{digest}/talk` | the stretches that sound like people talking (ADR 0134) |
+| `GET /media/{digest}/facts` | what was measured of the recording: levels, structure, quality (ADR 0135) |
+| `POST /media/{digest}/swing` | whether each stretch swings (ADR 0136) |
+| `POST /media/{digest}/key` | the key of each stretch, and where it changes (ADRs 0138, 0140) |
+| `POST /media/{digest}/practice` | ask for a practice render of a mix of stems, or read its status |
+| `GET /media/{digest}/practice/{key}` | a ready practice render |
+| `GET /media/{digest}/practice/{key}/listen` | the render's small copy, made with it (ADR 0135) |
+| `POST /documents/stage` | stage a document's bytes for admission |
+| `GET /documents/{digest}` | an admitted document's bytes, with its document source's media type |
+| `POST /exports` | make an export, or name the one already made, with what it lost |
+| `GET /exports/{key}` | a made export's bytes |
 
 The `archive` block also names `writes` and the `caller`: their `agent` and
 `capacity`, `operator` or `member`, and, on a relay with a circle, the
@@ -220,6 +222,41 @@ them under its write lock; a moved reference refuses a new batch with
 the referenced head later changes. The relay forwards these guards unchanged;
 clients must not remove them to work around an older Door's refusal.
 
+
+### Add a route
+
+Four edits: the route and its handler in [`relay.py`](relay.py), its path in
+`openapi.json`, a test in [`tests/`](tests/), and a row in the table above.
+A new refusal code also goes in [`refusals.py`](refusals.py) and in the
+description's `RefusalCode`.
+
+`openapi.json` is written by hand; there is no generator. What routes share
+is under `components`, and a new path names it with `$ref`:
+
+- **A refusal** is one line. Where a shared response already says exactly the
+  codes the route answers (`MethodNotAllowed`, `BodyTooLarge`,
+  `WorldUnavailable`, `MediaForbidden`, and the others in
+  `components/responses`), name it. Otherwise name `Refused` and put the
+  route's own codes in a `description` beside the `$ref`, which OpenAPI 3.1
+  lets win over the shared one:
+
+  ```json
+  "404": {"$ref": "#/components/responses/Refused", "description": "not_found, or export_input_unknown."}
+  ```
+
+- **A parameter:** `ContentDigest` or `RecordingDigest` for `{digest}`,
+  `Extractor` and `Output`, and `Range` and `IfRange` on a file route.
+- **A file's headers:** `MediaEntityTag` for derived media, `EntityTag` for
+  any other file, then `CacheForever` and `AcceptRanges`, and `ContentRange`
+  on its 206.
+- **Its own body and answer** are the new part: a request schema, a result
+  schema, and an `...Answer` that wraps the result, in `components/schemas`.
+
+The quickest start is the nearest route of the same kind: copy
+`/media/{digest}/listen` for a file, `/media/{digest}/talk` for a reading, or
+`/exports` for a request with a body. An object or list that fits in 140
+columns stays on one line, and one holding a `$ref` always does; do not
+reformat the rest of the file, so a diff shows only what changed.
 
 ### Members
 

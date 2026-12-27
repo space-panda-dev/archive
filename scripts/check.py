@@ -7,6 +7,8 @@ import sys
 import tomllib
 from pathlib import Path
 
+import decisions
+
 ROOT = Path(__file__).resolve().parent.parent
 LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
 FENCE = re.compile(r"^```.*?^```", re.S | re.M)
@@ -51,6 +53,8 @@ def check_links():
 
 
 ENTRY_POINTS = {"README.md", "AGENTS.md", "CLAUDE.md"}
+# Found by listing the directory (scripts/decisions.py), so nothing need link to one.
+DECISION_RECORD = re.compile(r"docs/decisions/\d{4}-[^/]+\.md")
 
 
 def link_targets(md):
@@ -66,7 +70,9 @@ def check_orphans():
         linked.update(t for t in link_targets(md) if t != md.resolve())
     for md in markdown_files():
         rel = md.relative_to(ROOT)
-        if str(rel) not in ENTRY_POINTS and md.resolve() not in linked:
+        if str(rel) in ENTRY_POINTS or DECISION_RECORD.fullmatch(rel.as_posix()):
+            continue
+        if md.resolve() not in linked:
             fail(f"{rel}: nothing links to it; link it from where a reader would look, or delete it")
 
 
@@ -79,15 +85,18 @@ def check_spec_version():
         fail(f"spec version mismatch: VERSION={version} spec={m.group(1)}")
 
 
+def check_current_copies():
+    """Door installs these two files under the current version's number."""
+    version = (ROOT / "spec/VERSION").read_text().strip()
+    for name in ("VERSION", "archive-spec.md"):
+        released = ROOT / "spec" / version / name
+        if not released.is_file() or released.read_bytes() != (ROOT / "spec" / name).read_bytes():
+            fail(f"spec/{name}: not a byte copy of spec/{version}/{name}; unreleased text waits in docs/proposals/ (docs/releases/README.md)")
+
+
 def check_decisions():
-    ddir = ROOT / "docs/decisions"
-    files = {p.name for p in ddir.glob("[0-9][0-9][0-9][0-9]-*.md")}
-    indexed = set(re.findall(r"\((\d{4}-[^)]+\.md)\)", (ddir / "README.md").read_text()))
-    for name in sorted(files - indexed):
-        fail(f"docs/decisions/{name}: not listed in docs/decisions/README.md")
-    for name in sorted(files):
-        if not re.search(r"^Status:", (ddir / name).read_text(), re.M):
-            fail(f"docs/decisions/{name}: no 'Status:' line")
+    for problem in decisions.problems(ROOT / "docs/decisions"):
+        fail(f"docs/decisions/{problem}")
 
 
 def check_invariants_cite_decisions():
@@ -242,7 +251,7 @@ if sys.argv[1:] == ["--claims"]:
     report_claims()
     sys.exit(0)
 
-for check in (check_banned_words, check_links, check_orphans, check_spec_version, check_decisions, check_invariants_cite_decisions, check_invariant_refs, check_agent_files, check_licenses, check_contract_catalogs, check_data_files):
+for check in (check_banned_words, check_links, check_orphans, check_spec_version, check_current_copies, check_decisions, check_invariants_cite_decisions, check_invariant_refs, check_agent_files, check_licenses, check_contract_catalogs, check_data_files):
     check()
 
 if errors:

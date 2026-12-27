@@ -1,7 +1,9 @@
 # ADR 0136: Whether a take swings is read from its saved beats, for the stretches a client names
 
-Status: proposed, 2026-12-25; built with this record. Merging it accepts it.
-It needs no new measurement: it reads what `rhythm` already saved.
+Status: accepted (operator, by merging, 2026-12-25); built with this record.
+It needs no new measurement: it reads what `rhythm` already saved, and is
+never claimed. [ADR 0143](0143-music-is-a-layer-on-top.md) moved it to
+`music/`.
 
 A practice application wants to say whether a take swings. A text-and-audio
 model guessed grooves poorly, and swing needs no guess. It is where the note

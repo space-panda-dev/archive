@@ -1,6 +1,7 @@
 # 0084. A lead sheet is a claim that pins the parts it chose
 
-Status: accepted (operator, 2026-10-18)
+Status: accepted (operator, 2026-10-18); amended 2026-10-20 by
+[ADR 0113](0113-editing-lead-sheets.md) (lead sheet version 2)
 
 A lead sheet is what a musician learns a song from: the chords in bars, the
 form with its repeats and endings, the tune, and the words under it. After

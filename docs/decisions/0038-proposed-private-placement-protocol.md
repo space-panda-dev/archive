@@ -1,4 +1,4 @@
-# 0038. Proposed placement configuration and protocol
+# 0038. Proposed placement configuration and wire protocol
 
 Status: proposed; depends on ADR 0032 and proposed ADR 0037
 

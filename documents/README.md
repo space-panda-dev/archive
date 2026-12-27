@@ -2,7 +2,7 @@
 
 Importers of outside documents: files a person brings that hold music
 written down, read into claims about the document
-([ADR 0116](../docs/decisions/0116-ireal-charts.md), proposed). One directory
+([ADR 0116](../docs/decisions/0116-ireal-charts.md)). One directory
 per document format; standard library only.
 
 | Directory | What it is |
@@ -18,6 +18,15 @@ file and a decisions template (never inside the repository or the archive);
 `transcription read FILE...` says what MIDI and Guitar Pro files hold, with no
 archive; `transcription import FILE... --archive A --staging S` admits them as
 documents.
-`tests/` runs them through the real Door (suite `documents-door`).
-ADR 0116 is accepted; [boundaries](../docs/boundaries.md) lists this
-directory and its command.
+
+## Tests
+
+- Suite `documents`, quick and without Door: `test_*.py` in both directories.
+  Readings are checked with World's `check_reading_v2` and
+  `check_key_reading`; `test_export.py` reads, exports and reads again, equal
+  in claims.
+- Suite `documents-door`: `tests/`, import, rerun, link and candidates through
+  the real Door in a scratch archive.
+
+Invented charts only: no real titles or charts.
+[Boundaries](../docs/boundaries.md) lists this directory and its command.

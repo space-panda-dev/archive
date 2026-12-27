@@ -29,7 +29,7 @@ quantification for cover song identification", in numpy and scipy:
 This is not the V2 system's Essentia matcher: no Essentia build is obtainable
 reproducibly for both the flake and the macOS virtual environment, so the
 method has its own identifier and its thresholds must be calibrated on real
-recordings (see README.md). Every setting is in `parameters()`, which a run
+recordings (see docs/match.md). Every setting is in `parameters()`, which a run
 records as its parameters Artifact.
 
 `match.py <query> <reference>...` prints the score of each whole file.

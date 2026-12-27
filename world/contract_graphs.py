@@ -303,7 +303,7 @@ def _with_operator(check: Callable[..., Any], contract: tuple[str, str]) -> Call
                                          _operator(lookups, contract))
 
 
-# Every contract specification 0.0.10, 0.0.11, 0.0.13, 0.0.14 or 0.0.15 adds, and how World re-checks it. The
+# Every contract a specification since 0.0.10 adds, and how World re-checks it. The
 # conformance tests enumerate the catalogs against this table, so a contract
 # a release adds cannot be projected unchecked.
 RECHECKS: dict[tuple[str, str], Callable[[dict[str, Any], Lookups], Any]] = {

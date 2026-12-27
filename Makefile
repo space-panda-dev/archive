@@ -1,7 +1,11 @@
-.PHONY: check claims test test-haskell test-python
+.PHONY: check claims decisions test test-haskell test-python
 
 check:
 	python3 scripts/check.py
+
+# Number, status and title of each decision record; Q='stems tempo' narrows it.
+decisions:
+	@python3 scripts/decisions.py $(Q)
 
 # Lists claims about the present for a person to recheck; never fails.
 claims:

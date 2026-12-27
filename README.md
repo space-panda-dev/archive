@@ -8,9 +8,10 @@ elsewhere and is governed by the specification kept here.
 
 > **Status.** Door, the `archive` reader commands, [World](world/README.md),
 > the relay, [`enrich/`](enrich/README.md) and [`capture/`](capture/README.md)
-> are implemented for specification 0.0.11; what each specification version
-> adds is in its [release notes](docs/releases/0.0.15.md) and the decision
-> records they cite. Two limits matter: persistent admission and transitions
+> implement the current specification, which [spec/VERSION](spec/VERSION)
+> names; what each version adds is in its
+> [release notes](docs/releases/README.md) and the decision records they cite.
+> Two limits matter: persistent admission and transitions
 > do not yet meet the accepted power-loss durability contract
 > ([ADR 0031](docs/decisions/0031-power-loss-durability.md)), so a success
 > response is not evidence that a commit survived power loss; and per-kind
@@ -169,9 +170,10 @@ repository.
 
 ## What is provisional
 
-- **The specification** is a small pre-1.0 contract at version 0.0.15
-  ([current spec](spec/archive-spec.md), [0.0.15 release copy](spec/0.0.15/archive-spec.md), [0.0.14 release copy](spec/0.0.14/archive-spec.md), [0.0.13 release copy](spec/0.0.13/archive-spec.md), [0.0.12 release copy](spec/0.0.12/archive-spec.md), [0.0.11 release copy](spec/0.0.11/archive-spec.md), [0.0.10 release copy](spec/0.0.10/archive-spec.md), [0.0.9 release copy](spec/0.0.9/archive-spec.md), [0.0.8 release copy](spec/0.0.8/archive-spec.md), [0.0.7 release copy](spec/0.0.7/archive-spec.md), [0.0.6 release copy](spec/0.0.6/archive-spec.md), [0.0.5 release copy](spec/0.0.5/archive-spec.md), [0.0.4 release copy](spec/0.0.4/archive-spec.md), [0.0.3 release copy](spec/0.0.3/archive-spec.md); release notes for [0.0.11](docs/releases/0.0.11.md) and [0.0.10](docs/releases/0.0.10.md)); unresolved subjects remain explicitly outside
-  its normative protocols.
+- **The specification** is a small pre-1.0 contract
+  ([current text](spec/archive-spec.md)). Every version's text and notes, and
+  when a new version is cut, are in [docs/releases](docs/releases/README.md);
+  unresolved subjects remain explicitly outside its normative protocols.
 - The unresolved V2 audio migration gates are recorded in the
   [release readiness note](docs/proposals/v2-migration-release-readiness.md).
   [ADR 0046](docs/decisions/0046-world-release-before-v2-migration.md)
@@ -190,7 +192,7 @@ and Archive's adapter to Spool, among others. They are listed in
 
 ## Where to look
 
-[MAP.md](MAP.md) is a finding aid: each part's entry points, long files,
+[MAP.md](MAP.md) is a finding aid: where each area's own map is, how to run
 tests, and what not to read.
 
 The [proposed shadow runbook](docs/shadow-runbook.md) describes the records-first
@@ -198,7 +200,7 @@ checkpoint and the separate approvals required before operating on a copy.
 
 ```
 AGENTS.md            how to change this repository (for agents and people)
-MAP.md               where things are: entry points, tests, slow suites
+MAP.md               where things are: one page, linking each area's map
 docs/vocabulary.md   what each term means
 docs/invariants.md   what must always hold
 docs/state-model.md  what counts as evidence, and what happens when things are lost

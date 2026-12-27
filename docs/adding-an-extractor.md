@@ -60,8 +60,8 @@ For selecting its work or proposing claims, use
    line on what the version changed: `shipped_table_rows` in
    `enrich/test_bank.py` renders the rows, and a test fails until they match.
 
-6. **Say what it writes** in one row of the extractor table in
-   [`enrich/README.md`](../enrich/README.md#extractpy-the-feature-bank),
+6. **Say what it writes** in a section of its own, in alphabetical order, in
+   [`enrich/docs/extractors.md`](../enrich/docs/extractors.md),
    the one place that lists every extractor's outputs.
 
 Feature names are `<extractor>/<output>`. Keep outputs on an existing grid

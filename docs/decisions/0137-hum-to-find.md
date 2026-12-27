@@ -1,6 +1,8 @@
 # ADR 0137: A hum finds where a line was sung or played, and is not kept
 
-Status: proposed, 2026-12-25; built with this record. Merging it accepts it.
+Status: accepted (operator, by merging, 2026-12-25); built with this record,
+from the saved pitch lines. [ADR 0143](0143-music-is-a-layer-on-top.md) moved
+it to `music/`.
 
 A musician remembers a riff or a chorus by its sound, not by the night it was
 played. The feature bank already holds a pitch line for the voice and the bass

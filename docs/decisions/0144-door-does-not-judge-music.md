@@ -1,12 +1,13 @@
 # 0144. Door checks a claim's form and does not judge its music
 
-Status: proposed (amended by [0145](0145-show-what-does-not-add-up.md): World
-shows a claim that does not add up instead of setting it aside; the operator
-chose the direction on 2026-12-26; merging this accepts it). It amends the bundles' rules in ADRs
+Status: accepted (operator, by merging, 2026-12-26); the operator chose the
+direction the same day; built with this record (specification 0.0.15); amended
+by [0145](0145-show-what-does-not-add-up.md) (World shows a claim that does
+not add up instead of setting it aside). Eight rules leave Door, and five
+contracts take the asserter's own words. It amends the bundles' rules in ADRs
 [0077](0077-chord-stacks-and-meter.md), [0080](0080-key-and-tuning.md),
-[0083](0083-form-and-work-meter.md) and
-[0113](0113-editing-lead-sheets.md), and follows
-[0143](0143-music-is-a-layer-on-top.md).
+[0083](0083-form-and-work-meter.md) and [0113](0113-editing-lead-sheets.md),
+and follows [0143](0143-music-is-a-layer-on-top.md).
 
 Door had come to know that a minor key has one of three sets of notes, that a
 bar's groups add up to its numerator, and which sixteen words may name a part

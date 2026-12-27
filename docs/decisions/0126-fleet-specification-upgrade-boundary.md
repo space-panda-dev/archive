@@ -1,6 +1,7 @@
 # 0126. Fleet applies a pinned Archive upgrade plan
 
-Status: accepted (operator, 2026-10-28).
+Status: accepted (operator, 2026-10-28); amendment proposed 2026-12-24 (an
+archive already at the target version is not exported).
 
 ADR [0068](0068-specification-upgrade.md) makes a specification upgrade one
 validated Door transition. The operator approved a bounded boundary with

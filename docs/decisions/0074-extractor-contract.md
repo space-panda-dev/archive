@@ -147,7 +147,7 @@ Every shipped extractor's version, needs, and outputs are listed in one
 place, [the shipped extractors](../feature-bank.md#the-shipped-extractors)
 in the format, which a test holds to the manifests, with what each version
 changed; what each output means is in the table in
-[`enrich/README.md`](../../enrich/README.md#extractpy-the-feature-bank).
+[`enrich/README.md`](../../enrich/docs/extractors.md).
 The manifests are authoritative.
 
 **A need is fixed; there is no optional one.** An extractor reads exactly

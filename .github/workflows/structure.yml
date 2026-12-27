@@ -1,5 +1,5 @@
 # Archive's structure checks (`make check`): links, the specification's
-# version, the ADR index, cited invariants, orphans, and licences. Cheap, so
+# version, decision records' statuses, cited invariants, orphans, and licences. Cheap, so
 # it runs on every change, documentation included.
 name: Structure
 
