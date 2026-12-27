@@ -27,5 +27,5 @@ A file whose bars are on more or fewer staves than its tracks have is refused,
 because its notes could go to the wrong instrument.
 
 Placing the notes on a recording is
-[`enrich align-notes`](../../enrich/README.md#enrich-align-notes). Until a
+[`enrich align-notes`](../../enrich/docs/align.md#enrich-align-notes). Until a
 specification release installs notes version 2, it can report and not propose.
