@@ -14,7 +14,6 @@ import Archive.Door.Bootstrap.Contents
   ( InitResult (..)
   , InstalledContract (..)
   , Resources (..)
-  , archiveVersion
   , contractInstance
   , decodeResource
   , findInitializationContract
@@ -32,6 +31,7 @@ import Archive.Door.Layout
   ( ArchiveManifest (..)
   , ArchiveRoot
   , archiveManifestPath
+  , archiveVersion
   , contractPath
   , contractsDirectoryPath
   , manifestValue

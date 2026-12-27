@@ -30,8 +30,9 @@ from world.world import PROJECTION_VERSION, build_projection, nquads, refresh_st
 from test_conformance import integration_binaries, remove_tree
 
 ROOT = Path(__file__).resolve().parents[2]
-# An upgrade may take 0.0.13, 0.0.14 and 0.0.15 in one step.
-PREVIOUS, CURRENT = "0.0.12", "0.0.15"
+# An upgrade may take several releases in one step: 0.0.12's archives go
+# straight to the current one.
+PREVIOUS, CURRENT = "0.0.12", (ROOT / "spec/VERSION").read_text().strip()
 UPGRADE = "archive.transition/specification_upgrade"
 BY = "pkg:generic/archive-world-upgrade-test@0"
 

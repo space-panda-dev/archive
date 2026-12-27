@@ -118,7 +118,7 @@ reviewContractProfileChecks check = do
     (either (const False) (isLeft . validateCoreContextForSpecification "archive/0.0.5") priorContext)
     ExitSuccess "" ""
   (kindCode, kindOutput, kindErrors) <- dryRun
-    (replace "archive/0.0.15" "archive/0.0.4"
+    (replace currentSpec "archive/0.0.4"
       (replace "{\"kind\":\"person\"" "{\"kind\":\"recording_session\"" (entityDraft entity)))
   check "specification 0.0.4 refuses the later recording_session kind"
     (kindCode /= ExitSuccess && "entity kind is not defined by the core context" `contains` kindErrors)
@@ -497,7 +497,7 @@ musicAndCreditProfileChecks check = do
       && isLeft (validateCoreContextForSpecification "archive/0.0.8" context))
     ExitSuccess "" ""
   refuses "specification 0.0.8 refuses the later release kind"
-    (replace "archive/0.0.15" "archive/0.0.8" (replace "{\"kind\":\"person\"" "{\"kind\":\"release\"" (entityDraft entity)))
+    (replace currentSpec "archive/0.0.8" (replace "{\"kind\":\"person\"" "{\"kind\":\"release\"" (entityDraft entity)))
     "entity kind is not defined by the core context"
   succeeds "specification 0.0.11 keeps the recording kind of 0.0.9"
     (replace "{\"kind\":\"person\"" "{\"kind\":\"recording\"" (entityDraft entity))

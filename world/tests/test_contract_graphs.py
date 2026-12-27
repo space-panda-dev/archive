@@ -16,7 +16,7 @@ from unittest.mock import patch
 from pyoxigraph import Literal, NamedNode
 
 from world import contract_graphs, conformance, view_records, views
-from world.tests.plan0010 import ROOT, drafted_export
+from world.tests.plan0010 import ROOT, SPEC, drafted_export
 from world.tests.test_world import fake_archive
 from world.world import (PROJECTION_VERSION, ProjectionError, _read_current, build_projection, nquads,
                          rebuild_store, refresh_store, unread_claims)
@@ -32,7 +32,7 @@ def catalog(version):
             json.loads((ROOT / "spec" / version / "contracts.json").read_text())["contracts"]}
 
 
-NEW = catalog("0.0.11") - catalog("0.0.9") | catalog("0.0.15") - catalog("0.0.12")
+NEW = catalog("0.0.11") - catalog("0.0.9") | catalog(SPEC) - catalog("0.0.12")
 
 
 def cites(record):

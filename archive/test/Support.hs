@@ -4,7 +4,9 @@
 -- the `archive` and `git` commands, admission through Door, the assertion,
 -- and string helpers.
 module Support
-  ( initialized
+  ( currentSpec
+  , currentVersion
+  , initialized
   , withArchive
   , initialize
   , command
@@ -21,6 +23,7 @@ module Support
   , failWith
   ) where
 
+import Archive.Door.Layout (archiveVersion)
 import Control.Exception (bracket)
 import Data.Aeson ((.=))
 import qualified Data.Aeson as Aeson
@@ -142,9 +145,17 @@ field name value = case value of
   Aeson.Object fields -> KeyMap.lookup (Key.fromText name) fields
   _ -> Nothing
 
+-- | The specification this build carries, as a record names it, and its bare
+-- version, as the archive's paths do.
+currentSpec :: Text.Text
+currentSpec = archiveVersion
+
+currentVersion :: String
+currentVersion = Text.unpack (Text.drop (Text.length "archive/") archiveVersion)
+
 draft :: String -> Text.Text -> Aeson.Value -> [Aeson.Value] -> [Aeson.Value] -> Aeson.Value
 draft objectId shape payload refs contracts = Aeson.object
-  ([ "spec" .= ("archive/0.0.15" :: Text.Text)
+  ([ "spec" .= currentSpec
    , "object_id" .= objectId
    , "shape" .= shape
    , "by" .= ("pkg:hackage/archive@0.0.1.0" :: Text.Text)
