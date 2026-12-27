@@ -17,7 +17,7 @@ edge falls on a hop boundary or at the end of the stream:
 
 A signal that cannot be computed (too little audio for its windows, values
 that are not finite) refuses the whole detection; no signal is ever dropped.
-The rules are written out in docs/detect.md. Requires numpy; `ffmpeg` must be
+The rules are written out in README.md. Requires numpy; `ffmpeg` must be
 installed.
 """
 
@@ -48,7 +48,7 @@ MAX_SPANS = 10_000
 # presets; the hop, chroma, quiet, and classification values are new or
 # translated from that detector's fixed constants. Only the talk level gate
 # (`talk_reference_percentile`, `talk_margin_db`) was fitted on real
-# recordings (ADR 0091); the rest is uncalibrated (docs/detect.md).
+# recordings (ADR 0091); the rest is uncalibrated (README.md).
 _COMMON = {
     "hop_ms": 100,
     "silence_threshold_db": -35,
