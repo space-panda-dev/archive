@@ -7,8 +7,8 @@ no personal archival data belongs here.
 
 ## Find what governs your change
 
-Read [MAP.md](MAP.md) first: where each part lives, its tests, and the ADRs
-and invariants that govern it. Then search instead of reading whole documents:
+Read [MAP.md](MAP.md) first: it names the map of each area, which says where
+things live, their tests, and the ADRs and invariants that govern them. Then search instead of reading whole documents:
 
 - the decision: `python3 scripts/decisions.py <topic>` (titles and statuses),
   then that record;
@@ -67,8 +67,8 @@ person accepts the change.
 
 `make check` (suite `check`): links, the specification's version, decision
 records' numbers and statuses, cited invariants, orphans, licences in
-`REUSE.toml`, and the old umbrella project's word. `make test` builds Door and Archive and runs every
-suite. With wf: `wf check --tier 30 --changed` before a commit (`check`,
+`REUSE.toml`, and the old umbrella project's word. `make test` builds Door and
+Archive and runs every suite. With wf: `wf check --tier 30 --changed` before a commit (`check`,
 `docs` for stale claims in the docs, and the fast suites your change
 touches), `wf check --tier night --changed --on laptop` before a merge.
 

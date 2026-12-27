@@ -15,7 +15,7 @@ reads the archive through `archive export` and proposes through `door admit`.
 | [`grammar.py`](grammar.py) | Recorder grammars: what a recorder's file names say, and its rollover rule |
 | `test_*.py` | Synthetic cards imported into scratch archives through the real Door and enrichment tools |
 
-It uses the enrichment adapter ([`../enrich/adapter.py`](../enrich/README.md))
+It uses the enrichment adapter ([`../enrich/adapter.py`](../enrich/docs/adapter.md))
 to read the archive, compute identities and revisions, and stage content, and
 runs `enrich/enrich.py` and `enrich/media.py` for the chain. The importer
 itself needs only Python's standard library; the chain needs what enrichment

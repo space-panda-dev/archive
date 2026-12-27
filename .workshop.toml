@@ -28,11 +28,11 @@ run = 'python3 scripts/check.py "$@"'
 timeout_seconds = 60
 tier = 1
 
-# Status claims and generated blocks in AGENTS, MAP, README, CONTEXT and docs/
+# Status claims in AGENTS, README, CONTEXT, docs/ and every MAP
 # (`lens stale`; decision records are history and left out).
 # Measured: 0.2 s; wf runs here, so it stays here.
 [suites.docs]
-run = 'wf vet --docs "$@"'
+run = 'wf vet --docs "$@" && { test $# -gt 0 || wf vet --docs */MAP.md; }'
 where = "local"
 timeout_seconds = 60
 tier = 1

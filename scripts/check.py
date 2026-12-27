@@ -85,6 +85,15 @@ def check_spec_version():
         fail(f"spec version mismatch: VERSION={version} spec={m.group(1)}")
 
 
+def check_current_copies():
+    """Door installs these two files under the current version's number."""
+    version = (ROOT / "spec/VERSION").read_text().strip()
+    for name in ("VERSION", "archive-spec.md"):
+        released = ROOT / "spec" / version / name
+        if not released.is_file() or released.read_bytes() != (ROOT / "spec" / name).read_bytes():
+            fail(f"spec/{name}: not a byte copy of spec/{version}/{name}; unreleased text waits in docs/proposals/ (docs/releases/README.md)")
+
+
 def check_decisions():
     for problem in decisions.problems(ROOT / "docs/decisions"):
         fail(f"docs/decisions/{problem}")
@@ -242,7 +251,7 @@ if sys.argv[1:] == ["--claims"]:
     report_claims()
     sys.exit(0)
 
-for check in (check_banned_words, check_links, check_orphans, check_spec_version, check_decisions, check_invariants_cite_decisions, check_invariant_refs, check_agent_files, check_licenses, check_contract_catalogs, check_data_files):
+for check in (check_banned_words, check_links, check_orphans, check_spec_version, check_current_copies, check_decisions, check_invariants_cite_decisions, check_invariant_refs, check_agent_files, check_licenses, check_contract_catalogs, check_data_files):
     check()
 
 if errors:

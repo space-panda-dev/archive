@@ -1,7 +1,8 @@
 # 0115. CI skips the build for a push that changes only prose no build reads, and cancels superseded runs
 
 Status: accepted (operator, 2026-10-21); amends
-[ADR 0062](0062-release-bundle-and-ci.md)'s "CI runs everything on every push"
+[ADR 0062](0062-release-bundle-and-ci.md)'s "CI runs everything on every push";
+amended 2026-12-27: each folder's `MAP.md` is skipped prose too
 
 ## Context
 
@@ -19,8 +20,8 @@ unchanged. Documentation is what it checks, so it never skips.
 
 **The build and test workflow skips prose that no build reads.**
 `.github/workflows/ci.yml` ignores a push or pull request whose every changed
-path is a top-level `*.md` file, a decision record under `docs/decisions/`,
-or `.workshop.toml`. Nothing in the Haskell package, the Python suites, the
+path is a top-level `*.md` file, a folder's `MAP.md`, a decision record under
+`docs/decisions/`, or `.workshop.toml`. Nothing in the Haskell package, the Python suites, the
 image or the bundle reads them. Any other change, including `docs/` files
 that tests read (the feature-bank document, World's README) and the
 specification's Markdown, runs everything as before. A file added to that

@@ -192,8 +192,8 @@ seconds per second of audio.
 **Add an extractor.** `extractors/<id>/extractor.json` and its program; a test
 through the runner (pattern in `test_bank.py`); its digest in `SHIPPED` in
 `test_bank.py` (let the test print it); a row in the shipped table of
-`docs/feature-bank.md`, and what it writes in the extractor table that
-[README.md](README.md) leads to.
+`docs/feature-bank.md`, and a section on what it writes in
+[docs/extractors.md](docs/extractors.md).
 
 **Bump an extractor version.** `version` in its `extractor.json`, its `SHIPPED`
 digest, and its row in `docs/feature-bank.md` with a line on what changed.

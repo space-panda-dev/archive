@@ -72,7 +72,7 @@ closed to others. A `commit` relay refreshes World after each commit with
 `archive_command`, which needs `ARCHIVE_GIT_EXECUTABLE` and
 `ARCHIVE_GIT_ANNEX_EXECUTABLE` in the relay's environment, as Door does.
 `media_root` is optional: it names the derived-media root that
-[`enrich/media.py`](../enrich/README.md) writes. Without it the relay works as
+[`enrich/media.py`](../enrich/docs/derived-media.md) writes. Without it the relay works as
 before, and the media routes refuse with `media_not_derived`. The relay must
 run as the user that made the derived media, whose files only that user can
 read. `bank_root` is the feature bank's root (often the same directory), and

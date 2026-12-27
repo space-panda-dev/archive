@@ -7,7 +7,7 @@ Archive-facing part ADR 0006 describes: it reads the archive only through
 holds them (ADR 0023), and hands the batch to `door admit`. It never writes a
 record or touches the archive's files itself: Door decides every revision.
 
-Standard library only. The interface is documented in README.md.
+Standard library only. The interface is documented in docs/adapter.md.
 """
 
 from __future__ import annotations

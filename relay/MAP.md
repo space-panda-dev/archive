@@ -58,7 +58,8 @@ speed), 0069 (media by digest). A local probe's `GET /health` and
 ## Common tasks
 
 **Add a relay route.** Its entry in the route tables and its handler, in
-`relay.py` or `served.py`; the path in `openapi.json`; a test in
+`relay.py` or `served.py`; the path in `openapi.json`, reusing its
+`components` ([README.md](README.md#add-a-route)); a test in
 `tests/test_relay.py`; a row in the route table of
 [README.md](README.md#routes). Governs: ADR 0060.
 
