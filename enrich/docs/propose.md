@@ -25,8 +25,9 @@ proposes nothing and says which features it lacked.
 - `--artifact` names the mix; `--stream` chooses its audio stream claim when
   it has several, as `enrich detect` does, and must describe the first audio
   stream, the one every extractor decodes. `--all` proposes for every
-  Artifact with exactly one audio stream claim, one at a time (an Artifact
-  with several is reported and left for `--artifact`): the backfill. A
+  Artifact with one audio stream claim, or several that say exactly the same,
+  one at a time (an Artifact with several that differ is named in `detail` and
+  left for `--artifact`): the backfill. A
   recording never probed has no audio stream claim, so `--all` cannot propose
   for it: the answer lists each Artifact with no such claim whose local
   content's first bytes are audio or video under `unprobed`, says in

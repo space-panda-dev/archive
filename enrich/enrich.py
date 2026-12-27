@@ -188,8 +188,9 @@ def stream_claims(reader: adapter.ArchiveReader, artifact: dict[str, Any]) -> li
 
 def choose_stream(reader: adapter.ArchiveReader, artifact: dict[str, Any], wanted: str | None) -> dict[str, Any]:
     """The stream claim the spans are measured against: the one named, or
-    the only one about this Artifact revision. Several are never chosen
-    between silently."""
+    the only one about this Artifact revision, or the first of several that
+    say exactly the same. Claims that differ are never chosen between
+    silently."""
     claims = stream_claims(reader, artifact)
     if wanted is not None:
         for claim in claims:
@@ -200,6 +201,7 @@ def choose_stream(reader: adapter.ArchiveReader, artifact: dict[str, Any], wante
     if not claims:
         raise CommandError(f"no audio_stream claim states the facts of revision {artifact['revision_id']} of "
                            f"{artifact['object_id']}; run enrich probe first")
+    claims = adapter.distinct(claims)
     if len(claims) > 1:
         listed = ", ".join(f"{c['object_id']} (stream {c['payload'].get('stream_index')})" for c in claims)
         raise CommandError(f"several audio_stream claims are about this Artifact revision; name one with "
