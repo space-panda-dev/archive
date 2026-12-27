@@ -1,7 +1,8 @@
 # 0094. People's writes: grants are transitions, and members set their own limits
 
 Status: accepted (operator, 2026-10-19); proposed in wave 1 and its open
-questions settled the same day
+questions settled the same day; amended 2026-10-20 by
+[ADR 0113](0113-editing-lead-sheets.md) (editing lead sheets)
 
 [ADR 0088](0088-bandmates.md) lets a bandmate with a relay login assert
 claims in their own name. What they may send is one fixed list,

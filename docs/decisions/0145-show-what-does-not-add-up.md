@@ -1,7 +1,8 @@
 # 0145. A claim that does not add up is shown, with what is wrong
 
-Status: proposed (the operator chose this on 2026-12-26; merging this accepts
-it). It amends ADRs [0142](0142-one-unreadable-claim.md) and
+Status: accepted (operator, by merging, 2026-12-26); the operator chose the
+direction the same day; built with this record. Only what cannot be worked out
+is left blank. It amends ADRs [0142](0142-one-unreadable-claim.md) and
 [0144](0144-door-does-not-judge-music.md).
 
 Since ADR 0144 Door keeps a claim whatever its music. World still set aside,

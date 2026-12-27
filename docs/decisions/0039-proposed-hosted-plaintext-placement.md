@@ -1,4 +1,4 @@
-# 0039. Proposed hosted plaintext managed placement
+# 0039. Proposed hosted plaintext managed placement and authenticated seedbox projections
 
 Status: proposed
 

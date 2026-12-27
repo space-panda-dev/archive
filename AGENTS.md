@@ -10,7 +10,8 @@ no personal archival data belongs here.
 Read [MAP.md](MAP.md) first: where each part lives, its tests, and the ADRs
 and invariants that govern it. Then search instead of reading whole documents:
 
-- the decision: `rg -n '<topic>' docs/decisions/README.md`, then that record;
+- the decision: `python3 scripts/decisions.py <topic>` (titles and statuses),
+  then that record;
 - the rule: `rg -n 'INV-<n>' docs/invariants.md` (cite rules as `INV-2`);
 - the word: `rg -n '<word>' docs/vocabulary.md`;
 - what is open: `rg -n '<topic>' docs/open-questions.md`, so you do not
@@ -64,9 +65,9 @@ person accepts the change.
 
 ## Checks
 
-`make check` (suite `check`): links, the specification's version, the ADR
-index, cited invariants, orphans, licences in `REUSE.toml`, and the old
-umbrella project's word. `make test` builds Door and Archive and runs every
+`make check` (suite `check`): links, the specification's version, decision
+records' numbers and statuses, cited invariants, orphans, licences in
+`REUSE.toml`, and the old umbrella project's word. `make test` builds Door and Archive and runs every
 suite. With wf: `wf check --tier 30 --changed` before a commit (`check`,
 `docs` for stale claims in the docs, and the fast suites your change
 touches), `wf check --tier night --changed --on laptop` before a merge.

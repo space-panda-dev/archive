@@ -1,7 +1,8 @@
 # 0143. Music is a layer on top, and the relay only carries it
 
-Status: proposed (the operator chose the direction on 2026-12-26; merging this
-accepts it). It moves what ADRs [0135](0135-track-copies-and-recording-facts.md),
+Status: accepted (operator, by merging, 2026-12-26); the operator chose the
+direction the same day; built with this record, in `music/`. It moves what
+ADRs [0135](0135-track-copies-and-recording-facts.md),
 [0136](0136-swing-from-saved-beats.md), [0137](0137-hum-to-find.md),
 [0138](0138-key-from-saved-chords.md) and
 [0140](0140-a-persons-key-for-a-song.md) built, and changes no answer.

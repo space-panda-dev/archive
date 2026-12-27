@@ -1,8 +1,9 @@
 # 0089. Practice audio from the stems, transposition, and exports that are views until shared
 
 Status: accepted (operator, 2026-10-18); note added 2026-10-19 (sends beyond
-the circle, and what the 0.0.10 amendments add to exports); amended
-2026-10-20 (ADR 0113) and 2026-10-22 (ADR 0116: the `ireal` format)
+the circle, and what the 0.0.10 amendments add to exports); amended 2026-10-20
+(ADR 0113: open repeats, stacked verses) and 2026-10-22 (ADR 0116: the `ireal`
+format)
 
 A person learning a song from a lead sheet wants to hear it without their
 own part: the recording minus the bass, for the bassist; the vocal alone, to

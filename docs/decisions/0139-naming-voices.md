@@ -1,7 +1,9 @@
 # ADR 0139: A person names a voice, and a name follows only someone who agreed
 
-Status: proposed, 2026-12-25; amends [ADR 0104](0104-transcription-and-speakers.md).
-Nothing is built. Merging it accepts it.
+Status: accepted (operator, by merging, 2026-12-25); not built. It amends
+[ADR 0104](0104-transcription-and-speakers.md): a person names a voice in one
+recording by hand, the name is offered in others only for someone who agreed,
+and confirmations teach it.
 
 The operator wants to name a voice once in a rehearsal, see the name offered
 in the others, and have the offers improve as they are corrected.

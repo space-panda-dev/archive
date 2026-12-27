@@ -1,7 +1,7 @@
 # 0066. Machine-suggested spans are admitted claims
 
 Status: accepted; presets amended by [ADR 0091](0091-talk-needs-level.md) (talk needs level; a
-`studio` preset); amended 2026-12-22 (one run's suggestions count at a time)
+`studio` preset); amended 2026-12-22 (one run's suggestions count at a time, the newest)
 
 A fresh recording reaches World as a bare Artifact. The machine's suggested
 spans, its boundary candidates, exist only in the V2 system's preview cache, in
