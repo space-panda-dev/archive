@@ -15,3 +15,9 @@ SPDX-License-Identifier = "AGPL-3.0-or-later"
 path = ["fleet.toml", "deployment/release.json", "*.md", "docs/**", "spec/**", "world/*.md", "relay/*.md", "enrich/*.md", "enrich/bench/*.md", "capture/*.md", "documents/*.md", "documents/**/*.md", "world/examples/**", "world/tests/fixtures/**", "door/test/fixtures/**", "door/service.schema.json", "relay/openapi.json", "world/projection/**", "enrich/extractors/*/extractor.json", "enrich/aligners/*/extractor.json", "enrich/extractors/*/*.md", "enrich/extractors/talk-vibe/direction.json", "fixture/*.md", "fixture/plan.json", "fixture/content/**", "fixture/golden/**", "relay/commit.txt"]
 SPDX-FileCopyrightText = "The Archive contributors"
 SPDX-License-Identifier = "CC0-1.0"
+
+# Each area's map, beside its code.
+[[annotations]]
+path = ["**/MAP.md"]
+SPDX-FileCopyrightText = "The Archive contributors"
+SPDX-License-Identifier = "CC0-1.0"

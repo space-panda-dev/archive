@@ -60,3 +60,14 @@ release image holds everything needed and, by default, runs
 docker run -d --network host ghcr.io/<owner>/archive@sha256:<digest>
 curl -H 'Tailscale-User-Login: ci@example.invalid' http://127.0.0.1:8450/health
 ```
+
+## Working on it
+
+- `wf run` builds and serves the fixture from this checkout; `wf lease relay`
+  gives a client's worktree its own. With `--built`, `serve.py` serves a
+  fixture already made instead of building one.
+- `wf prove --golden` compares Door's and Archive's commands over the fixture,
+  normalised by `scripts/prove.py`, with `golden/`.
+- A new contract needs a step in `plan.json`, or World's conformance tests
+  fail. The file is long: read it with `json`.
+- Suite `fixture`: `test_fixture.py`.

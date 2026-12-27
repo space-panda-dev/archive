@@ -194,7 +194,16 @@ source continuing and another not, or a continuing take missing a source, is
 refused rather than resolved. A capped file whose header states no duration
 is refused too.
 
-## Test
+## Code and tests
+
+- `capture.py`: `main` (`import`), `read_directory`, `group`, `plan`, `admit`,
+  `enrich`. Long: search it.
+- `grammar.py`: what a recorder's file names say; `GRAMMARS`.
+- `propose_step.py`: the import's fifth step, bank entries and `enrich propose`.
+- `send.py`: sends a card read on another machine.
+
+Capture proposes and Door commits (INV-2; ADR 0070). Suite `capture`
+(`wf check capture`) runs `test_<module>.py`; without wf:
 
 ```sh
 python -m unittest discover -s capture -p 'test_*.py'
