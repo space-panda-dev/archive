@@ -63,6 +63,9 @@ PROJECTION_VERSION = 6
 # built at an earlier revision is rebuilt in full rather than extended, or its
 # older records would lack what the addition projects.
 PROJECTION_REVISIONS = {6: 15}
+# What a store keeps of the generations nothing selects any more (ADR 0055).
+GENERATIONS_KEPT = 3
+GENERATION_READ_SECONDS = 3600  # longer than any reader stays on one: full conformance took 9 minutes, 2026-12
 XSD = "http://www.w3.org/2001/XMLSchema#"
 UTC_INSTANT = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.([0-9]+))?Z\Z")
 DECIMAL = re.compile(r"-?(0|[1-9][0-9]*)(\.[0-9]+)?\Z")
@@ -1832,6 +1835,34 @@ def _install_generation(store_root: Path, archive_id: str, snapshot: str, fill: 
     _replace_pointer(store_root, _pointer(store_root, version), generation_id)
     if version == PROJECTION_VERSION:
         _replace_pointer(store_root, store_root / "CURRENT", generation_id)
+    if fill is not None:
+        _remove_old_generations(store_root, version)
+
+
+def _remove_old_generations(store_root: Path, version: int) -> None:
+    """Remove a version's generations beyond the newest `GENERATIONS_KEPT`.
+
+    One that a pointer selects stays, whatever its age. So does one replaced
+    in the last `GENERATION_READ_SECONDS`, because a query, a conformance
+    check, or another refresh may still be reading it. A removal that fails is
+    reported and tried again after the next new generation; the refresh it
+    follows stands.
+    """
+    versions = store_root / "versions"
+    try:
+        selected = {pointer.read_text(encoding="ascii").strip() for pointer in store_root.glob("CURRENT*")}
+        built = sorted(((path / "metadata.json").stat().st_mtime, path) for path in versions.iterdir()
+                       if re.fullmatch(rf"[0-9a-f]{{40,64}}-p{version}(?:r[0-9]+)?", path.name))
+        built.reverse()
+        for (replaced, _), (_, path) in zip(built[GENERATIONS_KEPT - 1:], built[GENERATIONS_KEPT:]):
+            if path.name not in selected and time.time() - replaced > GENERATION_READ_SECONDS:
+                # Out of `versions` first: a half-removed generation must never
+                # be found there and reused.
+                os.replace(path, Path(tempfile.mkdtemp(prefix=".world-old-", dir=store_root)) / path.name)
+        for removed in store_root.glob(".world-old-*"):
+            shutil.rmtree(removed)
+    except OSError as exc:
+        sys.stderr.write(f"world: an old generation was not removed: {exc}\n")
 
 
 def rebuild_store(
