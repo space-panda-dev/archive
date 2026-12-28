@@ -62,10 +62,11 @@ the worker could have started (`backfill_queue`). A task the spool failed
 for good, or could not put, runs here.
 
 `--follow` keeps it running: new bank requests every `poll_seconds`, first
-in the queue; new admissions every `rescan_seconds`; until stopped (SIGTERM,
-SIGINT) or `--follow-seconds` pass. Stopped, it waits for the running jobs;
-with `--leave-running` it leaves them running and ends, and the next start
-takes them on (`adopt_left`). A `propose --all` under way ends after the
+in the queue; every `rescan_seconds` new admissions, and in `songs` mode the
+songs people marked or a finder guessed since (`Planning.revise`); until
+stopped (SIGTERM, SIGINT) or `--follow-seconds` pass. Stopped, it waits for
+the running jobs; with `--leave-running` it leaves them running and ends, and
+the next start takes them on (`adopt_left`). A `propose --all` under way ends after the
 recording it is on. A request is planned only when the key
 this configuration gives what it asks for is the request's key (the relay's
 `bank_parameters` must be this configuration's `parameters`); otherwise it
@@ -505,8 +506,8 @@ def later_sources(export: dict[str, Any]) -> set[str]:
 
 def find_regions(recordings: list[Recording], export: dict[str, Any], archive: Path, reader: bank.Bank,
                  note: Callable[..., None]) -> None:
-    """Each recording's song regions by `regions.regions_for`'s precedence,
-    with `structure/playing` from the bank as the last source. A recording
+    """Each recording's song regions (`regions.regions_for`), with
+    `structure/playing` from the bank as the last source. A recording
     the export cannot place (no audio stream claim yet: a dry run before
     its probe) has none, and says why."""
     records = adapter.ArchiveReader.from_export(archive, export)
@@ -519,7 +520,8 @@ def find_regions(recordings: list[Recording], export: dict[str, Any], archive: P
                                                   for ref in r.get("refs", []))],
                               "selection_candidates": [{**pin(r), "refs": r.get("refs", [])} for r in records.heads.values()
                                   if any(cites(r, contract) for contract in
-                                         (regions.OCCURRENCE, regions.SELECTION, regions.SUGGESTIONS[0]))]}
+                                         (regions.OCCURRENCE, regions.SELECTION, regions.SUGGESTIONS[0],
+                                          regions.JUDGMENT))]}
         try:
             playing = None
             structure = reader.entry(recording.digest, "structure") if "structure" in reader.catalog.extractors \
@@ -813,6 +815,34 @@ class Planning:
         """Reconcile newly selected inputs through the existing planner only."""
         if self.chosen is None or not self.chosen.produce:
             return []
+        return self.recording(recording, refresh=True)
+
+    def revise(self, recording: Recording, found: Recording) -> list[Job]:
+        """Take up what a rescan `found` of a recording already planned: a
+        song someone marked or rejected, or a finder's guess that came later.
+        The jobs it added; those not started whose region is gone are dropped.
+
+        A region planned before stands while a song is still inside it, as a
+        made one covers a span edited within its margin, so an edit neither
+        makes the same audio twice nor stops what runs."""
+        if "region_source" not in found.evidence:
+            return []  # its songs could not be read: that is not having none (INV-24)
+        kept: list[Region] = []
+        for region in found.regions:
+            held = next((r for r in recording.regions if r.covers(region.start, region.end, region.rate)), region)
+            if held not in kept:
+                kept.append(held)
+        changed = kept != recording.regions
+        recording.regions, recording.songs, recording.length = kept, bool(kept), found.length
+        recording.span_source, recording.evidence = found.span_source, found.evidence
+        if not changed or self.mode != "songs":
+            return []
+        for mark, job in list(self.planned.items()):
+            if mark[0] == recording.object_id and job.region is not None and job.region not in kept \
+                    and job.status == "pending" and not job.requested:
+                job.unwanted = True  # the pool drops it
+                del self.planned[mark]
+                self.seen.discard(mark)
         return self.recording(recording, refresh=True)
 
     def recording(self, recording: Recording, refresh: bool = False) -> list[Job]:
@@ -1425,7 +1455,7 @@ def _main(args: argparse.Namespace, env: dict[str, str] | None = None,
         failures += sum(1 for j in planned.jobs if j.status in ("failed", "blocked"))
         complete = {j.recording.object_id: j.recording.seconds for j in planned.jobs}  # recordings all of whose jobs ran
         for job in planned.jobs:
-            if job.status != "done":
+            if job.status not in ("done", "dropped"):
                 complete.pop(job.recording.object_id, None)
         audio = sum(s for s in complete.values() if s)
         cost: dict[str, dict[str, float]] = {}

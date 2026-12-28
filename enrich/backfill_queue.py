@@ -101,7 +101,7 @@ class Job:
     routed: bool = False
     after: list["Job"] = field(default_factory=list)
     dependents: int = 0
-    status: str = "pending"  # pending, putting, put, running, done, failed, blocked
+    status: str = "pending"  # pending, putting, put, running, done, failed, blocked, dropped
     detail: str | None = None
     since: float = 0.0
     cpu_s: float = 0.0
@@ -112,6 +112,7 @@ class Job:
     tier: str = "background"
     requests: list[str] = field(default_factory=list)  # the request keys this job makes good
     given_up: bool = False  # its spool task was given up to run here; the task may still be taken
+    unwanted: bool = False  # planned over a region that is no longer a song's: dropped unless it has started
     left: "Left | None" = None  # its `extract.py run`, while that runs here
     leased_at: float | None = None  # when the worker leased its task (epoch seconds), when seen
 
@@ -204,7 +205,7 @@ class Runner:
         self.given_back = 0  # given-up tasks the worker took after all, so not made here
 
     def end(self, job: Job, status: str, detail: str | None = None) -> None:
-        """Inside the lock: the job is done, failed or blocked."""
+        """Inside the lock: the job is done, failed, blocked or dropped."""
         job.status = status
         if detail is not None:
             job.detail = detail
@@ -613,7 +614,10 @@ class Runner:
         with self.changed:
             while True:
                 for job in self.jobs:
-                    if job.status == "pending" and any(a.status in ("failed", "blocked") for a in job.after):
+                    if job.status == "pending" and job.unwanted:
+                        self.end(job, "dropped", "its region is no longer a song's")
+                        self.note(step="dropped", **job.describe())
+                    elif job.status == "pending" and any(a.status in ("failed", "blocked") for a in job.after):
                         self.end(job, "blocked", "what it measures was not made")
                         self.note(step="blocked", **job.describe())
                 stopping = self.intake is not None and self.stop()
