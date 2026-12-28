@@ -89,8 +89,8 @@ The longest files are `bank.py`, `backfill.py`, `proposers.py`, `extract.py`,
   stems and measures against the whole run's (ADR 0112). A manifest's
   `interchangeable` declares stand-in stems (ADR 0090's amendment;
   [format](../docs/feature-bank.md#interchangeable-entries)).
-- `regions.py`: song spans by precedence (`regions_of`, `regions_for`,
-  `expensive`) and `plan` per mode (ADR 0112).
+- `regions.py`: song spans, people's marks and the newest guesses together
+  (`song_spans`, `rejections`, `regions_of`, `regions_for`, `expensive`) and `plan` per mode (ADR 0112).
 - `remote.py`: an extractor run through Spool: `put`, `work`, `collect`
   (ADR 0090). `put` sends a lossless `make_transport` of the content, kept
   under the bank's `tmp/transports/` so `put_again` does not encode it again.
@@ -121,7 +121,7 @@ until every recording is usable, then the background by priority; `--follow`
 takes in new ones (ADR 0112 and its amendments).
 
 - `backfill.py`: `Planning` and `plan` (modes from `regions.plan`, region
-  jobs, requests first, `request_key`), `Schedule.tier`, `prioritise`,
+  jobs, requests first, `request_key`; `revise` when a recording's songs change), `Schedule.tier`, `prioritise`,
   `projection` (time to usable, with the proposal of each recording, and to
   done), `Planner.state` (reads the bank through `Bank`, over a region through
   `Catalog.within`), `unit_order` (probes first), `layout` and `copies`

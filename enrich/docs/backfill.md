@@ -54,7 +54,10 @@ or a probe failed.
 
 **`--follow`** keeps the pool running: new requests every `poll_seconds`,
 new admissions every `rescan_seconds` (600), until SIGTERM or SIGINT or
-`--follow-seconds`. A request is planned only when the key this
+`--follow-seconds`. In `songs` mode a rescan also takes up songs marked,
+rejected or guessed since on the recordings it has (`Planning.revise`,
+logged as `songs changed`): what is new is planned, what has not started and
+is no longer a song's is `dropped`, and what runs goes on. A request is planned only when the key this
 configuration gives it is the request's own (as `bank.ask` computes it);
 otherwise the asker reads with other parameters, and the request is
 reported and kept: the relay's `bank_parameters` must be the configuration's
@@ -93,8 +96,9 @@ also waits for the probe's measure (`f0-pesto` on the vocal stem), which
 whole. `songs` makes the cheap units whole and an expensive unit (recorded
 cost above `expensive_above`, 0.05 CPU-seconds per audio-second) over each of
 the recording's song regions (`regions.regions_for`: song occurrences,
-else selections, else the newest suggestions' `music` spans, else `structure/playing`
-read from the bank), one `extract.py run --region` job per region, filing
+selections and the newest suggestions' `music` spans together, less what a
+person rejected; `structure/playing` read from the bank only where there are
+none of these), one `extract.py run --region` job per region, filing
 region entries; one region that is the whole recording (a recording
 selected end to end) is made whole instead, so readers of whole entries
 find it and a routed unit may go to its worker; a recording with no song
