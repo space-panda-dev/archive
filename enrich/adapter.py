@@ -399,6 +399,17 @@ class ArchiveReader:
         return next(iter(self.index.equivalent_runs(result)), None)
 
 
+def distinct(claims: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The claims without a later one that says exactly what an earlier one
+    says. Two versions of a program are two methods, so INV-5 keeps what each
+    measured even when they agree; a reader needs only the first."""
+    found: list[dict[str, Any]] = []
+    for claim in claims:
+        if all(claim["payload"] != other["payload"] for other in found):
+            found.append(claim)
+    return found
+
+
 def equivalent_runs(records: Iterable[dict[str, Any]], result: RunResult) -> list[dict[str, Any]]:
     """All matching recorded derivations, using the admission identity rule.
 

@@ -307,13 +307,14 @@ def run(args: argparse.Namespace, env: dict[str, str], reader: adapter.ArchiveRe
                  if record["shape"] == "artifact" and reader.heads.get(record["object_id"]) is record]
     unprobed: list[dict[str, Any]] = []
     unexamined = 0
+    undecided: list[dict[str, Any]] = []
     failed: list[str] = []
     for artifact in artifacts:
         if stopping():
             raise ProposeError(f"stopped after {len(answers)} recordings; run again for the rest",
                                {"artifacts": answers})
         artifact = reader.head(artifact["object_id"])  # the reader may have been refreshed since
-        claims = stream_claims(reader, artifact)
+        claims = adapter.distinct(stream_claims(reader, artifact))
         if not claims:
             media_type = local_media_type(reader.root, artifact)
             if media_type is None:
@@ -322,8 +323,10 @@ def run(args: argparse.Namespace, env: dict[str, str], reader: adapter.ArchiveRe
                 unprobed.append({"artifact": pin(artifact), "media_type": media_type})
             continue
         if len(claims) > 1:
+            undecided.append(pin(artifact))
             answers.append({"artifact": pin(artifact), "status": "nothing_proposed",
-                            "detail": "several audio stream claims are about it; propose it alone with --stream"})
+                            "detail": "several audio stream claims that differ are about it; propose it alone "
+                                      "with --stream"})
             continue
         try:
             first_stream(claims, claims[0])
@@ -337,10 +340,10 @@ def run(args: argparse.Namespace, env: dict[str, str], reader: adapter.ArchiveRe
         raise ProposeError(f"{len(failed)} of {len(answers)} recordings failed; the others were proposed. "
                            + "; ".join(failed[:FAILURES_NAMED])
                            + (f"; and {len(failed) - FAILURES_NAMED} more" if len(failed) > FAILURES_NAMED else ""),
-                           {"artifacts": answers, **unprobed_report(unprobed, unexamined)})
+                           {"artifacts": answers, **passed_over(unprobed, unexamined, undecided)})
     status = strongest([answer["status"] for answer in answers])
     answer = {"status": status, "artifacts": answers}
-    answer.update(unprobed_report(unprobed, unexamined))
+    answer.update(passed_over(unprobed, unexamined, undecided))
     return (NOTHING_PROPOSED if status == "nothing_proposed" else 0), answer
 
 
@@ -358,11 +361,13 @@ def local_media_type(root: Path, artifact: dict[str, Any]) -> str | None:
         return None
 
 
-def unprobed_report(unprobed: list[dict[str, Any]], unexamined: int) -> dict[str, Any]:
-    """What `--all` passed over because no audio_stream claim is about it:
-    proposers measure against a probed stream, so a recording never probed
-    proposes nothing until `enrich probe` has run on it."""
-    if not unprobed and not unexamined:
+def passed_over(unprobed: list[dict[str, Any]], unexamined: int,
+                undecided: list[dict[str, Any]]) -> dict[str, Any]:
+    """What `--all` passed over, because no audio_stream claim is about it or
+    because several that differ are: proposers measure against one probed
+    stream, so a recording never probed proposes nothing until `enrich probe`
+    has run on it, and one with several until a person names one."""
+    if not unprobed and not unexamined and not undecided:
         return {}
     parts = []
     if unprobed:
@@ -373,6 +378,11 @@ def unprobed_report(unprobed: list[dict[str, Any]], unexamined: int) -> dict[str
     if unexamined:
         parts.append(f"{unexamined} other Artifact{'s' if unexamined != 1 else ''} with no audio_stream claim "
                      f"{'have' if unexamined != 1 else 'has'} no local content that could be read to examine")
+    if undecided:
+        parts.append(f"{len(undecided)} recording{'s' if len(undecided) != 1 else ''} with several audio_stream claims "
+                     f"that differ, so nothing was proposed: run `enrich propose --artifact <id> --stream <claim id>` "
+                     f"on {', '.join(item['id'] for item in undecided[:FAILURES_NAMED])}"
+                     + (f" and {len(undecided) - FAILURES_NAMED} more" if len(undecided) > FAILURES_NAMED else ""))
     return {"unprobed": unprobed, "detail": "; ".join(parts)}
 
 
