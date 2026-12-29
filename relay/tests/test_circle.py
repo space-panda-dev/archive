@@ -356,6 +356,14 @@ class CircleChecks(unittest.TestCase):
         self.assertEqual((status, answer["error"]["code"]), (404, "view_subject_not_found"))
         self.assertEqual(call("POST", "/world/view", hidden)[0], 200)
 
+    def test_a_view_of_a_claim_that_does_not_add_up_says_so_as_described(self) -> None:
+        call = self.relay()
+        [noted, *_] = sorted(rid for rid, record in self.access.by_revision.items() if record.get("caveats"))
+        status, _, answer = call("POST", "/world/view", {
+            "view": "archive.view/standing", "version": "1", "subject": {"claim": self.pin_of(noted)}})
+        self.assertEqual(status, 200, answer)  # and `call` checks the answer against openapi.json
+        self.assertEqual(answer["result"]["caveats"][noted], self.access.by_revision[noted]["caveats"])
+
     def test_the_readable_set_is_the_operator_s_to_read(self) -> None:
         call = self.relay()
         request = {"view": "archive.view/readable_set", "version": "1",

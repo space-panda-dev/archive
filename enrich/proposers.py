@@ -947,6 +947,27 @@ def drop_bleed(notes: list[dict[str, int]], levels: Any, grid: dict[str, int] | 
     return kept, dropped
 
 
+# -- talk in a vocal line (ADR 0146) ----------------------------------------
+
+TALK_SETTINGS = {
+    "applies_to": "notes read from a vocal stem",
+    "inside": "a note with at least half its length inside the talk-vibe/talk stretches is dropped: speech has a "
+              "pitch, and a pitch tracker follows it as it does singing",
+}
+
+
+def drop_talk(notes: list[dict[str, int]], talk: list[tuple[int, int]]) -> list[dict[str, int]]:
+    """The notes without those that are at least half inside talk, given as
+    (start, end) samples that do not overlap (see TALK_SETTINGS)."""
+    kept = []
+    for note in notes:
+        onset, offset = note["onset_sample"], note["offset_sample"]
+        shared = sum(max(0, min(offset, end) - max(onset, start)) for start, end in talk)
+        if 2 * shared < offset - onset:
+            kept.append(note)
+    return kept
+
+
 # -- key, tuning, notes, sections (named in --proposers only) ---------------
 
 KEY_LABEL = re.compile(r"(?P<tonic>[A-G][#b]?) (?P<mode>[a-z]+(?: minor)?)(?P<scale> scale)?\Z")
@@ -1100,7 +1121,7 @@ def propose_vocal_notes(context: Context) -> Proposal | Lacking:
 def _propose_notes(context: Context, method: str) -> Proposal | Lacking:
     """The vocal line (or the mix's melody): built from f0-pesto of the vocal
     stem where the bank holds it, else melody/notes; a vocal line without
-    separation bleed."""
+    separation bleed, or notes where people talk."""
     resolved = resolve_inputs(method, context)
     context = replace(context, inputs=resolved)
     entry, pesto, feature = resolved.entries["melody"], resolved.entries["f0-pesto"], resolved.source
@@ -1192,6 +1213,21 @@ def _propose_notes(context: Context, method: str) -> Proposal | Lacking:
         proposal.settings["bleed"] = bleed
         if not found:
             return Lacking(detail="every note of the vocal line is separation bleed")
+    if payload["part"] == "vocals":
+        talk: dict[str, Any] = dict(TALK_SETTINGS)
+        heard = resolved.optional.get("talk-vibe")
+        if heard is None:
+            talk["stretches"] = "talk-vibe/talk is not in the bank, so no note was dropped as talk"
+        else:
+            read(proposal, context, heard, "talk")
+            stretches = [(start, end) for start, end, _ in timed_spans(
+                heard.items("talk"), context, "talk-vibe/talk", shift_of(heard, context))]
+            count = len(found)
+            found = drop_talk(found, stretches)
+            talk.update(stretches=len(stretches), dropped=count - len(found))
+        proposal.settings["talk"] = talk
+        if not found:
+            return Lacking(detail="every note of the vocal line is where talk-vibe hears talk")
     if len(found) > MAX_NOTES:
         raise ProposerError(f"the line holds {len(found)} notes; a claim holds at most {MAX_NOTES}")
     proposal.outputs = [Planned(NOTES, "notes", {**payload, "notes": found})]
@@ -1307,6 +1343,7 @@ def propose_timed_lyrics(context: Context) -> Proposal | Lacking:
 
 
 _TUNING_READ = FeatureRead("tonal", ("tuning_confidence", "tuning_cents"))
+_TALK_READ = FeatureRead("talk-vibe", ("talk",))
 _BASS_READS = (FeatureRead("stems", ("bass",)),
                FeatureRead("tonal", ("bass_chroma", "pitched"), "stems/bass"))
 _BASS_PATHS = tuple(_path(name, _BASS_READS + (read,)) for name, read in (
@@ -1328,20 +1365,20 @@ PROPOSERS: dict[str, Proposer] = {proposer.id: proposer for proposer in (
     Proposer("key", "2", propose_key, _direct(KEY_REGIONS, "tonal", ("key_regions",))),
     Proposer("tuning", "1", propose_tuning, _direct(TUNING, "tonal",
         ("tuning_cents", "tuning_confidence", "tuning_drift", "tuning_windows"))),
-    Proposer("vocal-notes", "1", propose_vocal_notes, Requirement((NOTES,), ("whole", "region"),
+    Proposer("vocal-notes", "2", propose_vocal_notes, Requirement((NOTES,), ("whole", "region"),
         (_path("vocal-contour", (FeatureRead("stems", ("vocals",)),
                                 FeatureRead("vocal-contour", ("notes", "provenance"), "stems/vocals"))),
          _path("vocal-contour-6s", (FeatureRead("stems-6s", ("vocals",)),
                                    FeatureRead("vocal-contour", ("notes", "provenance"), "stems-6s/vocals")))),
-        (), "notes")),
-    Proposer("notes", "5", propose_notes, Requirement((NOTES,), ("whole", "region"),
+        (_TALK_READ,), "notes")),
+    Proposer("notes", "6", propose_notes, Requirement((NOTES,), ("whole", "region"),
         (_path("vocal-contour", (FeatureRead("stems", ("vocals",)),
                                 FeatureRead("vocal-contour", ("notes", "provenance"), "stems/vocals"))),
          _path("vocal-pesto", (FeatureRead("stems", ("vocals",)),
                                FeatureRead("f0-pesto", ("f0", "level_db"), "stems/vocals"))),
          _path("melody", (FeatureRead("stems", ("vocals",)),
                           FeatureRead("melody", ("notes",), "stems/vocals")))),
-        (_TUNING_READ, FeatureRead("rhythm", ("pulse",)), *_BASS_READS,
+        (_TUNING_READ, _TALK_READ, FeatureRead("rhythm", ("pulse",)), *_BASS_READS,
          FeatureRead("f0-pesto", ("f0", "level_db"), "stems/bass"),
          FeatureRead("notes-basic-pitch", ("notes",), "stems/bass"),
          FeatureRead("melody", ("level_db", "loud_db"), "stems/vocals"),

@@ -138,7 +138,7 @@ into [-50, 50), with its confidence; drift spans where windows depart from it
 by more than 10 cents, overlapping ones merged at their mean tuning and
 concentration. Nothing when the extractor reports no tuning.
 
-### `notes` (version 5)
+### `notes` (version 6)
 
 Reads: on melody's default input when it is a vocal stem, `f0-pesto/f0` and
 `f0-pesto/level_db` of it (`extract.py run f0-pesto --from stems/vocals`), with
@@ -166,7 +166,13 @@ dropped.
 
 Where the bank holds `vocal-contour` of the vocal stem, `notes` reads that
 first ([vocal contour](vocal-contour.md)).
-`vocal-notes`, version 1, reads nothing else.
+`vocal-notes`, version 2, reads nothing else but the talk below.
+
+A vocal line from any of these leaves out a note with at least half its length
+where `talk-vibe/talk` of the recording hears talk
+([ADR 0146](../../docs/decisions/0146-no-notes-where-people-talk.md)). The run's
+settings say how many it dropped; a recording not measured for talk drops none,
+and the settings say so.
 
 ### `bass-line` (version 2)
 
