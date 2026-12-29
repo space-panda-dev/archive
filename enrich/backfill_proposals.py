@@ -448,7 +448,8 @@ class Scan:
 
 class Follow:
     """`--follow`: every `poll_seconds`, the bank's new requests, first in
-    the queue; every `rescan_seconds`, new admissions (probed, then planned),
+    the queue; every `rescan_seconds`, new admissions (probed, then planned)
+    and what changed about the songs of those it has (`Planning.revise`),
     read from the archive only when `scan` says a rescan could find any;
     until `--follow-seconds` pass or the unit is stopped (SIGTERM, SIGINT).
     `discover` and `report` are the backfill's (`backfill.discover`,
@@ -483,15 +484,23 @@ class Follow:
             except (BackfillError, OSError) as exc:
                 self.note(step="rescan failed", error=str(exc)[-600:])
                 present = []
-            known = {r.object_id for r in self.present}
+            known = {r.object_id: r for r in self.present}
+            revised = [job for r in present if r.object_id in known
+                       for job in self.planning.revise(known[r.object_id], r)]
+            if revised:
+                added += revised
+                self.note(step="songs changed", recordings=len({j.recording.object_id for j in revised}),
+                          jobs=len(revised))
             new = [r for r in present if r.object_id not in known]
             if new:
                 self.present.extend(new)
-                self.prioritise(self.present)
+            self.prioritise(self.present)
+            if new:
+                before = len(added)
                 for recording in new:
                     self.by_digest[recording.digest] = recording
                     added += self.planning.recording(recording)
-                self.note(step="new recordings", count=len(new), jobs=len(added))
+                self.note(step="new recordings", count=len(new), jobs=len(added) - before)
         try:
             asked = bank.requests(self.root)
         except (bank.BankError, OSError) as exc:

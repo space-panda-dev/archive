@@ -1,10 +1,10 @@
 # ADR 0134: Where people talk is suggested by the sound, and never claimed
 
-Status: proposed, 2026-12-23; built with this record. Merging it accepts it
-and changes nothing until the operator configures the model and lists the
-extractor. Amended by
-[ADR 0146](0146-no-notes-where-people-talk.md): vocal notes are not proposed
-where it hears talk.
+Status: accepted (operator, by merging, 2026-12-23); built with this record,
+as a regenerable feature. It changes nothing until the operator configures the
+model and lists the extractor. Amended by
+[0146](0146-no-notes-where-people-talk.md) (vocal notes are not proposed where
+it hears talk).
 
 A reviewer wants to know which parts of a rehearsal are talk. Two things say
 so today. The span detector calls quiet, unpitched spans talk

@@ -282,10 +282,9 @@ class Proposed(unittest.TestCase):
         self.assertEqual((code, again["status"], support.head(self.root)), (0, "unchanged", head), again)
 
     def test_a_backfill_that_asks_only_for_transcripts_makes_and_proposes_them(self) -> None:
-        # README.md's configuration, with this machine's programs.
-        readme = (HERE / "README.md").read_text(encoding="utf-8")
-        section = readme.partition("\n### Transcripts\n")[2]
-        config = json.loads(section.partition("```json\n")[2].partition("```")[0])
+        # docs/transcripts.md's configuration, with this machine's programs.
+        guide = (HERE / "docs" / "transcripts.md").read_text(encoding="utf-8")
+        config = json.loads(guide.partition("```json\n")[2].partition("```")[0])
         self.assertEqual(set(config["programs"]), {"whisper-cli", "whisper-model"})
         words = asr_programs(self.tmp)[1::2]
         config["programs"] = dict(word.split("=", 1) for word in words)

@@ -1,7 +1,8 @@
-# ADR 0146: Vocal notes are not proposed where people are talking
+# 0146. Vocal notes are not proposed where people are talking
 
-Status: proposed, 2026-12-27; built with this record. Merging it accepts it.
-Amends [ADR 0134](0134-talk-by-sound.md).
+Status: accepted (operator, by merging, 2026-12-29); the operator chose the
+direction on 2026-12-27; built with this record. It amends
+[ADR 0134](0134-talk-by-sound.md).
 
 Speech has a pitch, and a pitch tracker follows it as it does singing. Once
 the trackers could hear quiet recordings, a good part of the new vocal pitch

@@ -28,6 +28,7 @@ module Archive.Door.Types
   ) where
 
 import Archive.Door.Json.Access (requiredArray, requiredText, requiredValue)
+import Archive.Door.Layout (releasedSince)
 import Data.Aeson (Value (Array, Number, Object, String))
 import qualified Data.Aeson.Key as Key
 import qualified Data.Aeson.KeyMap as KeyMap
@@ -539,9 +540,9 @@ validateEntityPayload specification (Object object) = do
   requireOnly ["kind", "label"] object "entity payload"
   kind <- requiredText "kind" object
   let installedKinds = ["person", "organisation", "software", "model", "process"]
-        <> (if specification `elem` ["archive/0.0.3", "archive/0.0.4", "archive/0.0.5", "archive/0.0.6", "archive/0.0.7", "archive/0.0.8", "archive/0.0.9", "archive/0.0.10", "archive/0.0.11", "archive/0.0.12", "archive/0.0.13", "archive/0.0.14", "archive/0.0.15"] then ["musical_work"] else [])
-        <> (if specification `elem` ["archive/0.0.5", "archive/0.0.6", "archive/0.0.7", "archive/0.0.8", "archive/0.0.9", "archive/0.0.10", "archive/0.0.11", "archive/0.0.12", "archive/0.0.13", "archive/0.0.14", "archive/0.0.15"] then ["recording_session"] else [])
-        <> (if specification `elem` ["archive/0.0.9", "archive/0.0.10", "archive/0.0.11", "archive/0.0.12", "archive/0.0.13", "archive/0.0.14", "archive/0.0.15"] then ["release", "recording"] else [])
+        <> (if releasedSince "archive/0.0.3" specification then ["musical_work"] else [])
+        <> (if releasedSince "archive/0.0.5" specification then ["recording_session"] else [])
+        <> (if releasedSince "archive/0.0.9" specification then ["release", "recording"] else [])
   if kind `elem` installedKinds
     then pure ()
     else Left "entity kind is not defined by the core context"

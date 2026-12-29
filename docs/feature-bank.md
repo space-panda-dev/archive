@@ -536,8 +536,8 @@ features it needs (by extractor, then output), and its outputs by kind. The
 manifests are authoritative; `test_the_format_lists_every_shipped_extractor_as_its_manifest_declares_it`
 in [`enrich/test_bank.py`](../enrich/test_bank.py) fails when this table and
 the manifests disagree. What each output means, its units, and its
-parameters are in the manifest's descriptions and in the
-[`enrich/README.md`](../enrich/README.md#extractpy-the-feature-bank) table.
+parameters are in the manifest's descriptions and in
+[`enrich/docs/extractors.md`](../enrich/docs/extractors.md).
 
 | Extractor | Version | Needs | Outputs |
 |---|---|---|---|

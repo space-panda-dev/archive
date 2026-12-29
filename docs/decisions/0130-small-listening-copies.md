@@ -1,8 +1,8 @@
 # 0130. A small listening copy and a waveform overview, for a slow link
 
-Status: proposed, 2026-12-22; built with this record, because it is mechanism
-under [ADR 0069](0069-derived-media.md) and adds to it without changing what
-it serves. Merging it accepts it.
+Status: accepted (operator, by merging, 2026-12-22); built with this record,
+because it is mechanism under [ADR 0069](0069-derived-media.md) and adds to it
+without changing what it serves.
 
 The operator asked for the review clients to load quickly over the tailnet,
 from another country too, and for smaller audio files. Three costs of ADR

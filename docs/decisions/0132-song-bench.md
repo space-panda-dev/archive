@@ -1,7 +1,8 @@
 # ADR 0132: The song bench scores where songs start and end
 
-Status: accepted, 2026-12-22, by merging it; built with this record. Amended
-2026-12-22 (a trial can be judged in Review).
+Status: accepted, 2026-12-22, by merging it; built with this record. The
+answers are accepted songs, rough or exact. Amended 2026-12-22 (a trial can be
+judged in Review, on a scratch archive).
 
 Finding the songs in a rehearsal is what the operator most wants the machine
 to do better, and nothing measures it. [ADR 0066](0066-span-suggestions.md)'s

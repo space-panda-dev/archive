@@ -13,9 +13,9 @@ name: CI
 on:
   push:
     branches: [main]
-    paths-ignore: ["*.md", "docs/decisions/**", ".workshop.toml"]
+    paths-ignore: ["*.md", "**/MAP.md", "docs/decisions/**", ".workshop.toml"]
   pull_request:
-    paths-ignore: ["*.md", "docs/decisions/**", ".workshop.toml"]
+    paths-ignore: ["*.md", "**/MAP.md", "docs/decisions/**", ".workshop.toml"]
 
 # A newer push to the same pull request cancels the older run; main keeps
 # every run.

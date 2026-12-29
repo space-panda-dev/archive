@@ -1,11 +1,13 @@
 # 0085. Documents arrive through the relay; lyrics are timed by reference; sensitivity and rights are claims
 
-Status: accepted (operator, 2026-10-18); amended 2026-10-19 (syllables,
-their notes, and forced alignment; the check beyond the circle; both
-accepted by the operator, 2026-10-19); amended 2026-10-19 by
-[ADR 0092](0092-internet-exposure.md) (the "circle" setting writes `GREEN`;
-accepted by the operator, 2026-10-19); amended 2026-11-27 (how the
-forced-alignment extractor is run; accepted by the operator, 2026-11-27)
+Status: accepted (operator, 2026-10-18); amended 2026-10-19 (syllables, their
+notes, and forced alignment; Door's check of an approval beyond the circle,
+and World's `may_publish`; both accepted by the operator, 2026-10-19); amended
+2026-10-19 by [ADR 0092](0092-internet-exposure.md) (the "circle" setting
+writes `GREEN`; accepted by the operator, 2026-10-19); amended 2026-10-20 by
+[ADR 0113](0113-editing-lead-sheets.md) (underlays, edited lyrics); amended
+2026-11-27 (how the forced-alignment extractor, `enrich align-lyrics`, is run;
+accepted by the operator, 2026-11-27)
 
 A lead sheet joins chords, meter, form, melody, and lyrics. Specification
 0.0.9 holds chords and meter ([ADR 0077](0077-chord-stacks-and-meter.md)),

@@ -56,8 +56,10 @@ def configuration(path):
 
 
 def release(target):
-    if target != '0.0.15':
-        raise ValueError('this command supports only target specification 0.0.15')
+    # The package carries one release's text, the one spec/VERSION names.
+    carried = (ROOT / 'spec/VERSION').read_text().strip()
+    if target != carried:
+        raise ValueError(f'this command supports only target specification {carried}')
     catalog = read_json(ROOT / 'spec' / target / 'contracts.json')
     if catalog['spec'] != 'archive/' + target:
         raise ValueError('packaged target catalog specification differs')

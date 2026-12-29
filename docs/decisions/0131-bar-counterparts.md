@@ -1,7 +1,7 @@
 # 0131. The same written bar in another take is a named view
 
-Status: proposed, 2026-12-22; built with this record, as one more named view
-under [ADR 0082](0082-views-and-current.md). Merging it accepts it.
+Status: accepted (operator, by merging, 2026-12-22); built with this record,
+as one more named view under [ADR 0082](0082-views-and-current.md).
 
 A person comparing two takes of a song wants to change from one to the other
 and stay on the same bar. Which bar of take B is bar n of take A?

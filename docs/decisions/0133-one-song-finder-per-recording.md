@@ -1,7 +1,9 @@
 # ADR 0133: One setting chooses which finder suggests a new recording's songs
 
-Status: proposed, 2026-12-22; built with this record. Merging it accepts it
-and changes no import until the setting is set.
+Status: accepted (operator, by merging, 2026-12-22); built with this record.
+The finders are the detector and `songs`. The detector stays the default, so
+no import changes until the setting is set. It amends ADRs
+[0066](0066-span-suggestions.md) and [0132](0132-song-bench.md).
 
 The detector ([ADR 0066](0066-span-suggestions.md)) judges level and pitch
 against the whole recording. On the song bench

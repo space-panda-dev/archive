@@ -16,6 +16,7 @@ import io
 import gzip
 import json
 import os
+import re
 import shutil
 import socket
 import struct
@@ -50,7 +51,7 @@ BOOTSTRAP_EXPORT = ROOT / "world/tests/fixtures/bootstrap-export.json"
 # One archive at two snapshots, captured from Door, for reads across a refresh.
 CHAIN_CUT_EXPORT = ROOT / "world/tests/fixtures/door-world-chain-cut-export.json"
 CHAIN_EXPORT = ROOT / "world/tests/fixtures/door-world-chain-export.json"
-OPENAPI = json.loads((ROOT / "relay/openapi.json").read_text())
+DESCRIPTION = json.loads((ROOT / "relay/openapi.json").read_text())
 SERVICE_SCHEMA = json.loads((ROOT / "door/service.schema.json").read_text())
 LOGIN = "operator@example.test"
 AGENT = "urn:uuid:00000000-0000-4000-8000-000000000001"
@@ -63,6 +64,31 @@ ARCHIVE = os.environ.get("ARCHIVE_TEST_ARCHIVE")
 if os.environ.get("ARCHIVE_REQUIRE_INTEGRATION") and not (DOOR and ARCHIVE):
     raise RuntimeError("ARCHIVE_REQUIRE_INTEGRATION is set but ARCHIVE_TEST_DOOR or ARCHIVE_TEST_ARCHIVE is not")
 needs_door = unittest.skipUnless(DOOR and ARCHIVE, "set ARCHIVE_TEST_DOOR and ARCHIVE_TEST_ARCHIVE to run Door through the relay")
+
+
+def target(reference: str) -> dict:
+    """The part of relay/openapi.json a $ref names."""
+    found = DESCRIPTION
+    for key in reference.removeprefix("#/").split("/"):
+        found = found[key]
+    return found
+
+
+def written_out(node: object) -> object:
+    """A part of the description with its shared responses, parameters, and
+    headers in place of their $refs. A description beside a $ref wins over the
+    shared one (OpenAPI 3.1). A schema's $ref stays: jsonschema follows it."""
+    if isinstance(node, list):
+        return [written_out(item) for item in node]
+    if not isinstance(node, dict):
+        return node
+    reference = node.get("$ref", "#/components/schemas/")
+    if not reference.startswith("#/components/schemas/"):
+        return {**written_out(target(reference)), **{key: value for key, value in node.items() if key != "$ref"}}
+    return {key: written_out(value) for key, value in node.items()}
+
+
+OPENAPI = {**DESCRIPTION, "paths": written_out(DESCRIPTION["paths"])}
 
 
 def private(path: Path) -> Path:
@@ -196,6 +222,25 @@ class DescriptionChecks(unittest.TestCase):
     def test_routes_and_methods_are_the_described_ones(self) -> None:
         described_routes = {path: [method.upper() for method in item] for path, item in OPENAPI["paths"].items()}
         self.assertEqual(described_routes, {path: [method] for path, method in relay.ROUTES.items()})
+
+    def test_every_reference_names_a_component_and_every_component_is_used(self) -> None:
+        references = set(re.findall(r'"\$ref": "([^"]+)"', json.dumps(DESCRIPTION)))
+        for reference in references:
+            target(reference)  # KeyError when it names nothing
+        # A $ref may point inside a component, as to one property of a schema.
+        used = {"/".join(reference.split("/")[:4]) for reference in references}
+        shared = {f"#/components/{kind}/{name}" for kind, named in DESCRIPTION["components"].items()
+                  if kind != "securitySchemes" for name in named}
+        self.assertEqual(used, shared)
+
+    def test_a_shared_refusal_with_its_own_codes_names_them(self) -> None:
+        # The shared text of Refused names no code, so each use must.
+        for path, item in DESCRIPTION["paths"].items():
+            for operation in item.values():
+                for status, response in operation["responses"].items():
+                    if response.get("$ref") == "#/components/responses/Refused":
+                        with self.subTest(path=path, status=status):
+                            self.assertIn("description", response)
 
     def test_codes_are_the_relays_and_doors(self) -> None:
         documented = [option["const"] for option in OPENAPI["components"]["schemas"]["RefusalCode"]["oneOf"]]

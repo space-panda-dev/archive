@@ -605,6 +605,56 @@ class Plans(unittest.TestCase):
         self.assertFalse(any(j.routed for j in planned.jobs if j.region))
         self.assertEqual(planned.jobs[0].seconds, 180.0)  # a region job measures its region
 
+    def revised(self, before: list, after: list, mode: str = "songs", **evidence):
+        """A plan of a recording over `before`, and the jobs a rescan that finds `after` adds."""
+        rec = recording("a", regions=before)
+        planned = self.plan([rec], mode)
+        found = recording("a", regions=after)
+        found.evidence = {"region_source": "span_suggestions", **evidence}
+        return rec, planned, lambda: planned.planning.revise(rec, found)
+
+    def test_a_guess_or_mark_that_comes_later_is_planned_beside_what_was(self) -> None:
+        second = Region(44100 * 400, 44100 * 500, 44100)
+        for before in ([], [SONG]):
+            rec, planned, revise = self.revised(before, [SONG, second])
+            added = revise()
+            new = [r for r in (SONG, second) if r not in before]
+            self.assertEqual([j.region for j in added if j.unit == STEMS], new)
+            self.assertFalse(any(j.unwanted for j in planned.jobs))
+            self.assertEqual(revise(), [])  # quiet when nothing changed (INV-5)
+            self.assertTrue(rec.songs)
+
+    def test_a_region_a_song_is_still_inside_stands(self) -> None:
+        trimmed = Region(SONG.start + 44100 * 5, SONG.end - 44100 * 5, 44100)
+        rec, planned, revise = self.revised([SONG], [trimmed])
+        self.assertEqual(revise(), [])
+        self.assertEqual(rec.regions, [SONG])
+        self.assertFalse(any(j.unwanted for j in planned.jobs))
+
+    def test_a_rejected_songs_work_is_dropped_unless_started_or_requested(self) -> None:
+        second = Region(44100 * 400, 44100 * 500, 44100)
+        rec, planned, revise = self.revised([SONG, second], [SONG])
+        jobs = {j.unit: j for j in planned.jobs if j.region == second}
+        jobs[STEMS].status = "running"
+        jobs[MELODY].requested = True
+        self.assertEqual(revise(), [])
+        self.assertEqual({j.unit for j in planned.jobs if j.unwanted}, {BASS_TONAL, BASS_F0})
+        self.assertTrue(all(j.region == second for j in planned.jobs if j.unwanted))
+        # Taken back, it is planned again, and what never stopped is not planned twice.
+        found = recording("a", regions=[SONG, second])
+        found.evidence = {"region_source": "span_suggestions"}
+        self.assertEqual({j.unit for j in planned.planning.revise(rec, found)}, {BASS_TONAL, BASS_F0})
+
+    def test_songs_that_cannot_be_read_and_other_modes_change_no_plan(self) -> None:
+        rec, planned, revise = self.revised([SONG], [])
+        unread = recording("a")
+        self.assertEqual(planned.planning.revise(rec, unread), [])
+        self.assertEqual(rec.regions, [SONG])
+        for mode in ("eager", "on-demand"):
+            rec, planned, revise = self.revised([], [SONG], mode)
+            self.assertEqual(revise(), [])
+            self.assertFalse(any(j.unwanted for j in planned.jobs))
+
     def test_a_song_region_that_is_the_whole_recording_is_made_whole_and_may_be_routed(self) -> None:
         # A recording selected end to end: one region [0, length). Made as region
         # entries, no reader of whole entries would find it and no worker could take it.
@@ -858,6 +908,40 @@ class Pool(unittest.TestCase):
                                  lambda **e: notes.append(e), run_unit)
         runner.run()
         return planned, notes
+
+    def test_a_running_follow_makes_later_guesses_and_drops_what_was_rejected(self) -> None:
+        first, second, third = (Region(44100 * s, 44100 * (s + 60), 44100) for s in (0, 200, 400))
+        rec, planner, notes, ran = recording("a", regions=[first, second]), FakePlanner(), [], []
+        sched = schedule((STEMS, BASS_F0), poll_seconds=0.01, rescan_seconds=0)
+        shaped = shape(sched, 2)
+        shaped["stems"]["copies"] = 1  # so the second region's stems wait for the first's
+        planned = backfill.plan([rec], sched, planner, "songs", shaped, False)
+        found = recording("a", regions=[first, third])
+        found.evidence = {"region_source": "span_suggestions"}
+        rescanned = threading.Event()
+
+        def discover(*_):
+            rescanned.set()
+            return [], [found]
+        directory = scratch(self)
+        follow = backfill.Follow(planned.planning, argparse.Namespace(follow_seconds=30, archive=str(directory)), {},
+                                 argparse.Namespace(env={}), lambda **e: notes.append(e), directory,
+                                 {rec.digest: rec}, [rec], discover, backfill.prioritise, lambda *_: None)
+
+        def run_unit(job: Job):
+            rescanned.wait(10)
+            time.sleep(0.05)  # the rescan's answer is taken up while this runs
+            ran.append((job.unit, job.region))
+            planner.made(job.recording, job.unit, job.region)
+            return {"status": "ok"}, 0.0
+        runner = backfill.Runner(planned.jobs, planner, sched, shaped, 2, 32.0, "songs", lambda **e: notes.append(e),
+                                 run_unit, intake=follow.intake,
+                                 stop=lambda: follow.stop() or len(ran) == 4)
+        runner.run()
+        self.assertEqual(set(ran), {(u, r) for u in (STEMS, BASS_F0) for r in (first, third)})
+        self.assertEqual({(j.unit, j.status) for j in planned.jobs if j.region == second},
+                         {(STEMS, "dropped"), (BASS_F0, "dropped")})
+        self.assertEqual([n["jobs"] for n in notes if n["step"] == "songs changed"], [2])
 
     def test_the_pool_holds_to_its_cores_and_dependents_wait_for_stems(self) -> None:
         planner = FakePlanner()

@@ -2,7 +2,8 @@
 
 Status: accepted (operator, 2026-12-25). Parts 2 and 3 were built with this
 record; part 1 is specification 0.0.13. It amends ADRs
-[0080](0080-key-and-tuning.md) and [0138](0138-key-from-saved-chords.md).
+[0080](0080-key-and-tuning.md) and [0138](0138-key-from-saved-chords.md). The
+claim may name only the key's tonic and 3rd.
 
 The key reader (ADR 0138) says where a take is at home, and is sometimes
 wrong. All six covers it missed on the trial are takes of one song, which the

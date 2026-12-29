@@ -1,8 +1,11 @@
 # ADR 0138: The key of a take is read from its saved chords, and may be too close to call
 
-Status: proposed, 2026-12-25; built with this record. Merging it accepts it.
-It needs no new measurement: it reads what `chords-jiang` and `structure`
-already saved.
+Status: accepted (operator, by merging, 2026-12-25); built with this record;
+amended by [ADR 0140](0140-a-persons-key-for-a-song.md) (the reader measures
+against a key it is given). It needs no new measurement: it reads what
+`chords-jiang` and `structure` already saved, for the stretches a client
+names, and is never claimed. [ADR 0143](0143-music-is-a-layer-on-top.md) moved
+it to `music/`.
 
 The operator found the chords good and the key wrong: minor songs carried the
 name of their relative major. `tonal` ([ADR 0074](0074-extractor-contract.md))

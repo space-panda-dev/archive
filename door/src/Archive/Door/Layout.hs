@@ -13,6 +13,7 @@ module Archive.Door.Layout
   , archiveManifestBytes
   , archiveManifestPath
   , archiveRoot
+  , archiveVersion
   , contentPath
   , contractPath
   , contractsDirectoryPath
@@ -26,6 +27,7 @@ module Archive.Door.Layout
   , parseSha256Digest
   , recordPath
   , recordRelativePath
+  , releasedSince
   , recordDirectoryChain
   , parseRecordRelativePath
   , contentRelativePath
@@ -39,6 +41,7 @@ module Archive.Door.Layout
   , specVersion
   , specVersionFilePath
   , validateArchiveManifest
+  , versionNumbers
   ) where
 
 import Archive.Door.Identity (parseArchiveId)
@@ -104,18 +107,41 @@ contractPath root digest = contractsDirectoryPath root </> "sha256-" <> Text.unp
 currentLayout :: Text
 currentLayout = "archive/2"
 
+-- | The specification this build carries: what `archive init` installs and
+-- what Door's own bootstrap records are written under. It is the one place
+-- this source names the current version; a door-test case holds it equal to
+-- @spec/VERSION@.
+archiveVersion :: Text
+archiveVersion = "archive/0.0.15"
+
+-- | A specification identifier's version as numbers, which order releases.
+versionNumbers :: Text -> Either Text [Integer]
+versionNumbers specification =
+  map (read . Text.unpack) . Text.splitOn "." <$> specVersion specification
+
+-- | Whether a specification is @first@ or a later release this build knows.
+-- A release after 'archiveVersion' is not guessed about, so it is false for
+-- one, as it is for a version not written the way releases are.
+releasedSince :: Text -> Text -> Bool
+releasedSince first specification =
+  case mapM versionNumbers [first, specification, archiveVersion] of
+    Right [earliest, version, current] ->
+      earliest <= version && version <= current
+        && specification == "archive/" <> Text.intercalate "." (map (Text.pack . show) version)
+    _ -> False
+
 -- | The layout each specification release this build knows prescribes
--- (D-1): @archive/1@ before 0.0.6, @archive/2@ from 0.0.6 through 0.0.15. A
--- later release's layout is not guessed; it is unknown until a build that
--- carries that release says what it is.
+-- (D-1): @archive/1@ before 0.0.6, @archive/2@ from 0.0.6. A release later
+-- than this build's is unknown until a build that carries it says what its
+-- layout is.
 specificationLayout :: Text -> Either Text Text
 specificationLayout specification = do
-  version <- specVersion specification
-  case map (read . Text.unpack) (Text.splitOn "." version) :: [Integer] of
-    [0, 0, patch]
-      | patch >= 1 && patch <= 5 -> Right "archive/1"
-      | patch >= 6 && patch <= 15 -> Right "archive/2"
-    _ -> Left ("this build does not know the layout of " <> specification)
+  _ <- specVersion specification
+  if releasedSince "archive/0.0.6" specification
+    then Right "archive/2"
+    else if releasedSince "archive/0.0.1" specification
+      then Right "archive/1"
+      else Left ("this build does not know the layout of " <> specification)
 
 -- | The two fan-out directories of a digest: its first and second pairs of
 -- hexadecimal characters.

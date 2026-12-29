@@ -1,7 +1,10 @@
 # ADR 0135: Tracks have small copies, and a recording answers what was measured of it
 
-Status: proposed, 2026-12-25; built with this record. Merging it accepts it
-and changes nothing until the operator configures the tracks a relay serves.
+Status: accepted (operator, by merging, 2026-12-25); built with this record.
+Practice renders have small copies too. It changes nothing until the operator
+configures the tracks a relay serves.
+[ADR 0143](0143-music-is-a-layer-on-top.md) moved where the answers are worked
+out.
 
 A practice application wants to offer one instrument of a rehearsal, several,
 or another key, and to say who plays when, where a take falls apart, and where
