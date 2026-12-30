@@ -5,9 +5,9 @@
                     [--jobs <n>] [--defer-listening-copies] [--dry-run]
 
 A card is read where it is inserted, but the archive lives on its own
-machine (ADR 0070). This command hashes every file on the card and groups it
-with the recorder grammars here, so a card the importer would refuse is
-refused before anything crosses the network; streams the files over ssh into
+machine (ADR 0070). This command checks every file's name, hashes the files, and
+groups them with the recorder grammars here, so a card the importer would
+refuse is refused before anything crosses the network; streams the files over ssh into
 an inbox directory on the archive machine, named by the card's contents so a
 second send of the same card reuses it; and runs `capture import` there with
 `--expect`, so the importer refuses any file that did not arrive as the bytes
@@ -96,7 +96,7 @@ def checked(completed: subprocess.CompletedProcess, what: str) -> None:
 
 def send(card: Path, config: dict[str, Any], args: argparse.Namespace,
          grammars: Sequence[Any]) -> tuple[int, str, str]:
-    files, ignored = capture.read_directory(card)
+    files, ignored = capture.read_directory(card, grammars, args.session_name)
     if not files:
         raise SendError(f"{card} holds no file to send" + (f" (passed over: {', '.join(ignored)})" if ignored else ""))
     # Refuse here what the importer would refuse there, before the transfer.

@@ -652,6 +652,23 @@ class CaptureImport(unittest.TestCase):
         self.assertEqual(code, 1, answer)
         self.assertIn("passed over: .Trashes/, ._010101_120000_TrLR.WAV", answer["detail"])
 
+    def test_the_recorders_own_file_is_passed_over_only_at_the_top(self) -> None:
+        take = card_file(self.card, "010101_120000_TrLR.WAV", music(21))
+        (self.card / "ZOOM.SYS").write_bytes(b"the recorder's own")
+        files, ignored = capture.read_directory(self.card, (ZoomH4E(),), None)
+        self.assertEqual(([item.relative for item in files], ignored), ([take.name], ["ZOOM.SYS"]))
+        (self.card / "folder").mkdir()
+        (self.card / "folder" / "ZOOM.SYS").write_bytes(b"not where the recorder keeps it")
+        with self.assertRaisesRegex(capture.CaptureError, "recognises folder/ZOOM.SYS;"):
+            capture.read_directory(self.card, (ZoomH4E(),), None)
+
+    def test_a_card_is_refused_by_name_before_any_file_is_read(self) -> None:
+        card_file(self.card, "010101_120000_TrLR.WAV", music(21))
+        (self.card / "notes.txt").write_text("not recorder output")
+        with patch.object(capture, "content_digest", side_effect=AssertionError("read")):
+            with self.assertRaisesRegex(capture.CaptureError, "recognises notes.txt;"):
+                capture.read_directory(self.card, (ZoomH4E(),), None)
+
     def test_a_directory_that_cannot_be_listed_is_refused_not_skipped(self) -> None:
         card_file(self.card, "010101_120000_TrLR.WAV", music(21))
         hidden_from_us = self.card / "more"

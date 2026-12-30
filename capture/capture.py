@@ -142,15 +142,31 @@ def content_digest(path: Path) -> tuple[str, int]:
     return "sha256:" + hasher.hexdigest(), size
 
 
-def read_directory(directory: Path) -> tuple[list[InputFile], list[str]]:
+def recognise(grammars: Sequence[Any], relative: str) -> Any:
+    """What the first grammar that knows this file's name reads from it."""
+    return next((found for g in grammars if (found := g.recognise(Path(relative).name)) is not None), None)
+
+
+def refuse_unrecognised(relatives: Sequence[str]) -> None:
+    if relatives:
+        raise CaptureError(f"no recorder grammar recognises {', '.join(relatives)}; "
+                           "name their session with --session-name")
+
+
+def read_directory(directory: Path, grammars: Sequence[Any],
+                   session_name: str | None) -> tuple[list[InputFile], list[str]]:
     """Every regular file under the directory, hashed, in path order, and
-    the hidden names that were passed over (a card's `.Trashes`, a copy's
-    `._` files). A symbolic link or anything else that is not a regular file
+    the names that were passed over: hidden ones (a card's `.Trashes`, a
+    copy's `._` files) and a recorder's own files at the top of its card, as
+    its grammar names them. Every name is read before any content is, so a
+    card with a file that would be refused is refused at once, not after
+    tens of gigabytes are hashed. A symbolic link or anything else that is not a regular file
     or directory is refused: the importer reads what is on the card, not
     what a name points to. A directory that cannot be listed refuses the run
     too, so no file under it is silently left out."""
-    files: list[InputFile] = []
+    found: list[tuple[str, Path]] = []
     ignored: list[str] = []
+    system_files = {name for g in grammars for name in getattr(g, "system_files", ())}
 
     def unreadable(exc: OSError) -> None:
         raise CaptureError(f"{exc.filename} could not be read: {exc.strerror or exc}") from exc
@@ -172,12 +188,20 @@ def read_directory(directory: Path) -> tuple[list[InputFile], list[str]]:
                 continue
             if path.is_symlink() or not path.is_file():
                 raise CaptureError(f"{relative} is not a regular file")
-            try:
-                digest, size = content_digest(path)
-            except OSError as exc:
-                raise CaptureError(f"{relative} could not be read: {exc.strerror or exc}") from exc
-            files.append(InputFile(relative, path, size, digest))
-    files.sort(key=lambda item: item.relative.encode("utf-8", "surrogateescape"))
+            if relative in system_files:
+                ignored.append(relative)
+                continue
+            found.append((relative, path))
+    found.sort(key=lambda item: item[0].encode("utf-8", "surrogateescape"))
+    if session_name is None:
+        refuse_unrecognised([relative for relative, _ in found if recognise(grammars, relative) is None])
+    files: list[InputFile] = []
+    for relative, path in found:
+        try:
+            digest, size = content_digest(path)
+        except OSError as exc:
+            raise CaptureError(f"{relative} could not be read: {exc.strerror or exc}") from exc
+        files.append(InputFile(relative, path, size, digest))
     return files, sorted(ignored)
 
 
@@ -213,11 +237,7 @@ def group(files: list[InputFile], grammars: Sequence[Any], session_name: str | N
     unrecognised: list[InputFile] = []
     takes: dict[tuple[str, str], dict[str, InputFile]] = {}
     for item in files:
-        found = None
-        for candidate in grammars:
-            found = candidate.recognise(Path(item.relative).name)
-            if found is not None:
-                break
+        found = recognise(grammars, item.relative)
         if found is None:
             unrecognised.append(item)
             continue
@@ -247,8 +267,7 @@ def group(files: list[InputFile], grammars: Sequence[Any], session_name: str | N
 
     if unrecognised:
         if session_name is None:
-            listed = ", ".join(item.relative for item in unrecognised)
-            raise CaptureError(f"no recorder grammar recognises {listed}; name their session with --session-name")
+            refuse_unrecognised([item.relative for item in unrecognised])
         sessions.append(Session(session_name, None, [Source(NAMED_SOURCE, unrecognised)]))
     return sessions
 
@@ -741,7 +760,7 @@ def _import_directory(args: argparse.Namespace, grammars: Sequence[Any]) -> dict
     proposing = selected_contracts
     for contract in (PARTS_CONTRACT, START_CONTRACT, SPANS_CONTRACT, WINDOW_MATCH_CONTRACT, *proposing):
         reader.citation(contract)
-    files, ignored = read_directory(args.directory)
+    files, ignored = read_directory(args.directory, grammars, args.session_name)
     if not files:
         raise CaptureError(f"{args.directory} holds no file to import"
                            + (f" (passed over: {', '.join(ignored)})" if ignored else ""))
