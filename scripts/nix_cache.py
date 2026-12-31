@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publish store paths CI built as a signed Nix cache in a GitHub release (ADR 0146).
+"""Publish store paths CI built as a signed Nix cache in a GitHub release (ADR 0147).
 
     nix_cache.py export --key-file FILE --out DIR PATH...
     nix_cache.py publish --key-file FILE PATH...
@@ -30,7 +30,7 @@ STORE_PATH = re.compile(r'/nix/store/([0-9a-z]{32})-[^/\s]+')
 INFO = 'StoreDir: /nix/store\nWantMassQuery: 0\nPriority: 60\n'
 NIX = ['nix', '--extra-experimental-features', 'nix-command']
 NOTES = ('Haskell packages that CI built and tested from main, for `nix` to reuse instead of building '
-         'them again. Not a version of Archive. See ADR 0146.')
+         'them again. Not a version of Archive. See ADR 0147.')
 
 
 def output(*argv):

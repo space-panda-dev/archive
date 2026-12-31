@@ -58,7 +58,7 @@ jobs:
         run: echo "tests=$(nix eval --json .#lib.ciChecks)" >> "$GITHUB_OUTPUT"
       - run: nix build -L .#ci-dependencies -o result-ci
 
-  # Main's Haskell package, signed, for the hosts that run it (ADR 0146). The
+  # Main's Haskell package, signed, for the hosts that run it (ADR 0147). The
   # key is a secret of an environment that only main may use, and only the
   # last step sees it. Without the key nothing is published.
   publish:
@@ -90,7 +90,7 @@ jobs:
           NIX_CACHE_KEY: ${{ secrets.NIX_CACHE_KEY }}
         run: |
           if [ -z "$NIX_CACHE_KEY" ]; then
-            echo "::notice::NIX_CACHE_KEY is not set in the nix-cache environment; nothing published (ADR 0146)"
+            echo "::notice::NIX_CACHE_KEY is not set in the nix-cache environment; nothing published (ADR 0147)"
             exit 0
           fi
           key=$(mktemp)

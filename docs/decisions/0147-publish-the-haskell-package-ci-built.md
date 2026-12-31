@@ -1,6 +1,6 @@
-# 0146. CI publishes the Haskell package it built, signed
+# 0147. CI publishes the Haskell package it built, signed
 
-Status: accepted (operator, by merging, 2026-12-27); built with this record;
+Status: accepted (operator, by merging, 2026-12-31); built with this record;
 amends [ADR 0117](0117-ci-builds-haskell-once-and-runs-suites-side-by-side.md),
 which kept the built package inside GitHub's CI cache
 
