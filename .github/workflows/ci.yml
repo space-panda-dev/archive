@@ -58,6 +58,46 @@ jobs:
         run: echo "tests=$(nix eval --json .#lib.ciChecks)" >> "$GITHUB_OUTPUT"
       - run: nix build -L .#ci-dependencies -o result-ci
 
+  # Main's Haskell package, signed, for the hosts that run it (ADR 0147). The
+  # key is a secret of an environment that only main may use, and only the
+  # last step sees it. Without the key nothing is published.
+  publish:
+    needs: archive
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: nix-cache
+    # One at a time: two runs must not upload the same package together.
+    concurrency:
+      group: nix-cache
+      cancel-in-progress: false
+    permissions:
+      contents: write # to add files to the nix-cache release
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: cachix/install-nix-action@448cde739abec1eaf0646249e3d25bb8d9bc7702 # v31
+      - uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+        with:
+          primary-key: nix-ci-v2-${{ hashFiles('flake.nix', 'flake.lock', 'archive.cabal', 'cabal.project', 'door/**', 'archive/**', 'spec/**', 'fixture/plan.json') }}
+          restore-prefixes-first-match: |
+            nix-ci-v2-
+            nix-archive-
+          save: false
+      - run: nix build -L .#archive -o result-archive
+      - name: Sign and publish the package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NIX_CACHE_KEY: ${{ secrets.NIX_CACHE_KEY }}
+        run: |
+          if [ -z "$NIX_CACHE_KEY" ]; then
+            echo "::notice::NIX_CACHE_KEY is not set in the nix-cache environment; nothing published (ADR 0147)"
+            exit 0
+          fi
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$NIX_CACHE_KEY" > "$key"
+          python3 scripts/nix_cache.py publish --key-file "$key" "$(readlink -f result-archive)"
+
   # Every declared suite runs; the matrix is generated from flake.nix so
   # adding or removing an enrichment shard cannot leave a workflow gap.
   tests:
