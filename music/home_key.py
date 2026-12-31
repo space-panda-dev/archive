@@ -344,7 +344,7 @@ def measured(held: list[Held], parts: Iterable[tuple[float, float]], start: floa
              states: list[tuple[int, bool]]) -> list[dict[str, Any]]:
     """The parts that lie from `start` to `end`, each with these keys measured
     in it. `differs` names the degrees whose side there is not the one these
-    parts play for most of their time."""
+    parts play for most of their time, and `comes_in` where each is heard."""
     found = []
     for a, b in parts:
         begins, ends = max(a, start), min(b, end)
@@ -363,7 +363,32 @@ def measured(held: list[Held], parts: Iterable[tuple[float, float]], start: floa
             key = part["keys"][index]
             key["differs"] = [name for name in DEGREES if usual[name] in ("low", "high")
                               and key["sides"][name] not in (None, usual[name])]
+            key["comes_in"] = [comes_in(held, states[index], name, usual[name] == "low", part["start"], part["end"])
+                               for name in key["differs"]]
     return found
+
+
+def comes_in(held: list[Held], state: tuple[int, bool], name: str, high: bool, start: float, end: float) -> dict[str, Any]:
+    """The first chord from `start` to `end` with this version of a degree.
+    `dominant` says that it is only the raised 7th of a minor key's V, or of
+    the diminished chord on that 7th, which is a V7 without its root. Where
+    other chords have it for long enough to count, it is the first of those."""
+    tonic, minor = state
+    tone = (tonic + DEGREES[name][high]) % 12
+    sounding = [h for h in held if min(h.end, end) > max(h.start, start)]
+    having = [h for h in sounding if tone in h.chord.tones]
+
+    def is_dominant(chord: Chord) -> bool:
+        step = (chord.root - tonic) % 12
+        return minor and name == "seventh" and high and (step == 7 or (step == 11 and chord.kind in ("o", "h")))
+
+    def time(chords: list[Held]) -> float:
+        return sum(min(h.end, end) - max(h.start, start) for h in chords)
+
+    others = [h for h in having if not is_dominant(h.chord)]
+    dominant = len(others) < len(having) and time(others) < HEARD * time(sounding)
+    first = (having if dominant else others)[0]
+    return {"degree": name, "side": "high" if high else "low", "start": max(first.start, start), "dominant": dominant}
 
 
 def side_of(share: float | None) -> str | None:

@@ -1074,6 +1074,38 @@ class KeyChecks(Fixture):
         self.assertEqual([s["keys"][0]["differs"] for s in found["sections"]], [[], ["seventh"]])
         self.assertEqual(self.heard(verse, ((0, 24),))["sections"][0]["keys"][0]["differs"], [])
 
+    def comes_in(self, chords: str, *sections: tuple[float, float]) -> list[list[dict]]:
+        return [s["keys"][0]["comes_in"] for s in self.heard(chords, sections)["sections"]]
+
+    def test_a_degree_that_leaves_the_rest_says_on_which_chord(self) -> None:
+        verse, chorus = "C:maj7 F:maj G:7 C:maj7 " * 3, "F:maj A:min C:7 F:maj C:7 Bb:maj C:7 C:7"
+        self.assertEqual(self.comes_in(verse + chorus, (0, 24), (24, 40)),
+                         [[], [{"degree": "seventh", "side": "low", "start": 28, "dominant": False}]])
+
+    def test_the_dominant_of_a_minor_key_is_told_apart(self) -> None:
+        verse = "E:min A:min D:maj E:min " * 3
+        for chorus, start, dominant in (
+                ("E:min A:min E:min B:7 E:min A:min", 30, True),
+                ("E:min A:min E:min D#:hdim7 E:min A:min", 30, True),
+                # Its raised 7th over home is no dominant, and is where it is news.
+                ("E:min B:7 E:min E:minmaj7 E:min A:min", 30, False)):
+            with self.subTest(chorus):
+                sevenths = [x for x in self.comes_in(verse + chorus, (0, 24), (24, 36))[1] if x["degree"] == "seventh"]
+                self.assertEqual(sevenths, [{"degree": "seventh", "side": "high", "start": start, "dominant": dominant}])
+
+    def test_a_note_heard_only_briefly_in_a_major_key_is_no_dominant(self) -> None:
+        chords = [*self.played("C:maj7 F:maj G:maj C:maj " * 4), (32, 33, "C:7"), (33, 34.4, "G:maj"),
+                  (34.4, 36, "F:maj"), *self.played("C:maj F:maj " * 5, start=36)]
+        found = relay.music.home_key.read(chords, ((0, 32), (32, 56)), 0, 10_000)
+        self.assertEqual([x["dominant"] for x in found["sections"][1]["keys"][0]["comes_in"]], [False])
+
+    def test_a_moment_of_another_chord_does_not_outweigh_the_dominant(self) -> None:
+        chords = [*self.played("E:min A:min D:maj E:min " * 3), *self.played("E:min B:7 E:min B:7 E:min A:min", start=24)]
+        chords += [(36, 36.4, "E:minmaj7"), (36.4, 40, "E:min")]
+        found = relay.music.home_key.read(chords, ((0, 24), (24, 40)), 0, 10_000)
+        self.assertEqual(found["sections"][1]["keys"][0]["comes_in"],
+                         [{"degree": "seventh", "side": "high", "start": 26, "dominant": True}])
+
     def test_a_degree_heard_both_ways_everywhere_has_nothing_to_differ_from(self) -> None:
         both, high = "C:maj7 F:maj C:7 C:maj C:maj7 C:7 ", "C:maj7 F:maj G:7 C:maj7 "
         found = self.heard(both * 2 + high, ((0, 24), (24, 32)))
