@@ -129,7 +129,9 @@ the saved chords ([`music/home_key.py`](../music/home_key.py),
 `degrees`, 1 is always the higher version (a major 3rd, a raised 7th), 0 always
 the lower, and null not heard enough to say. `sides` says the same in a word,
 `low`, `high`, or `both`, and a section's `differs` names the degrees that are
-not what most of its region plays. A stretch may carry `given`, a key a person
+not what most of its region plays. Its `comes_in` says for
+each of those which version comes in, where the first chord with it starts, and
+whether it is only the raised 7th of a minor key's dominant, which is usual. A stretch may carry `given`, a key a person
 says it is in: the answer then also measures that key, and what was heard
 stays as it is ([ADR 0140](../docs/decisions/0140-a-persons-key-for-a-song.md)).
 

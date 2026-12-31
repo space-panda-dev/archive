@@ -1049,7 +1049,7 @@
       "SectionKey": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["tonic", "minor", "mode", "degrees", "sides", "differs"],
+        "required": ["tonic", "minor", "mode", "degrees", "sides", "differs", "comes_in"],
         "description": "A HeardKey measured in one section.",
         "properties": {
           "tonic": {"$ref": "#/components/schemas/HeardKey/properties/tonic"},
@@ -1062,6 +1062,21 @@
             "type": "array",
             "uniqueItems": true,
             "items": {"enum": ["second", "third", "fourth", "sixth", "seventh"]}
+          },
+          "comes_in": {
+            "description": "For each degree in differs, in the same order, where the version that the rest does without is first heard here.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["degree", "side", "start", "dominant"],
+              "properties": {
+                "degree": {"enum": ["second", "third", "fourth", "sixth", "seventh"]},
+                "side": {"description": "The version that comes in.", "enum": ["low", "high"]},
+                "start": {"description": "The start of the first chord that has it, or of the section where that chord began before.", "type": "number", "minimum": 0},
+                "dominant": {"description": "Whether it is only the raised 7th of a minor key's dominant, which is usual in minor. Where other chords have it too, for long enough to count, this is false and start is the first of those.", "type": "boolean"}
+              }
+            }
           }
         }
       },
