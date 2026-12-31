@@ -1,7 +1,8 @@
 # 0070. New recordings are imported natively
 
 Status: accepted; amended 2026-10-22 (one track of a twin take, and sessions
-for migrated parts; accepted by the operator, 2026-10-22)
+for migrated parts; accepted by the operator, 2026-10-22) and 2026-12-30 (a
+recorder's own files; accepted by the operator, by merging)
 
 The shadow is a migrated copy of the V2 archive; its newest recording is the
 frozen bundle's newest. New rehearsals still enter the V2 system, and V2 records
@@ -127,3 +128,19 @@ source.
 - Twins are on for every card of the Zoom H4essential grammar. No command
   option turns them off: a recorder fed by a genuinely separate microphone
   needs its own decision first.
+
+## Amendment, 2026-12-30: a recorder's own files
+
+A recorder may keep a file of its own on the card. The Zoom H4essential keeps
+`ZOOM.SYS` at the top. No grammar recognises it as a recording, so the whole
+card was refused, and the way round that the refusal offers
+(`--session-name`) would have made a session of it.
+
+**A grammar names its recorder's own files (`system_files`), and the importer
+passes over them.** Only at the top of the directory, only by exact name, and
+listed under `ignored` beside the hidden names. Any other file no grammar
+recognises still refuses the run: it may be a recording, and leaving it out
+silently would lose it.
+
+**Every name is checked before any file is hashed.** A card is refused in
+seconds, not after all of it is read.

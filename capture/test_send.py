@@ -101,6 +101,14 @@ class Send(unittest.TestCase):
         self.assertIn("no recorder grammar recognises notes.txt", answer["detail"])
         self.assertFalse(Path(bomb + ".called").exists())
 
+    def test_the_recorders_own_file_stays_on_the_card(self) -> None:
+        take = card_file(self.card, "010101_120000_TrLR.WAV", music(21))
+        (self.card / "ZOOM.SYS").write_bytes(b"the recorder's own")
+        code, answer = self.run_send("--dry-run")
+        self.assertEqual((code, answer["status"]), (0, "predicted"), answer)
+        [batch] = self.batches()
+        self.assertEqual([p.name for p in batch.iterdir()], [take.name])
+
     def test_bytes_changed_in_transfer_are_refused_by_the_importer(self) -> None:
         card_file(self.card, "010101_120000_TrLR.WAV", music(21))
         # A transfer that delivers a file, then damages one byte of it.

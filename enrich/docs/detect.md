@@ -28,8 +28,10 @@ decodes always gets at least one span, and one that cannot be analysed fails.
   `enrich probe`), takes its `stream_index`, `sample_rate`, `channel_count`,
   and `sample_count`, and pins it in role `stream`; the Artifact is pinned in
   role `source`. With no such claim it refuses and says to probe first. With
-  several (a file with two audio streams, or two probe runs) it refuses
-  unless `--stream` names one; it never chooses silently.
+  several that differ (a file with two audio streams) it refuses
+  unless `--stream` names one; it never chooses silently. Claims that say
+  exactly the same (two probe runs with different ffprobe versions) are read
+  as the first of them.
 - **The count must agree.** The stream is decoded once by `ffmpeg` to 32-bit
   float samples at its own rate and channel count. If the decoded frames are
   not whole frames of the claim's channel count, or their number differs from

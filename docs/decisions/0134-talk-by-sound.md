@@ -2,7 +2,9 @@
 
 Status: accepted (operator, by merging, 2026-12-23); built with this record,
 as a regenerable feature. It changes nothing until the operator configures the
-model and lists the extractor.
+model and lists the extractor. Amended by
+[0146](0146-no-notes-where-people-talk.md) (vocal notes are not proposed where
+it hears talk).
 
 A reviewer wants to know which parts of a rehearsal are talk. Two things say
 so today. The span detector calls quiet, unpitched spans talk

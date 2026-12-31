@@ -26,7 +26,7 @@ fractional pitch, held mask, voicing and articulation proposals remain in the
 bank beside the lossy note reading. Unresolved moving regions receive an
 explicitly uncertain note interpretation rather than disappearing as silence.
 
-For this method, notes proposer version 5 rounds measured A440 pitch to the
+For this method, notes proposer version 6 rounds measured A440 pitch to the
 nearest MIDI step, half to even, and records a zero-adjustment tuning policy.
 It does not select or subtract a `tonal` estimate. No cents are emitted without
 a selected tuning claim (ADR 0086); the stored contour and its practice audio
@@ -52,12 +52,14 @@ python3 enrich/enrich.py propose --archive /path/to/archive \
   --config /path/to/models.json --proposers notes
 ```
 
-The registered `notes` proposer version 5 selects this reading when its entry
+The registered `notes` proposer version 6 selects this reading when its entry
 has explicitly been measured on `stems/vocals`; otherwise its existing
 PESTO/MELODIA path remains available. It records the stem, feature entry,
 provenance file, software and tuning inputs. It preserves repeated pitches
 and performed onset/offset samples, without running the legacy octave-fold,
-bleed-deletion or same-pitch-bridge rules afterward. This is a choice of
+bleed-deletion or same-pitch-bridge rules afterward; only notes where
+`talk-vibe` hears talk are left out
+([ADR 0146](../../docs/decisions/0146-no-notes-where-people-talk.md)). This is a choice of
 analysis mechanism, not a ranking or adoption of archived claims.
 
 For a configured preferred vocal method, declare `vocal-notes` production

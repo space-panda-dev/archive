@@ -1,8 +1,8 @@
 """Song spans and the eager plan of a mode (ADR 0112).
 
 Which parts of a recording the expensive extractors run over eagerly. A
-recording's song spans come from the first of these sources that has any for
-it, in this order of precedence:
+recording's song spans are what people marked and what a machine guessed,
+together (ADR 0112, amendment of 2026-12-28):
 
 1. `song_occurrences`: the pieces on this recording of the selections that
    head `song_occurrence` claims pin. Curators said these are songs.
@@ -10,15 +10,18 @@ it, in this order of precedence:
    claims. A curator marked them, though no occurrence says they are songs.
 3. `span_suggestions`: the `music` spans of the newest head
    `span_suggestions` claim about this recording (ADRs 0066, 0091), a
-   machine's guess. One run's spans are never mixed with another's: two
-   finders' guesses together are neither's (ADR 0066's amendment).
+   machine's guess, less what a person rejected (`rejections`). One run's
+   spans are never mixed with another's: two finders' guesses together are
+   neither's (ADR 0066's amendment).
 4. `playing`: the `structure` extractor's `playing` spans, when the caller
-   read them from the bank; they cover most of a rehearsal and save little.
+   read them from the bank. They say where there is sound, not where songs
+   are, and cover most of a rehearsal, so they count only where neither a
+   person nor a finder named any song.
 
-A higher source wins whole, never mixed with a lower one: one curated song
-on a recording means the detector's guesses are not used for it. A recording
-with none of them has no song spans (`none`), and its expensive features are
-made only on request.
+A mark adds to the guesses and never replaces them: one curated song says
+nothing about the rest of the recording. Only a person's rejection takes a
+guess away. A recording with none of them has no song spans (`none`), and its
+expensive features are made only on request.
 
 Each span is widened by a margin on both sides and snapped outward to whole
 seconds, and regions less than a gap apart are merged, so a span edited
@@ -43,6 +46,7 @@ OCCURRENCE = "archive.claim/song_occurrence"
 SELECTION = "archive.claim/audio_selection"
 SUGGESTIONS = ("archive.claim/span_suggestions", "1")
 STREAM = ("archive.claim/audio_stream", "1")
+JUDGMENT = "archive.assessment/judgment"
 
 # Proposed in ADR 0112 and awaiting the operator: 10 s each side, merging
 # regions less than 30 s apart, and 0.05 CPU-seconds per audio-second (0.04
@@ -51,6 +55,9 @@ STREAM = ("archive.claim/audio_stream", "1")
 # matching read stay whole).
 MARGIN_SECONDS = 10
 GAP_SECONDS = 30
+# What a rejection leaves of a guess, when shorter than this, is its loose
+# edge and not a song: another run's edges differ by seconds (Review's RR-68).
+LOOSE_EDGE_SECONDS = 20
 EXPENSIVE_THRESHOLD = 0.05
 
 # The cost gate's baseline (`python -m enrich.bench cost`, x86-64 laptop,
@@ -151,10 +158,57 @@ def newest_suggestions(reader: Any, artifact_id: str) -> dict[str, Any] | None:
     return max(found, key=lambda record: (record["at"], record["revision_id"]), default=None)
 
 
+def _without(spans: Iterable[tuple[int, int]], cut: tuple[int, int]) -> list[tuple[int, int]]:
+    """What is left of the spans outside `cut`."""
+    return [(start, end) for low, high in spans for start, end in ((low, min(high, cut[0])), (max(low, cut[1]), high))
+            if start < end]
+
+
+def rejections(reader: Any, artifact_id: str, rate: int) -> list[tuple[int, int]]:
+    """The spans of this Artifact, at `rate`, that a person said are not what
+    a finder guessed: head `rejected` judgments of its `span_suggestions`
+    claims (ADR 0081), less what the same person affirmed inside them.
+
+    A judgment of a span is about that place on the recording, so it holds
+    against every later run's guesses too. A judgment of a whole claim is
+    about that run, and counts only while its guesses are the newest."""
+    newest = newest_suggestions(reader, artifact_id)
+    everything = (0, 1 << 62)
+    judged: dict[tuple[Any, str], dict[str, list[tuple[int, int]]]] = {}
+    for record in reader.records:
+        if record["shape"] != "assessment" or not _cites(record, JUDGMENT) or not _head(reader, record) \
+                or str(record.get("agent", "")).startswith("pkg:"):
+            continue
+        payload = record["payload"]
+        [target] = [ref for ref in record["refs"] if ref["role"] == "assessment_of"]
+        claim = reader.by_revision.get(target["revision_id"])
+        if claim is None or not _cites(claim, *SUGGESTIONS) \
+                or not any(ref["role"] == "source" and ref["id"] == artifact_id for ref in claim["refs"]):
+            continue
+        if "span" in payload:
+            span = _rescale(payload["span"]["start_sample"], payload["span"]["end_sample"], payload["sample_rate"], rate)
+        elif claim is newest:
+            span = everything
+        else:
+            continue
+        judged.setdefault((record.get("agent"), target["revision_id"]), {}).setdefault(
+            payload["verdict"], []).append(span)
+    found: list[tuple[int, int]] = []
+    for verdicts in judged.values():
+        for rejected in verdicts.get("rejected", []):
+            left = [rejected]
+            for affirmed in verdicts.get("affirmed", []):
+                # The narrower of two judgments stands, and two that disagree reject nothing.
+                if not (affirmed != rejected and affirmed[0] <= rejected[0] and rejected[1] <= affirmed[1]):
+                    left = _without(left, affirmed)
+            found += left
+    return sorted(found)
+
+
 def song_spans(reader: Any, artifact_id: str, rate: int,
                playing: Iterable[Mapping[str, Any]] | None = None) -> tuple[str, list[tuple[int, int]]]:
-    """The recording's song spans at `rate` and the source they came from,
-    by the precedence in this module's description. `playing` is the
+    """The recording's song spans at `rate`, and the sources they came from
+    joined with `+`, as this module's description says. `playing` is the
     `structure/playing` spans (seconds) read from the bank, or None when the
     caller has none."""
     occurrences: list[tuple[int, int]] = []
@@ -172,13 +226,26 @@ def song_spans(reader: Any, artifact_id: str, rate: int,
     suggestions = [] if newest is None else [
         _rescale(span["start_sample"], span["end_sample"], newest["payload"]["sample_rate"], rate)
         for span in newest["payload"]["spans"] if span["class"] == "music"]
+    guessed = bool(suggestions)
+    for cut in rejections(reader, artifact_id, rate) if guessed else []:
+        kept = []
+        for span in suggestions:
+            left = _without([span], cut)
+            kept += left if left == [span] else [(start, end) for start, end in left
+                                                 if end - start >= LOOSE_EDGE_SECONDS * rate]
+        suggestions = kept
     measured = [_rescale(round(span["start"] * 1000), round(span["end"] * 1000), 1000, rate)
                 for span in (playing or [])]
-    for source, spans in zip(SOURCES, (occurrences, selections, suggestions, measured)):
-        spans = [(start, end) for start, end in spans if end > start]
-        if spans:
-            return source, sorted(spans)
-    return "none", []
+    if guessed or occurrences or selections:
+        measured = []
+    named, spans = [], set()
+    for source, given in zip(SOURCES, (occurrences, selections, suggestions, measured)):
+        # A song occurrence's own selection adds nothing new, so it is not named.
+        real = {(start, end) for start, end in given if end > start} - spans
+        if real:
+            named.append(source)
+            spans |= real
+    return "+".join(named) or "none", sorted(spans)
 
 
 # -- widening and merging ------------------------------------------------------

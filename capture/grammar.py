@@ -85,6 +85,9 @@ class ZoomH4E:
       states it: the gap alone joins two short takes seconds apart, and the
       size alone joins a take that stopped at the cap with nothing after it.
 
+    - **System files.** The recorder keeps `ZOOM.SYS` at the top of its card.
+      It is the recorder's own state, not a recording, so an importer passes
+      over it there and says so. The same name in a folder is not this file.
     - **Twins.** The operator's recorder writes every take twice: `TrMic`
       carries what the operator treats as the same sound as `TrLR`. With
       `twins` (the default) the importer keeps one file of each take, the
@@ -98,6 +101,7 @@ class ZoomH4E:
     name = "zoom-h4e"
     label = "Zoom H4essential"
     sources = ("TrLR", "TrMic")
+    system_files = ("ZOOM.SYS",)
     SPLIT_SIZE = 2_147_075_072
     MAX_GAP = Fraction(2)
     _NAME = re.compile(r"^(\d{2})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})_(TrLR|TrMic)\.WAV$")

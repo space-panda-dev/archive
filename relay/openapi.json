@@ -456,6 +456,25 @@
             "type": "integer",
             "minimum": 1,
             "description": "How many claims the caller may read that World could not; a view of music leaves them out. Absent when none (ADR 0142)."
+          },
+          "caveats": {
+            "type": "object",
+            "description": "What does not add up in each claim the request or the answer names, or one of those pins, by claim revision (ADR 0145). Absent when none.",
+            "additionalProperties": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["rule", "at", "says"],
+                "properties": {
+                  "rule": {"type": "string", "description": "The musical rule the claim breaks; an application keys its own words on it."},
+                  "at": {"type": "string", "description": "A JSON Pointer into the claim's payload."},
+                  "says": {"type": "string", "description": "The reason, for a developer."},
+                  "withholds": {"type": "string", "description": "What World leaves blank because of it."}
+                }
+              }
+            }
           }
         }
       },

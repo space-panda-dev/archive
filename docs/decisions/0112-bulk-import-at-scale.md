@@ -9,8 +9,8 @@ backfill makes every recording's missing derived media; accepted by the
 operator, 2026-11-27); amended 2026-11-27 (a stopped follow leaves the end
 of the run to the next start; accepted by the operator, 2026-11-27);
 amendments proposed 2026-12-22 (nothing new, nothing run), 2026-12-25 (one
-recording's failure is its own) and 2026-12-26 (a stop leaves a
-long job running).
+recording's failure is its own), 2026-12-26 (a stop leaves a
+long job running) and 2026-12-28 (a mark adds to the guesses).
 
 ## Context
 
@@ -98,7 +98,9 @@ them ([ADR 0075](0075-stems-as-content.md)). An extractor's needs are made
 over the same region. Through Spool the cut travels, not the recording,
 and the bank checks the result by cutting again and comparing digests.
 
-**Which regions.** A recording's song spans come from the first of these
+**Which regions.** (Replaced by the
+[amendment of 2026-12-28](#amendment-2026-12-28-a-mark-adds-to-the-guesses):
+the first three count together.) A recording's song spans come from the first of these
 sources that has any for it, and a source that has some wins whole, never
 mixed with a lower one:
 
@@ -315,7 +317,7 @@ experiment floor gets its cost axis from this.
    once the cost gate measured `chords-chordino` at 0.042.
 2. The region margin and merge gap: proposed, 10 s each side and merging
    regions less than 30 s apart.
-3. The precedence of song spans: occurrences, then plain selections, then
+3. (Replaced by the amendment of 2026-12-28.) The precedence of song spans: occurrences, then plain selections, then
    the span detector's `music` suggestions, then `structure`'s `playing`
    spans, the first source with any winning whole (the profile: occurrences
    cover 52.6% of the shadow's audio, any selection 68.5%, "playing" 92%,
@@ -856,3 +858,58 @@ Left out: stopping a job and resuming it part way. Every extractor would need
 checkpoints, and some work over the whole recording at once. The cost of
 leaving is that an old release's process may run beside the new one for as
 long as its recording takes.
+
+## Amendment, 2026-12-28: a mark adds to the guesses
+
+Proposed; accepted when the operator merges it.
+
+Under `songs`, the first source with any span won whole. So once someone
+marked one song on a recording, the finder's guesses for the rest of it no
+longer counted, and the other songs got no stems until asked for. That was
+harmless while every guess was made before anyone edited. It is not when
+people edit while guesses arrive, when a finder runs again, or when a new
+expensive extractor is added: each was made over the marked songs only. The
+operator asked (2026-12-28) that edits and guesses be combined.
+
+**A mark says something about its own place, and nothing about the rest.** A
+recording's song spans are all of these together:
+
+1. the pieces of the selections that head song occurrences pin;
+2. the pieces of head selections;
+3. the newest suggestions' `music` spans, less what a person rejected.
+
+Where they overlap, their regions merge, so a mark on a guessed song usually
+changes no region and reruns nothing. The newest run still replaces older
+runs' guesses ([ADR 0066](0066-span-suggestions.md)). `structure`'s `playing`
+spans count only where there is no mark and no guess: they say where there is
+sound and cover most of a rehearsal, so adding them to marks would make
+nearly everything.
+
+**Only a person's rejection takes a guess away**: a head `rejected` judgment
+of a suggestions claim ([ADR 0081](0081-judgments-and-annotations.md)).
+
+- A rejected span is a place on the recording, so it holds against later
+  runs' guesses too, though the judgment pins an earlier run's claim. A
+  rejection of a whole claim is about that run, and ends when another is
+  newest.
+- What is left of a guess beside a rejected span, when under 20 seconds, is
+  the loose edge of another run's cut and is left out too.
+- Within one person's judgments the narrower stands, and two that disagree
+  reject nothing. One person's rejection is enough, whatever others affirm;
+  who disagrees marks the song, and a mark is never taken away by a
+  rejection. This ranks nobody (INV-8): it only decides what is made before
+  anyone asks, and a request makes the rest.
+
+**A running `--follow` takes up what changed.** It planned a recording once,
+so a mark or a guess that came later waited for a restart. Now a rescan plans
+what is new. A region already planned stands while a song is still inside it.
+Work over a region that holds no song any more is dropped if it has not
+started and nobody requested it; what runs goes on. A recording whose songs
+cannot be read keeps its plan (INV-24).
+
+**Cost.** Marked recordings are made over more than their marks. A finder
+also offers long talk as songs, and until a client writes rejections that
+talk is separated too. `eager` makes everything whole and is unchanged.
+
+Left out: Review writing the rejection (its Discard stays on the device), and
+a take that was withdrawn, which still counts as a song.

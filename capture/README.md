@@ -32,14 +32,17 @@ capture/capture.py import --archive <dir> --staging <annex> --derived-media <roo
 
 It prints one JSON object with `status` `committed`, `predicted` (a dry
 run), or `unchanged` (nothing new), the `sessions` it found, the `chain` it
-ran, and the hidden names it passed over (`ignored`), and exits 0. On a
+ran, and the names it passed over (`ignored`), and exits 0. On a
 failure it prints `{"status": "failed", "detail", ...}` to stderr, with the
 sessions and chain as far as they got, and exits 1; 2 means the arguments
 were not understood. Every refusal of the input is decided before anything is
 staged or proposed.
 
-1. **Hash.** Every regular file under the directory is hashed. Hidden names
-   (starting with `.`) are passed over and listed. A symbolic link, or
+1. **Hash.** Every regular file under the directory is hashed, once every
+   name has been checked (step 2), so a refused card is refused in seconds.
+   Hidden names (starting with `.`) are passed over and listed, and so is a
+   recorder's own file at the top of its card, as its grammar names it
+   (`system_files`: the Zoom H4essential's `ZOOM.SYS`). A symbolic link, or
    anything else that is not a regular file or directory, refuses the run.
    So does a directory or file that cannot be read, rather than being left
    out, and a directory with nothing to import: an empty card is more likely
