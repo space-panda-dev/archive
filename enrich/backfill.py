@@ -15,7 +15,9 @@ With `--commit`, in order:
 
 1. `enrich probe` every audio or video Artifact the archive's export shows
    unprobed (`unprobed_of`: what `enrich propose --all` would list; one
-   `audio_stream` claim each, through Door);
+   `audio_stream` claim each, through Door). Content a destroy transition
+   names is left out here and below, and with `--follow` its jobs that have
+   not started are dropped and what a worker still makes of it is not filed;
 2. plan: for every Artifact with an audio stream claim, the units of the
    configuration (an extractor on the content, or on a file feature of it
    with `--from`) whose entries the bank lacks, read through `bank.Bank` as
@@ -134,6 +136,7 @@ from backfill_queue import DONE, RANKS, BackfillError, Job, Left, Runner, first_
 from regions import Region  # noqa: E402
 
 STREAM = "archive.claim/audio_stream"
+DESTROY = "archive.transition/destroy"
 PARTS = "archive.claim/session_parts"
 SESSION_NAMESPACE = "archive.audio/session"  # capture/capture.py's, ADR 0048
 MODES = regions.MODES  # songs, eager, on-demand
@@ -447,10 +450,17 @@ def content_path(archive: Path, digest: str) -> Path:
     return archive / "content" / "sha256" / hexdigest[:2] / hexdigest[2:4] / hexdigest
 
 
+def destroyed_of(records: list[dict[str, Any]]) -> set[str]:
+    """The contents a destroy transition names. Its Artifact stays current
+    and its bytes may still be here (ADR 0004), so this is what says that
+    nothing more is to be made of it."""
+    return {record["payload"]["content"]["digest"] for record in records if cites(record, DESTROY)}
+
+
 def recordings_of(records: list[dict[str, Any]], archive: Path, unprobed: set[str]) -> list[Recording]:
     """Every current Artifact with an audio stream claim, and those listed
-    as unprobed: as the 0.0.10 backfill found them."""
-    current = heads(records)
+    as unprobed, less destroyed content."""
+    current, destroyed = heads(records), destroyed_of(records)
     seconds: dict[str, float | None] = {}
     streams: dict[str, tuple[int, int]] = {}
     for record in current.values():
@@ -473,6 +483,8 @@ def recordings_of(records: list[dict[str, Any]], archive: Path, unprobed: set[st
         if record["shape"] != "artifact" or not (record["object_id"] in seconds or record["object_id"] in unprobed):
             continue
         digest = record["payload"]["content"]["digest"]
+        if digest in destroyed:
+            continue
         found.append(Recording(record["object_id"], digest, content_path(archive, digest),
                                seconds.get(record["object_id"]), False, at=first.get(record["object_id"]),
                                sample_rate=streams.get(record["object_id"], (1, 0))[0],
@@ -557,6 +569,7 @@ class Planner:
         self.catalog, self.root, self.parameters, self.programs = catalog, root, parameters, programs
         self.reader = bank.Bank(root, catalog, parameters)
         self.retry_failed = retry_failed
+        self.destroyed: set[str] = set()  # the contents `discover` last found destroyed: nothing is made of them
 
     def view(self, recording: Recording, region: Region | None) -> bank.Bank:
         """The reader that keys this recording over the region, or whole."""
@@ -1187,8 +1200,9 @@ def export_of(args: argparse.Namespace, env: dict[str, str] | None) -> dict[str,
 def unprobed_of(export: dict[str, Any], archive: Path) -> list[str]:
     """The Artifacts `enrich propose --all` lists as unprobed: current
     Artifacts that no current audio_stream claim is about (their current
-    revision), whose content is here and sniffs as audio or video."""
-    current = heads(export["records"])
+    revision), whose content is here and sniffs as audio or video. Destroyed
+    content is left out."""
+    current, destroyed = heads(export["records"]), destroyed_of(export["records"])
     about: set[tuple[str, str]] = set()
     for record in current.values():
         if record["shape"] == "claim" and any(c.get("id") == STREAM and c.get("version") == "1"
@@ -1200,7 +1214,10 @@ def unprobed_of(export: dict[str, Any], archive: Path) -> list[str]:
         if record["shape"] != "artifact" or current.get(record["object_id"]) is not record \
                 or (record["object_id"], record["revision_id"]) in about:
             continue
-        path = content_path(archive, record["payload"]["content"]["digest"])
+        digest = record["payload"]["content"]["digest"]
+        if digest in destroyed:
+            continue
+        path = content_path(archive, digest)
         try:
             media_type = extract.sniff_media_type(path) if path.is_file() else None
         except OSError:
@@ -1223,6 +1240,7 @@ def discover(args: argparse.Namespace, env: dict[str, str] | None, steps: "Steps
     # fails stops the backfill rather than planning without them); proposing
     # nothing to learn this cost the whole archive's proposals as a dry run.
     export = export_of(args, env)
+    planner.destroyed = destroyed_of(export["records"])
     unprobed = unprobed_of(export, Path(args.archive))
     note(step="unprobed audio or video Artifacts", count=len(unprobed))
     probed = True
@@ -1473,7 +1491,7 @@ def _main(args: argparse.Namespace, env: dict[str, str] | None = None,
     if spool is not None and commit:
         # Files what a worker finished after its job ran here instead.
         try:
-            collected = remote.collect(catalog, root, spool)
+            collected = remote.collect(catalog, root, spool, planner.destroyed)
             if collected.get("tasks"):
                 note(step="spool collect", status=collected["status"])
         except (remote.RemoteError, bank.BankError, OSError) as exc:

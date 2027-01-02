@@ -5,6 +5,7 @@ scratch archive and a scratch bank with every learned model replaced."""
 from __future__ import annotations
 
 import argparse
+import hashlib
 import io
 import json
 import os
@@ -75,6 +76,7 @@ class FakePlanner:
     def __init__(self, states: dict[tuple[str, Unit], str] | None = None, default: str = TODO):
         self.catalog, self.root, self.parameters = CATALOG, Path("/nonexistent"), {}
         self.programs: dict[str, str] = {}
+        self.destroyed: set[str] = set()
         self.states = dict(states or {})
         self.default = default
         self.lock = threading.Lock()
@@ -470,7 +472,7 @@ class NothingNew(unittest.TestCase):
     def test_a_rescan_reads_the_archive_only_when_it_could_find_something(self) -> None:
         reads, scan = [], backfill.Scan()
         absent = self.tmp / "content"
-        planning = argparse.Namespace(asked=set(), planner=None, result=argparse.Namespace(answered=[], unplaced=[]),
+        planning = argparse.Namespace(asked=set(), planner=FakePlanner(), result=argparse.Namespace(answered=[], unplaced=[]),
                                       schedule=argparse.Namespace(rescan_seconds=0))
 
         def discover(*_):
@@ -870,6 +872,26 @@ class LaterSources(unittest.TestCase):
                    self.parts("p1", session, "mix"), self.parts("p2", session, "mic")]
         self.assertEqual(backfill.later_sources({"archive_id": self.ARCHIVE, "records": records}), {"mic"})
 
+    def test_destroyed_content_is_neither_a_recording_nor_probed(self) -> None:
+        # Destroying content leaves its Artifact and its bytes (ADR 0004).
+        directory, records = scratch(self), []
+        for name in ("kept", "gone"):
+            audio = b"RIFF\x24\0\0\0WAVEfmt " + name.encode()
+            digest = "sha256:" + hashlib.sha256(audio).hexdigest()
+            held = backfill.content_path(directory, digest)
+            held.parent.mkdir(parents=True)
+            held.write_bytes(audio)
+            records.append(self.artifact(name, digest.removeprefix("sha256:")))
+        both = {"kept", "gone"}
+        self.assertEqual(set(backfill.unprobed_of({"records": records}, directory)), both)
+        self.assertEqual({r.object_id for r in backfill.recordings_of(records, directory, both)}, both)
+        records.append({"object_id": "destroy", "revision_id": "r-destroy", "shape": "claim", "refs": [],
+                        "contracts": [{"id": "archive.transition/destroy", "version": "1"}],
+                        "payload": {"content": dict(records[1]["payload"]["content"]), "reason": "asked to"}})
+        self.assertEqual(backfill.destroyed_of(records), {records[1]["payload"]["content"]["digest"]})
+        self.assertEqual(backfill.unprobed_of({"records": records}, directory), ["kept"])
+        self.assertEqual([r.object_id for r in backfill.recordings_of(records, directory, both)], ["kept"])
+
 
 class Real(unittest.TestCase):
     """The planner over a real bank directory: what failed is not retried."""
@@ -942,6 +964,39 @@ class Pool(unittest.TestCase):
         self.assertEqual({(j.unit, j.status) for j in planned.jobs if j.region == second},
                          {(STEMS, "dropped"), (BASS_F0, "dropped")})
         self.assertEqual([n["jobs"] for n in notes if n["step"] == "songs changed"], [2])
+
+    def test_a_running_follow_drops_the_work_of_content_destroyed_meanwhile(self) -> None:
+        gone, kept = recording("a"), recording("b")
+        planner, notes, ran = FakePlanner(), [], []
+        sched = schedule((STEMS, BASS_F0), poll_seconds=0.01, rescan_seconds=0)
+        shaped = shape(sched, 2)
+        shaped["stems"]["copies"] = 1
+        planned = backfill.plan([gone, kept], sched, planner, "eager", shaped, False)
+        rescanned, by_digest, directory = threading.Event(), {r.digest: r for r in (gone, kept)}, scratch(self)
+
+        def discover(*_):
+            planner.destroyed = {gone.digest}
+            rescanned.set()
+            return [kept], [kept]
+        present = [gone, kept]
+        follow = backfill.Follow(planned.planning, argparse.Namespace(follow_seconds=30, archive=str(directory)), {},
+                                 argparse.Namespace(env={}), lambda **e: notes.append(e), directory, by_digest, present,
+                                 discover, backfill.prioritise, lambda *_: None)
+
+        def run_unit(job: Job):
+            rescanned.wait(10)
+            time.sleep(0.05)
+            ran.append((job.recording.object_id, job.unit))
+            planner.made(job.recording, job.unit, job.region)
+            return {"status": "ok"}, 0.0
+        backfill.Runner(planned.jobs, planner, sched, shaped, 2, 32.0, "eager", lambda **e: notes.append(e), run_unit,
+                        intake=follow.intake,
+                        stop=lambda: follow.stop() or (kept.object_id, BASS_F0) in ran).run()
+        # What had started ends; nothing else of it runs, and no request can ask for it.
+        self.assertNotIn((gone.object_id, BASS_F0), ran)
+        self.assertEqual([j.status for j in planned.jobs if j.recording is gone and j.unit == BASS_F0], ["dropped"])
+        self.assertEqual((present, set(by_digest)), ([kept], {kept.digest}))
+        self.assertEqual([n["count"] for n in notes if n["step"] == "content destroyed; left out"], [1])
 
     def test_the_pool_holds_to_its_cores_and_dependents_wait_for_stems(self) -> None:
         planner = FakePlanner()
@@ -1138,7 +1193,7 @@ class Spool(unittest.TestCase):
         return planned
 
     def test_routed_stems_are_collected_and_what_measures_them_runs_after(self) -> None:
-        def collect(catalog, root, spool):
+        def collect(catalog, root, spool, destroyed=()):
             for rec in self.recs:
                 self.planner.made(rec, STEMS)
             return {"status": "ok", "tasks": {}, "failed": {}}
@@ -1187,7 +1242,7 @@ class Spool(unittest.TestCase):
             self.assertTrue(rhythm_ran.wait(10), "the pool waited for the put")
             return {"status": "put", "task_id": f"task-{arguments[6][7:12]}", "key": "k"}
 
-        def collect(catalog, root, spool):
+        def collect(catalog, root, spool, destroyed=()):
             for rec in self.recs:
                 self.planner.made(rec, STEMS)
             return {"status": "ok", "tasks": {}, "failed": {}}
@@ -1205,7 +1260,7 @@ class Spool(unittest.TestCase):
         self.assertEqual({u for _, u in self.ran}, {RHYTHM})
 
     def test_a_task_the_spool_failed_for_good_runs_here(self) -> None:
-        def collect(catalog, root, spool):
+        def collect(catalog, root, spool, destroyed=()):
             return {"status": "failed", "tasks": {}, "failed": {f"task-{r.digest[7:12]}": "exit 65"
                                                                 for r in self.recs}}
 
@@ -1229,7 +1284,7 @@ class Spool(unittest.TestCase):
     def test_in_eager_mode_a_task_no_worker_takes_runs_here_after_a_while(self) -> None:
         self.sched.local_when_away_seconds = {"songs": 1800.0, "eager": 0.05, "on-demand": 600.0}
         self.sched.settings["stems"]["remote_cost"] = None  # no allowance for the task's own time
-        planned = self.go(lambda catalog, root, spool: {"status": "ok", "tasks": {}, "failed": {}})
+        planned = self.go(lambda catalog, root, spool, destroyed=(): {"status": "ok", "tasks": {}, "failed": {}})
         self.assertTrue(all(j.status == "done" for j in planned.jobs))
         self.assertEqual(sum(1 for _, u in self.ran if u == STEMS), 2)
 
@@ -1373,7 +1428,7 @@ class SimSpool:
             self.puts.append(task)
         return {"status": "put", "task_id": task, "key": "k"}
 
-    def collect(self, catalog, root, spool):
+    def collect(self, catalog, root, spool, destroyed=()):
         return {"status": "ok", "tasks": {}, "failed": {}}
 
     def tasks(self) -> dict:
@@ -1584,7 +1639,7 @@ class StandIns(unittest.TestCase):
             given.append(parameters)
             return {"status": "put", "task_id": "task-1", "key": "k"}
 
-        def collect(catalog, root, spool):
+        def collect(catalog, root, spool, destroyed=()):
             # The worker's gpu entry arrives; no record names its software.
             self.assertEqual(self.f.run("sep", "--config", str(self.f.config("gpu")))[0], 0)
             return {"status": "ok", "tasks": {}, "failed": {}}

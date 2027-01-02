@@ -290,7 +290,8 @@ class Runner:
         """Outside the lock: file what the spool holds, and give back to this
         machine what the spool gave up or an absent worker holds."""
         try:
-            answer = remote.collect(self.planner.catalog, self.planner.root, self.spool)
+            answer = remote.collect(self.planner.catalog, self.planner.root, self.spool,
+                                    self.planner.destroyed)
         except (remote.RemoteError, bank.BankError, OSError) as exc:
             self.note(step="spool collect failed", error=str(exc)[-600:])
             answer = {"tasks": {}, "failed": {}}
@@ -305,7 +306,10 @@ class Runner:
         events = []
         for job in waiting:
             task = job.detail
-            if self.planner.state(job.recording, job.unit, job.region)[0] == DONE:
+            if (answer.get("tasks") or {}).get(task, {}).get("status") == "destroyed":
+                events.append((job, "pending", "its content was destroyed; what the worker made is not filed",
+                               {"task": task}))  # and the pool drops it
+            elif self.planner.state(job.recording, job.unit, job.region)[0] == DONE:
                 events.append((job, "done", "filed from the spool", {"waited_s": round(time.monotonic() - job.since,
                                                                                        1)}))
             elif self.made_elsewhere(job):
@@ -616,6 +620,9 @@ class Runner:
                 for job in self.jobs:
                     if job.status == "pending" and job.unwanted:
                         self.end(job, "dropped", "its region is no longer a song's")
+                        self.note(step="dropped", **job.describe())
+                    elif job.status == "pending" and job.recording.digest in self.planner.destroyed:
+                        self.end(job, "dropped", "its content was destroyed")
                         self.note(step="dropped", **job.describe())
                     elif job.status == "pending" and any(a.status in ("failed", "blocked") for a in job.after):
                         self.end(job, "blocked", "what it measures was not made")
