@@ -25,6 +25,7 @@ data PlanProblem
   | DuplicateComputedRevision Planner
   | ExistingRevisionsNotOneBatch Planner
   | TransitionContractNotAdmissible
+  | DestroyedContentNotAdmissible
   | AllocationOutsideDrafts Planner
   | AllocationsNotOnePerNewObject Planner
   | AllocationUnderivable Text
@@ -52,6 +53,7 @@ planProblemRefusal problem = case problem of
     PlanRefused "existing transition revisions are not one committed batch"
   TransitionContractNotAdmissible ->
     PlanRefused "unsupported: transition contracts cannot be admitted generically"
+  DestroyedContentNotAdmissible -> PlanRefused "destroyed content may not be admitted again"
   AllocationOutsideDrafts AdmissionPlanner -> PlanRefused "identities must refer to drafted objects"
   AllocationOutsideDrafts TransitionPlanner -> PlanRefused "identities must refer to drafted transition objects"
   AllocationsNotOnePerNewObject AdmissionPlanner ->

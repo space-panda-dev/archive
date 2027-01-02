@@ -42,6 +42,7 @@ import Archive.Door.Snapshot.Data
 import Archive.Door.Snapshot.Load (loadSnapshot)
 import Archive.Door.Snapshot.Problem (snapshotProblemMessage)
 import Archive.Door.Snapshot.Memo (forgetSnapshots, rememberCommitted)
+import Archive.Door.Transition.Replay (destroyedContents)
 import Archive.GitSnapshot
   ( GitSnapshotError
   , gitSnapshotErrorMessage
@@ -103,6 +104,7 @@ dryRunAdmissionVerified root proposal = runExceptT $ do
         , snapshotRevisionBatches = snapshotRevisionIntroducers data'
         , snapshotReferenceIndex = snapshotStore data'
         , snapshotTransitionContracts = snapshotTransitionKeys data'
+        , snapshotDestroyed = destroyedContents data'
         }
   plan <- except (first planningRefusal (planAdmission admissionSnapshot proposal))
   withExceptT AdmissionProposalRejected (ExceptT (recheckProposal proposal))
