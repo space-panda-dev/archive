@@ -24,6 +24,7 @@ import unittest
 import uuid
 from datetime import date
 from pathlib import Path
+from unittest import mock
 
 import jsonschema
 
@@ -34,6 +35,7 @@ import relay  # noqa: E402
 import access  # noqa: E402
 import bank  # noqa: E402
 import derived  # noqa: E402
+import lag  # noqa: E402
 import world  # noqa: E402
 from world import circle as circles  # noqa: E402
 from world import exports as export_rules  # noqa: E402
@@ -697,6 +699,125 @@ class CircleChecks(unittest.TestCase):
         sensitivity = self.judgment(target, self.member, ("archive.claim/sensitivity", "1"), {"label": "RED"}, "claim")
         status, _, answer = call("POST", "/door/admit-dry-run", sensitivity, login=MEMBER_LOGIN)
         self.assertEqual((status, answer["error"]["code"]), (403, "operator_only"))
+
+
+    # -- World behind Door (ADR 0148) -------------------------------------
+
+    def lagging(self) -> tuple[Client, Path]:
+        """A relay that commits to its own copy of the archive, and the file
+        whose presence makes `archive export`, so every refresh, fail."""
+        root, store = self.work / "archive", self.work / "world-store"
+        shutil.copytree(self.archive_root, root, symlinks=True)
+        shutil.copytree(self.store, store)
+        broken, command = self.work / "broken", self.work / "archive-command"
+        command.write_text(f'#!/bin/sh\n[ -e "{broken}" ] && {{ echo "no export" >&2; exit 1; }}\nexec "{ARCHIVE}" "$@"\n')
+        command.chmod(0o755)
+        socket = private(self.work / "door") / "door.sock"
+        door = subprocess.Popen([DOOR, "serve", "--socket", str(socket)], cwd=root, stderr=subprocess.DEVNULL)
+        self.addCleanup(door.wait, 30)
+        self.addCleanup(door.terminate)
+        for _ in range(200):
+            if socket.exists():
+                break
+            time.sleep(0.05)
+        return self.relay(writes="commit", archive_root=root, world_store=store, door_socket=socket,
+                          archive_command=str(command)), broken
+
+    def withdrawal(self) -> dict:
+        contract = ("archive.transition/publication_withdrawal", "1")
+        name, operator, approval = "relay-circle-withdrawal", self.pin("operator"), self.pin("circle-approval")
+        object_id = "urn:uuid:" + str(uuid.uuid5(uuid.UUID(self.manifest["archive_id"][9:]), contract[0] + "\0" + name))
+        draft = {"spec": self.manifest["spec"], "object_id": object_id, "shape": "claim",
+                 "by": "pkg:generic/archive-relay-test@0", "agent": self.operator, "payload": {"reason": "a test"},
+                 "contracts": [{"id": contract[0], "version": contract[1], "digest": self.installed[contract]}],
+                 "refs": [{"role": "authorizer", **operator}, {"role": "withdraws", **approval}], "supersedes": []}
+        heads = [{"object_id": object_id, "revision_id": None}] \
+            + [{"object_id": pin["id"], "revision_id": pin["revision_id"]} for pin in (operator, approval)]
+        return {"manifest": {"protocol": "archive-transition/1", "records": ["records/w.json"],
+                             "identities": [{"object_id": object_id, "namespace": contract[0], "name": name}],
+                             "expected_heads": sorted(heads, key=lambda head: head["object_id"])},
+                "records": {"records/w.json": draft}}
+
+    def test_a_restriction_world_has_not_read_refuses_members_until_it_has(self) -> None:
+        call, broken = self.lagging()
+        sheet = self.pin("lead-sheet-band")
+        reads = [("GET", f"/media/{self.recording}/peaks", None),
+                 ("GET", f"/media/{self.recording}/bank/stems/bass", None),
+                 ("GET", f"/documents/{sha256(self.lyrics)}", None),
+                 ("POST", "/exports", self.export_request()),
+                 ("POST", "/world/view", {"view": "archive.view/lead_sheet_changes", "version": "1",
+                                          "subject": {"lead_sheet": sheet}}),
+                 ("POST", "/door/admit-dry-run", self.judgment(self.pin("sequence-v2"), self.member))]
+        for method, path, body in reads:
+            with self.subTest("before", path=path):
+                self.assertEqual(call(method, path, body, login=MEMBER_LOGIN)[0], 200)
+        self.assertNotIn("behind", call("GET", "/health")[2]["result"]["world"])
+        broken.touch()
+        with mock.patch.object(relay, "REFRESH_RETRY_SECONDS", 0.2):
+            status, _, answer = call("POST", "/door/transition", self.withdrawal())
+            self.assertEqual((status, answer["result"]["door"]["status"], answer["result"]["world"]["status"]),
+                             (200, "committed", "stale"))
+            for method, path, body in reads:
+                with self.subTest("behind", path=path):
+                    status, _, answer = call(method, path, body, login=MEMBER_LOGIN)
+                    self.assertEqual((status, answer["error"]["code"]), (503, "world_unavailable"))
+            self.assertEqual(call("GET", reads[0][1])[0], 200)    # the operator reads on
+            status, _, answer = call("GET", "/health")
+            self.assertEqual((status, answer["result"]["world"]["behind"]), (200, "restriction"))
+            broken.unlink()
+            # The relay catches World up by itself, and the withdrawal then decides.
+            for _ in range(300):
+                if "behind" not in call("GET", "/health")[2]["result"]["world"]:
+                    break
+                time.sleep(0.1)
+        status, _, answer = call("GET", reads[0][1], login=MEMBER_LOGIN)
+        self.assertEqual((status, answer["error"]["code"]), (403, "media_forbidden"))
+
+    def test_records_that_restrict_nobody_leave_members_served(self) -> None:
+        call, broken = self.lagging()
+        broken.touch()
+        status, _, answer = call("POST", "/door/admit", self.judgment(self.pin("sequence-v2"), self.operator))
+        self.assertEqual((status, answer["result"]["world"]["status"]), (200, "stale"))
+        self.assertEqual(call("GET", f"/media/{self.recording}/peaks", login=MEMBER_LOGIN)[0], 200)
+        self.assertEqual(call("GET", "/health")[2]["result"]["world"]["behind"], "records")
+
+    def test_a_head_that_cannot_be_read_refuses_members_only(self) -> None:
+        call = self.relay()
+        with mock.patch.dict(os.environ, {"ARCHIVE_GIT_EXECUTABLE": str(self.work / "no-git")}):
+            status, _, answer = call("GET", f"/media/{self.recording}/peaks", login=MEMBER_LOGIN)
+            self.assertEqual((status, answer["error"]["code"]), (503, "world_unavailable"))
+            self.assertEqual(call("GET", f"/media/{self.recording}/peaks")[0], 200)
+            self.assertEqual(call("GET", "/health")[2]["result"]["world"]["behind"], "unknown")
+
+    def test_which_added_records_could_restrict_a_member(self) -> None:
+        def claim(contract: str, refs=(), supersedes=(), shape="claim", object_id="urn:uuid:new") -> dict:
+            return {"object_id": object_id, "shape": shape, "contracts": [{"id": contract, "version": "1"}],
+                    "refs": [{"role": "r", "id": ref, "revision_id": "sha256:x"} for ref in refs],
+                    "supersedes": [{"id": object_id, "revision_id": one} for one in supersedes]}
+        reach = {"urn:uuid:shown": "circle", "urn:uuid:private": "private"}.get
+        held = {"sha256:old": {"contract": ("archive.claim/key_sequence", "1")},
+                "sha256:red": {"contract": ("archive.claim/sensitivity", "1")}}
+        key, link = "archive.claim/key_sequence", "archive.claim/performance_work"
+        new, revised = "urn:uuid:new", "urn:uuid:shown"
+        for name, records, origins, expected in (
+                ("a transition", [claim("archive.transition/retire")], False, True),
+                ("a sensitivity claim", [claim("archive.claim/sensitivity")], False, True),
+                ("a sharing consent", [claim("archive.claim/sharing_consent")], False, True),
+                ("a machine's claim about private content", [claim(key, ["urn:uuid:private"])], False, False),
+                ("a song link, with no co-written song", [claim(link)], False, False),
+                ("a song link, with one", [claim(link)], True, True),
+                ("an edit pinning nothing private", [claim(key, [], ["sha256:old"], object_id=revised)], False, False),
+                ("an edit pinning private content", [claim(key, ["urn:uuid:private"], ["sha256:old"], object_id=revised)],
+                 False, True),
+                ("the same through another new record",
+                 [claim(key, ["urn:uuid:private"]), claim(key, [new], ["sha256:old"], object_id=revised)], False, True),
+                ("an edit of what is private already",
+                 [claim(key, ["urn:uuid:private"], ["sha256:old"], object_id="urn:uuid:private")], False, False),
+                ("another contract in place of a sensitivity claim",
+                 [claim(key, [], ["sha256:red"], object_id=revised)], False, True),
+                ("a new revision of an entity", [claim(key, [], ["sha256:old"], "entity", revised)], False, True)):
+            with self.subTest(name):
+                self.assertEqual(lag.restricts(records, {}, held, lambda o: reach(o, "distribution"), origins), expected)
 
 
 if __name__ == "__main__":

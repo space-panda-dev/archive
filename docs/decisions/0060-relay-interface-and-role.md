@@ -1,6 +1,7 @@
 # 0060. The relay publishes its interface and its role
 
-Status: accepted
+Status: accepted; amended by [ADR 0148](0148-members-wait-for-world.md) (a
+circle member is not answered while World lacks a restriction)
 
 The relay (ADR 0056) was described only by its source and a README table.
 Every refusal was `{"ok": false, "error": "<text>"}`, and most of Door's

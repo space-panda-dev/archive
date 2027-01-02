@@ -33,6 +33,7 @@ from world import views as view_rules
 
 import access
 import exporting
+import lag
 import practice
 import staging as document_staging
 from access import Caller
@@ -79,6 +80,7 @@ class Served:
         self.documents = document_staging.Documents(config.staging, config.archive_root, config.writes == "commit")
         self.known_access: access.Access | None = None
         self.access_lock = threading.Lock()
+        self.lag = lag.Lag(config.archive_root)
         if self.circle is not None:
             # A member's person must be a person Entity, and the configured
             # operator World's active operator, before anyone is served.
@@ -88,13 +90,35 @@ class Served:
                 raise ValueError(f"the circle cannot be checked against World: {exc}") from None
             if problem is not None:
                 raise ValueError(f"the circle does not match the archive: {problem}")
+            try:
+                lag.head(config.archive_root)
+            except lag.Unknown as exc:
+                raise ValueError(f"a circle is served only where the archive's commit can be read: {exc}") from None
 
     def caller(self, agent: str) -> Caller:
         return Caller(agent, "operator" if agent == self.operator else "member")
 
+    def member_access(self) -> access.Access:
+        """`access`, for deciding what a member may have: refused while Door
+        holds a restriction World has not read (ADR 0148), since World's
+        answer could disclose what was just withdrawn."""
+        found = self.access()
+        try:
+            if not self.lag.restriction(found):
+                return found
+            reason = "World has not caught up with a change to what members may read"
+        except lag.Unknown as exc:
+            reason = f"whether World is current cannot be established: {exc}"
+        self.refresh_owed.set()
+        raise Refused("world_unavailable", f"{reason}, so members are not answered yet (ADR 0148); ask again shortly")
+
+    def access_for(self, caller: Caller) -> access.Access:
+        return self.access() if caller.capacity == "operator" else self.member_access()
+
     def access(self) -> access.Access:
         """Access for World's selected generation, read once a generation
-        (and once a day, since rights terms are read on a date)."""
+        (and once a day, since rights terms are read on a date). What a
+        member may have is decided from `member_access`."""
         version = world.PROJECTION_VERSION
         generation = world.selected_generation(self.config.world_store, version)
         today = datetime.now(timezone.utc).date()  # Door reads rights on the UTC day
@@ -124,7 +148,7 @@ class Served:
             if caller.capacity == "operator":
                 generation = world.selected_generation(self.config.world_store, version)
             else:
-                found = self.access()
+                found = self.member_access()
                 found.check_disclosed(checked, caller)
                 generation, readable = found.generation, sorted(found.readable(caller))
             key = (version, generation, ("view", caller.agent), canonical)
@@ -153,7 +177,7 @@ class Served:
             raise Refused("media_unknown_digest", "no Artifact in World's selected generation has this content")
         if caller.agent == operator:
             return
-        if caller.capacity == "member" and self.access().hears(digest, caller):
+        if caller.capacity == "member" and self.member_access().hears(digest, caller):
             return
         raise Refused("media_forbidden", "media are served only to the active operator and to circle members "
                                          "the recording is disclosed to (ADRs 0069, 0088, 0089)")
@@ -273,7 +297,7 @@ class Served:
         except export_rules.ExportError as exc:
             raise Refused("request_malformed", str(exc)) from None
         self.exporters.command(request["exporter"])
-        found = self.access()
+        found = self.access_for(caller)
         found.check_inputs(request["rendered"], request.get("joined", []), caller)
         records = found.closure([pin["revision_id"] for pin in request["rendered"]], caller)
         joined = []
@@ -289,7 +313,7 @@ class Served:
         if made is None:
             raise Refused("media_not_derived", "no export has been made with this key")
         path, request, _ = made
-        self.access().check_inputs(request["rendered"], request.get("joined", []), caller)
+        self.access_for(caller).check_inputs(request["rendered"], request.get("joined", []), caller)
         return FileAnswer(path, export_rules.FORMATS[request["format"]][0], f'"{key}"',
                           "no export has been made with this key")
 
@@ -326,7 +350,7 @@ class Served:
         index = self.media_index()
         if not index.serves(digest):
             raise Refused("media_unknown_digest", "no Artifact in World's selected generation has this content")
-        found = self.access()
+        found = self.access_for(caller)
         media_type = found.document_type(digest)
         if media_type is None:
             raise Refused("media_unknown_digest", "no document source claim describes an Artifact with this content")

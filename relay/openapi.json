@@ -136,7 +136,7 @@
           },
           {"const": "view_subject_not_found", "description": "Relay (404): World holds no record the subject names."},
           {"const": "view_unknown", "description": "Relay (404): No view is named so (ADR 0082)."},
-          {"const": "world_unavailable", "description": "Relay (503): World's store cannot be read."}
+          {"const": "world_unavailable", "description": "Relay (503): World's store cannot be read; or, to a circle member, World has not caught up with a change to what members may read (ADR 0148), so ask again shortly."}
         ]
       },
       "Error": {
@@ -372,6 +372,10 @@
                     "type": "integer",
                     "minimum": 1,
                     "description": "How many claims World could not read and set aside; absent when none (ADR 0142)."
+                  },
+                  "behind": {
+                    "enum": ["records", "restriction", "unknown"],
+                    "description": "The archive holds commits World has not read (ADR 0148): `records`, and members are still answered; `restriction`, something that could narrow what members read, so they are refused with world_unavailable; `unknown`, the archive's commit could not be read, so members are refused too. Absent when World is current."
                   }
                 }
               },

@@ -5,7 +5,9 @@ counts, and from which specification the supersession rule applies);
 amended 2026-10-19 by [ADR 0092](0092-internet-exposure.md),
 [ADR 0093](0093-audiences.md), and [ADR 0094](0094-peoples-writes.md)
 (internet members, audiences recorded in the archive, members' own writes
-and limits; accepted by the operator, 2026-10-19)
+and limits; accepted by the operator, 2026-10-19);
+amended by [ADR 0148](0148-members-wait-for-world.md) (no answer while World
+lacks a restriction)
 
 Only the operator can reach the relay. ADR 0056 maps each allowed tailnet
 login to the person it acts as, refuses every draft that names anyone else,
