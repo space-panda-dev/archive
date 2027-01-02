@@ -76,7 +76,7 @@ python -m enrich.bench validate | run | check <set>
                                  score note transcribers against a private evaluation set
 python -m enrich.bench songs key | validate | run | check | try <set>
                                  score where songs start and end against the songs a person accepted
-door verify                      full verification of HEAD and a fresh checkpoint
+door verify                      full verification of HEAD and a fresh checkpoint; fails when history admits no further transition
 archive init | status | doctor   setup, state, whole-archive check
 archive-upgrade plan | apply       pinned operational specification plan and Door receipt (ADR 0126)
 archive maintenance repack       coordinated packing of loose Git objects

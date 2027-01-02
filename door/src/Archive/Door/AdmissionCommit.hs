@@ -47,6 +47,8 @@ import Archive.Door.RecordCommit
   , runAnnexLocked
   , withArchiveWriteLock
   )
+import Archive.Door.Transition.Problem (transitionProblemMessage)
+import Archive.Door.Transition.Replay (snapshotFacts)
 import Archive.Executables (Executable, resolveAnnexExecutable)
 import qualified Control.Exception as Exception
 import Control.Monad (unless, when)
@@ -76,7 +78,8 @@ import Text.Read (readMaybe)
 -- | Verify HEAD in full under the archive lock (its records, contracts,
 -- history, and every reachable object, which are also synchronized) and
 -- record a new base checkpoint for it, so the next admission does not pay for
--- a full verification.
+-- a full verification. Then replay the history as a transition does, and
+-- report one that no transition could build on.
 refreshVerificationCheckpoint :: FilePath -> IO (Either MutationError ())
 refreshVerificationCheckpoint root = withArchiveWriteLock root $ \archiveLock -> runExceptT $ do
   lift forgetSnapshots
@@ -86,6 +89,10 @@ refreshVerificationCheckpoint root = withArchiveWriteLock root $ \archiveLock ->
     (ExceptT (proveObjectBaseline archiveLock (Git.snapshotCommit snapshot)))
   withExceptT MutationOperationFailure
     (ExceptT (writeBaseCheckpoint archiveLock (fst (snapshotVerification data'))))
+  -- After the checkpoint: admissions still work on such a history, and need it.
+  _ <- withExceptT (MutationIntegrityFailure . ("no transition can be made: " <>) . transitionProblemMessage)
+    (except (snapshotFacts data'))
+  pure ()
 
 commitAdmission :: FilePath -> Proposal -> IO (Either MutationError AdmissionPlan)
 commitAdmission root proposal = withArchiveWriteLock root $ \archiveLock -> runExceptT $ do

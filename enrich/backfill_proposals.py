@@ -484,6 +484,13 @@ class Follow:
             except (BackfillError, OSError) as exc:
                 self.note(step="rescan failed", error=str(exc)[-600:])
                 present = []
+            gone = [r for r in self.present if r.digest in self.planning.planner.destroyed]
+            if gone:
+                # The pool drops their jobs that have not started.
+                self.present[:] = [r for r in self.present if r not in gone]
+                for recording in gone:
+                    self.by_digest.pop(recording.digest, None)
+                self.note(step="content destroyed; left out", count=len(gone))
             known = {r.object_id: r for r in self.present}
             revised = [job for r in present if r.object_id in known
                        for job in self.planning.revise(known[r.object_id], r)]

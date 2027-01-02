@@ -433,6 +433,15 @@ class PutWorkCollect(unittest.TestCase):
         code, answer = self.collect()
         self.assertEqual((code, answer["tasks"]), (0, {}))
 
+    def test_what_a_worker_made_of_content_destroyed_meanwhile_is_not_filed(self) -> None:
+        self.assertEqual(self.put()[0], 0)
+        self.spool.work(worker_config(self.directory))
+        answer = remote.collect(bank.Catalog.load(), self.bank, remote.Spool(self.spool.command), {self.digest})
+        [task] = answer["tasks"].values()
+        self.assertEqual((answer["status"], task["status"], task["collected"]), ("ok", "destroyed", True))
+        self.assertEqual(self.spool.tasks(), [])
+        self.assertFalse(list(self.bank.glob("sha256/*/*/*/bank/stems/*/entry.json")))
+
     def test_files_that_are_not_the_entrys_are_refused_and_nothing_is_filed(self) -> None:
         self.assertEqual(self.put()[0], 0)
         self.spool.work(worker_config(self.directory))

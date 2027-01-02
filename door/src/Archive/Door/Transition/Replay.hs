@@ -4,9 +4,11 @@
 --
 -- Who the active operator is, what is retired, and what is destroyed are
 -- derived from committed records in commit order, never stored, so they are
--- regenerable from the evidence alone.
+-- regenerable from the evidence alone. 'destroyedContents' answers the one of
+-- these that admission needs without replaying anything.
 module Archive.Door.Transition.Replay
   ( snapshotFacts
+  , destroyedContents
   ) where
 
 import Archive.Door.References
@@ -94,6 +96,18 @@ snapshotFacts snapshot = do
     , factDestroyed = replayDestroyed replayed
     , factStore = replayStore replayed
     }
+
+-- | The digests the committed destroy claims name: content Door never takes
+-- again (ADR 0024). Only a transition commits such a claim, and no later record
+-- undoes it, so reading the claims is enough and no history is replayed.
+destroyedContents :: SnapshotData -> Set Text
+destroyedContents snapshot = Set.fromList
+  [ digest
+  | entry <- snapshotRecords snapshot
+  , entryKind (snapshotTransitionKeys snapshot) entry == Just Destroy
+  , ClaimRecord payload <- [envelopeBody (storedDraft (entryEnvelope entry))]
+  , Right (digest, _) <- [artifactContent payload]
+  ]
 
 emptyReplay :: ReplayState
 emptyReplay = ReplayState
@@ -271,7 +285,10 @@ removeTriple (_, prepared, _) =
 applyUnorderedEntries :: ReplayState -> [RecordEntry] -> Either TransitionProblem ReplayState
 applyUnorderedEntries state [] = Right state
 applyUnorderedEntries state pending = case firstApplicable state pending of
-  Nothing -> Left UnreplayableRecords
+  Nothing
+    | any ((== Left DestroyedContentReadmitted) . fmap (const ()) . applyEntry state) pending ->
+        Left DestroyedContentReadmitted
+    | otherwise -> Left UnreplayableRecords
   Just entry -> do
     state' <- applyEntry state entry
     applyUnorderedEntries state' (filter ((/= entryRevision entry) . entryRevision) pending)

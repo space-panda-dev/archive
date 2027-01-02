@@ -54,6 +54,7 @@ from world import views as view_rules  # noqa: E402
 
 import access  # noqa: E402
 import humming  # noqa: E402
+import lag  # noqa: E402
 import music  # noqa: E402
 import metrics  # noqa: E402
 import practice  # noqa: E402
@@ -166,6 +167,8 @@ CONFIG_FIELDS = {
 GZIP_MIN_BYTES = 1024
 # How often the warmer looks for a new World generation it was not told of.
 WARM_POLL_SECONDS = 1.0
+# How long after a failed World refresh it is tried again (ADR 0148).
+REFRESH_RETRY_SECONDS = 60.0
 # How many recently asked queries the warmer answers again for a new generation.
 WARM_QUERIES = 32
 
@@ -851,6 +854,8 @@ class Relay(Served):
         self.commit, self.build = served_build()
         # The operator is the one caller who is not a member (ADR 0088).
         self.operator, self.circle = access.check_config(config.callers, config.circle)
+        self.refresh_owed = threading.Event()    # World is behind and should be refreshed (ADR 0148)
+        self.refresh_after = 0.0
         self.setup_served()
         self.queries = QueryPool(config.world_store, config.max_rows, config.query_timeout_seconds,
                                  config.query_workers)
@@ -1001,7 +1006,8 @@ class Relay(Served):
             door = "unreachable"
         try:
             selected = world._read_current(self.config.world_store)
-            world_state: dict[str, Any] = {"status": "ok", "snapshot": selected.snapshot, **_unread(selected)}
+            world_state: dict[str, Any] = {"status": "ok", "snapshot": selected.snapshot, **_unread(selected),
+                           **self.behind(selected.snapshot)}
         except (world.ProjectionError, OSError) as exc:
             world_state = {"status": "unavailable", "detail": str(exc)}
         healthy = door == "reachable" and world_state["status"] == "ok"
@@ -1067,9 +1073,47 @@ class Relay(Served):
             if self.stopping.is_set():
                 return
             try:
+                self.catch_up()
+            except Exception as exc:  # noqa: BLE001 - tried again after REFRESH_RETRY_SECONDS
+                sys.stderr.write(f"relay: World is still behind the archive: {type(exc).__name__}: {exc}\n")
+            try:
                 self.warm()
             except Exception as exc:  # noqa: BLE001 - warming is an optimisation; reads still answer
                 sys.stderr.write(f"relay: warming failed: {type(exc).__name__}: {exc}\n")
+
+    def catch_up(self) -> None:
+        """Refresh World again after a refresh failed or a member was refused
+        because World is behind, so neither waits for the next commit (ADR
+        0148). A relay that does not commit never writes World's store."""
+        if self.config.writes != "commit" or not self.refresh_owed.is_set() or time.monotonic() < self.refresh_after:
+            return
+        with self.writes:
+            self.refresh()
+
+    def refresh(self) -> dict[int, world.Refresh]:
+        """Bring World up to the archive's HEAD, or owe it. Called under `writes`."""
+        try:
+            refreshed = world.refresh_served(self.config.archive_root, self.config.world_store,
+                                             archive_command=self.config.archive_command)
+        except Exception:
+            self.refresh_after = time.monotonic() + REFRESH_RETRY_SECONDS
+            self.refresh_owed.set()
+            raise
+        self.refresh_after = 0.0
+        self.refresh_owed.clear()
+        return refreshed
+
+    def behind(self, snapshot: str) -> dict[str, str]:
+        """How World's snapshot stands to the archive's HEAD, for /health:
+        nothing when it is current (ADR 0148)."""
+        try:
+            if lag.head(self.config.archive_root) == snapshot:
+                return {}
+            if self.circle is not None and self.lag.restriction(self.access()):
+                return {"behind": "restriction"}
+            return {"behind": "records"}
+        except (lag.Unknown, Refused):
+            return {"behind": "unknown"}
 
     def warm(self) -> int:
         """Re-ask the recent questions of each projection whose generation
@@ -1120,7 +1164,7 @@ class Relay(Served):
         if kind == "admit" and manifest["contents"]:
             self.check_contents(manifest, drafts, caller)
         if member:
-            self.access().check_drafts(drafts, caller)
+            self.member_access().check_drafts(drafts, caller)
         try:
             directory = stage_proposal(self.config.staging, manifest, drafts)
         except OSError as exc:
@@ -1133,10 +1177,10 @@ class Relay(Served):
         answer: dict[str, Any] = {"door": result}
         if not dry_run:
             # Door has committed. A failed refresh is reported, never hidden:
-            # queries keep answering from the earlier snapshot until it works.
+            # the operator's queries answer from the earlier snapshot until it
+            # works, and it is tried again (`catch_up`).
             try:
-                refreshed = world.refresh_served(self.config.archive_root, self.config.world_store,
-                                                 archive_command=self.config.archive_command)
+                refreshed = self.refresh()
                 newest = refreshed[max(refreshed)]
                 answer["world"] = {"status": "refreshed", "snapshot": newest.projection.snapshot,
                                    "projections": {str(v): item.mode for v, item in sorted(refreshed.items())},

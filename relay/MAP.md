@@ -12,6 +12,8 @@ and routes. Decisions are in [docs/decisions/](../docs/decisions/README.md).
 - `served.py`: `Served`, mixed into `Relay`: named views, documents, the
   bank's files, practice renders and exports, and to whom each goes.
 - `access.py`: what each caller may read and send, for one World generation.
+- `lag.py`: what Door committed that World has not read, and whether it could
+  narrow what a member reads (`restricts`, `Lag`; ADR 0148).
 - `refusals.py`: the relay's refusal codes and their statuses.
 - `openapi.json`: every route, answer and refusal. Read one path with `json`,
   never the whole file.

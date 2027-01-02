@@ -70,7 +70,13 @@ the circle's name exactly as a publication approval names it, and `band`,
 optional, is shown to clients and has no other effect. `staging` must be a directory owned by the relay's user and
 closed to others. A `commit` relay refreshes World after each commit with
 `archive_command`, which needs `ARCHIVE_GIT_EXECUTABLE` and
-`ARCHIVE_GIT_ANNEX_EXECUTABLE` in the relay's environment, as Door does.
+`ARCHIVE_GIT_ANNEX_EXECUTABLE` in the relay's environment, as Door does. If a
+refresh fails it is tried again a minute later. A relay with a circle runs
+`ARCHIVE_GIT_EXECUTABLE` (or `git`) on the archive to see whether World is
+current: while the archive holds something World has not read that could narrow
+what members may read, members are refused with `world_unavailable` and the
+operator is answered as usual
+([ADR 0148](../docs/decisions/0148-members-wait-for-world.md)).
 `media_root` is optional: it names the derived-media root that
 [`enrich/media.py`](../enrich/docs/derived-media.md) writes. Without it the relay works as
 before, and the media routes refuse with `media_not_derived`. The relay must
@@ -175,7 +181,7 @@ versions served.
 | --- | --- |
 | `POST /enrich/request` | ask for the configured melody of a recording, or read its status; operator only |
 | `POST /hum` | where a hummed line was sung or played, closest first; operator only (ADR 0137) |
-| `GET /health` | whether Door and World answer, 503 unless both do; `world.unread` counts claims World could not read, when any (ADR 0142) |
+| `GET /health` | whether Door and World answer, 503 unless both do; `world.unread` counts claims World could not read, when any (ADR 0142), and `world.behind` says World lacks commits (ADR 0148) |
 | `GET /metrics` | the Prometheus text format, operator or local probe only ([ADR 0118](../docs/decisions/0118-relay-metrics.md)) |
 | `POST /world/query` | one SPARQL query, answered as SPARQL Results JSON or as RDF |
 | `POST /door/admit-dry-run`, `/door/transition-dry-run` | Door's prediction for a proposal; writes nothing |

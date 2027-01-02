@@ -35,6 +35,7 @@ import Archive.Door.References
   , insertRecord
   , validateReferences
   )
+import Archive.Door.Transition.Rules (artifactContent)
 import Archive.Door.Types
   ( ContractCitation (..)
   , DraftEnvelope (..)
@@ -58,6 +59,8 @@ data AdmissionSnapshot = AdmissionSnapshot
   , snapshotRevisionBatches :: Map RevisionId Text
   , snapshotReferenceIndex :: StoreIndex
   , snapshotTransitionContracts :: Set (Text, Text, Text)
+  , snapshotDestroyed :: Set Text
+  -- ^ digests of destroyed content, which no later Artifact may carry
   }
 
 data AdmissionPlan = AdmissionPlan
@@ -95,6 +98,7 @@ planAdmission snapshot proposal = do
   if completeRetry
     then pure ()
     else do
+      refuseProblem (mapM_ (rejectDestroyed snapshot) prepared)
       validateExpectedHeads snapshot proposal prepared
       validateExpectedReferenceHeads snapshot proposal
       refuseProblem (validateLinearHeads snapshot prepared)
@@ -123,6 +127,16 @@ rejectUnsupported snapshot record = case envelopeBody (proposalRecordDraft recor
         else Right ()
     citationTuple citation =
       (contractId citation, contractVersion citation, contractDigest citation)
+
+-- | Destroyed content is never placed again (ADR 0024). Replay refuses a
+-- history that did, and with it every later transition, so it is refused here.
+-- A retry of an admission committed before the destroy places nothing.
+rejectDestroyed :: AdmissionSnapshot -> Prepared -> Either PlanProblem ()
+rejectDestroyed snapshot item = case envelopeBody (preparedDraft item) of
+  ArtifactRecord payload
+    | Right (digest, _) <- artifactContent payload
+    , Set.member digest (snapshotDestroyed snapshot) -> Left DestroyedContentNotAdmissible
+  _ -> Right ()
 
 data Prepared = Prepared
   { preparedRevision :: RevisionId

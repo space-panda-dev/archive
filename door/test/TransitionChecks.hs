@@ -315,6 +315,41 @@ persistentTransitionChecks parent = do
       && canonicalStored retireV2Bytes && canonicalStored destroyV2Bytes)
     v2Code v2Output v2Errors
 
+  -- Destroyed content never comes back (ADR 0024): not as a new Artifact, and
+  -- not as a new revision of the retired one.
+  let contents = [(zeroDigest, 0, "SHA256E-s0--" <> drop 7 zeroDigest, "staging")]
+      admission name object heads record = writeAdmissionProposal v2Root name (manifestFor
+        ["records/artifact.json"]
+        [(object, "archive.core/artifact", name) | (_, Nothing) <- heads] heads contents)
+        ["records/artifact.json", record]
+  again <- allocatedObjectId v2ArchiveId "archive.core/artifact" "destroyed-again"
+  againProposal <- admission "destroyed-again" again [(again, Nothing)] (artifactDraft again)
+  proposalRefusesContainingWith "admit"
+    "destroyed content is not admitted again as a new Artifact"
+    "destroyed content may not be admitted again" v2Root againProposal
+  let revised = replace "\"supersedes\":[]" ("\"supersedes\":[{\"role\":\"supersedes\",\"id\":"
+        <> jsonString artifact <> ",\"revision_id\":" <> jsonString artifactRevision <> "}]")
+        (artifactDraft artifact)
+  revisedProposal <- admission "destroyed-revised" artifact [(artifact, Just artifactRevision)] revised
+  proposalRefusesContainingWith "admit"
+    "destroyed content is not admitted again as a revision of its Artifact"
+    "destroyed content may not be admitted again" v2Root revisedProposal
+  retryProposal <- admission "persistent-destroy" artifact [(artifact, Nothing)] (artifactDraft artifact)
+  (beforeCode, beforeOutput, beforeErrors) <- doorCommandAt v2Root
+    ["admit", "--proposal", retryProposal, "--dry-run"] ""
+  assert "a retry of the admission before the destroy still answers as one"
+    (beforeCode == ExitSuccess) beforeCode beforeOutput beforeErrors
+  (soundCode, soundOutput, soundErrors) <- doorCommandAt v2Root ["verify"] ""
+  assert "door verify passes a history that destroyed content"
+    (soundCode == ExitSuccess) soundCode soundOutput soundErrors
+  -- A Door before this rule could commit such a record; `verify` says so.
+  _ <- commitArtifactFixture v2Root again
+  (brokenCode, brokenOutput, brokenErrors) <- doorCommandAt v2Root ["verify"] ""
+  assert "door verify reports a history that took destroyed content back"
+    (brokenCode /= ExitSuccess && null brokenOutput
+      && contains "no transition can be made: destroyed content may not be admitted again" brokenErrors)
+    brokenCode brokenOutput brokenErrors
+
   (staleRoot, staleArchiveId, staleInitOutput) <- newProposalArchive parent "persistent-stale"
   staleOperator <- requiredField "operator_id" staleInitOutput
   staleOperatorRevision <- recordRevisionForObject staleRoot staleOperator

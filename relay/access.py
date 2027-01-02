@@ -128,12 +128,16 @@ class Access:
                 for ref in record.get("refs", []):
                     if ref.get("role") == "document":
                         self.document_types.setdefault(ref["id"], set()).add(record["payload"].get("media_type"))
+        # The commit this generation was projected from, which its name begins with.
+        self.snapshot = generation.split("-", 1)[0]
+        self.origins = any(_contract(r) == circles.WORK_ORIGIN for r in records)
         self.problem: str | None = None
         self.circle_set: circles.Readable | None = None
         if circle is not None:
+            self.reach = self._reach()
             self.problem = self._roster(operator, circle)
             if self.problem is None:
-                self.circle_set = circles.readable_set(self.by_revision, self.operator, circle, self._reach())
+                self.circle_set = circles.readable_set(self.by_revision, self.operator, circle, self.reach)
 
     def _roster(self, operator: str, circle: circles.Circle) -> str | None:
         """Why this generation cannot serve the circle, or None: the

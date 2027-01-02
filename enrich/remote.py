@@ -59,7 +59,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -588,8 +588,20 @@ def record_refusal(root: Path, record: dict[str, Any], error: str) -> str | None
     return str(path)
 
 
-def collect(catalog: bank.Catalog, root: Path, spool: Spool) -> dict[str, Any]:
-    """File every done extractor task's entry and collect the task."""
+def _content_of(record: dict[str, Any]) -> str | None:
+    try:
+        content = record["result"]["entry"]["content"]
+    except (KeyError, TypeError):
+        return None
+    return content if isinstance(content, str) else None
+
+
+def collect(catalog: bank.Catalog, root: Path, spool: Spool, destroyed: Iterable[str] = ()) -> dict[str, Any]:
+    """File every done extractor task's entry and collect the task. One made
+    of `destroyed` content is collected, so the spool lets go of it, and not
+    filed: a worker that was still running must not bring it back. Only the
+    backfill reads the archive, so only it can say what was destroyed."""
+    destroyed = set(destroyed)
     tasks: dict[str, Any] = {}
     for record in spool.lines("results"):
         name = record.get("task_id")
@@ -597,7 +609,8 @@ def collect(catalog: bank.Catalog, root: Path, spool: Spool) -> dict[str, Any]:
                 and str(record.get("capability", "")).startswith(CAPABILITY_PREFIX)):
             continue
         try:
-            tasks[name] = file_result(catalog, root, spool, record)
+            tasks[name] = {"status": "destroyed"} if _content_of(record) in destroyed \
+                else file_result(catalog, root, spool, record)
         except (RemoteError, bank.BankError, OSError) as exc:
             tasks[name] = {"status": "refused", "error": str(exc)}
             recorded = record_refusal(root, record, str(exc))
@@ -617,7 +630,7 @@ def collect(catalog: bank.Catalog, root: Path, spool: Spool) -> dict[str, Any]:
             failed[name] = f"the spool's failure record is malformed: retried is {retried!r}"
         elif not retried:
             failed[name] = record.get("reason")
-    ok = all(task["status"] in ("filed", "hit") and task.get("collected") for task in tasks.values())
+    ok = all(task["status"] in ("filed", "hit", "destroyed") and task.get("collected") for task in tasks.values())
     return {"status": "ok" if ok and not failed else "failed", "bank": str(root), "tasks": tasks,
             "failed": failed}
 

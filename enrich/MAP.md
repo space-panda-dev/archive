@@ -126,7 +126,7 @@ takes in new ones (ADR 0112 and its amendments).
   done), `Planner.state` (reads the bank through `Bank`, over a region through
   `Catalog.within`), `unit_order` (probes first), `layout` and `copies`
   (`DEVICE_SETTINGS`), `check_remote` (stand-in routing), `unprobed_of` and
-  `discover`, `leave_running` and `adopt_left` (runs left across a restart,
+  `discover` (both leave out destroyed content, `destroyed_of`), `leave_running` and `adopt_left` (runs left across a restart,
   matched by `recipe`). It re-exports the two modules below.
 - `backfill_queue.py`: the pool. `Job`; `Runner` (by `Job.priority`; the
   background is held until all is usable; the Spool window; `leaving` and
